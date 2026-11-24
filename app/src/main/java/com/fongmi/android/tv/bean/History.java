@@ -11,6 +11,7 @@ import androidx.room.Entity;
 import androidx.room.Ignore;
 import androidx.room.PrimaryKey;
 
+import com.fongmi.android.tv.playback.ProgressVault;
 import com.fongmi.android.tv.App;
 import com.fongmi.android.tv.Constant;
 import com.fongmi.android.tv.R;
@@ -1237,6 +1238,8 @@ public class History implements Diffable<History> {
         });
         if (saved[0] && recommendationSignalsChanged(before[0], this)) notifyChanged();
         if (saved[0]) FollowingStore.project(this);
+        if (saved[0]) ProgressVault.record(this);
+        if (saved[0]) Keep.mirrorProgress(this);
     }
 
     public History save(int cid) {
@@ -1297,6 +1300,8 @@ public class History implements Diffable<History> {
         });
         if (saved[0] && recommendationSignalsChanged(before[0], this)) notifyChanged();
         if (saved[0]) FollowingStore.project(this);
+        if (saved[0]) ProgressVault.record(this);
+        if (saved[0]) Keep.mirrorProgress(this);
         return this;
     }
 

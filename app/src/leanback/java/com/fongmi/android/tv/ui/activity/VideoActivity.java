@@ -45,6 +45,7 @@ import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.viewbinding.ViewBinding;
 import com.bumptech.glide.request.transition.Transition;
+import com.fongmi.android.tv.playback.ProgressVault;
 import com.fongmi.android.tv.App;
 import com.fongmi.android.tv.Constant;
 import com.fongmi.android.tv.R;
@@ -2851,6 +2852,12 @@ private boolean runtimeSourceOnly;
 
     private void prepareFastTmdbPlaybackHistory(Vod item, Flag flag, Episode episode) {
         mHistory = History.findPlayback(getHistoryKey(), List.of(item.getName(), getName()), item.getFlags(), getHistoryTmdbItem(), currentSourceSeasonNumber(item));
+        // 仅收藏夹（Keep）入口续播：优先 Keep 自身进度，旧保险库兜底。
+        if (isFromCollect() && mHistory == null) {
+            mHistory = com.fongmi.android.tv.bean.Keep.resumeProgress(VodConfig.getCid(), getHistoryKey());
+            if (mHistory == null) mHistory = ProgressVault.resume(VodConfig.getCid(), getHistoryKey());
+            if (mHistory != null) FollowingPlaybackBridge.persist(mHistory);
+        }
         mHistory = mHistory == null ? createHistory(item) : mHistory;
         if (!TextUtils.isEmpty(getWallPic())) mHistory.setWallPic(getWallPic());
         if (!TextUtils.isEmpty(getMark())) mHistory.setVodRemarks(getMark());
@@ -6177,6 +6184,12 @@ private boolean runtimeSourceOnly;
         mHistory = resumeHistory == null
                 ? History.findPlayback(getHistoryKey(), List.of(item.getName(), getName()), item.getFlags(), tmdbItem, currentSourceSeasonNumber(item))
                 : isOriginSession() ? resumeHistory : resumeHistory.forPlaybackKey(getHistoryKey(), VodConfig.getCid());
+        // 收藏夹入口续播优先级：Keep 自身进度 > 旧保险库兜底；普通视频删历史后不走此路径。
+        if (isFromCollect() && mHistory == null && resumeHistory == null) {
+            mHistory = com.fongmi.android.tv.bean.Keep.resumeProgress(VodConfig.getCid(), getHistoryKey());
+            if (mHistory == null) mHistory = ProgressVault.resume(VodConfig.getCid(), getHistoryKey());
+            if (mHistory != null) FollowingPlaybackBridge.persist(mHistory);
+        }
         mHistory = mHistory == null ? createHistory(item) : mHistory;
         if (!TextUtils.isEmpty(getWallPic())) mHistory.setWallPic(getWallPic());
         // 文件夹点选需保留旧集身份，交给显式选集链路判断是否重置进度。

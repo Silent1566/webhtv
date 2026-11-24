@@ -60,6 +60,7 @@ import androidx.transition.ChangeBounds;
 import androidx.transition.TransitionManager;
 import androidx.viewbinding.ViewBinding;
 import com.bumptech.glide.request.transition.Transition;
+import com.fongmi.android.tv.playback.ProgressVault;
 import com.fongmi.android.tv.App;
 import com.fongmi.android.tv.Constant;
 import com.fongmi.android.tv.R;
@@ -6266,6 +6267,14 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         mHistory = resumeHistory == null
                 ? History.findPlayback(getHistoryKey(), List.of(item.getName(), getName()), item.getFlags(), tmdbItem, currentSourceSeasonNumber(item))
                 : isOriginSession() ? resumeHistory : resumeHistory.forPlaybackKey(getHistoryKey(), VodConfig.getCid());
+        // 收藏夹入口续播优先级：Keep 自身进度 > 旧保险库兜底。
+        // Keep 已自带进度后，清空历史不会影响收藏；Vault 仅为升级前老数据兜底。
+        // 普通视频历史被删除后不走此路径，避免删掉的进度被复活。
+        if (isFromCollect() && mHistory == null && resumeHistory == null) {
+            mHistory = com.fongmi.android.tv.bean.Keep.resumeProgress(VodConfig.getCid(), getHistoryKey());
+            if (mHistory == null) mHistory = ProgressVault.resume(VodConfig.getCid(), getHistoryKey());
+            if (mHistory != null) FollowingPlaybackBridge.persist(mHistory);
+        }
         mHistory = mHistory == null ? createHistory(item) : mHistory;
         if (!TextUtils.isEmpty(getWallPic())) mHistory.setWallPic(getWallPic());
         // 文件夹点选需保留旧集身份，交给显式选集链路判断是否重置进度。

@@ -2,6 +2,9 @@ package com.fongmi.android.tv.following;
 
 import android.text.TextUtils;
 
+import com.fongmi.android.tv.playback.TmdbSeasonProgressStore;
+import com.fongmi.android.tv.event.RefreshEvent;
+import com.fongmi.android.tv.db.AppDatabase;
 import com.fongmi.android.tv.App;
 import com.fongmi.android.tv.bean.History;
 import com.fongmi.android.tv.bean.TmdbItem;
@@ -98,6 +101,19 @@ public final class FollowingPlaybackBridge {
         FollowingUpdatePolicy.initializeNew(item, 0, now);
         item.nextCheckAt = now;
         return item;
+    }
+
+    /**
+     * Persists a rebuilt History so the resume payload can be resolved from the database on the
+     * receiving side: VideoActivity resolves resume from the DB, not the Intent, so a transient
+     * History is dropped and playback restarts at episode 1 once the user cleared history.
+     */
+    public static void persist(History history) {
+        if (history == null) return;
+        history.setCreateTime(System.currentTimeMillis());
+        AppDatabase.get().getHistoryDao().insertOrUpdate(history);
+        if (TmdbSeasonProgressStore.isEligible(history)) TmdbSeasonProgressStore.write(history);
+        RefreshEvent.history();
     }
 
     public static FollowingSource source(Following item, History history) {
