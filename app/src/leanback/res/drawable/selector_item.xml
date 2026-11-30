@@ -1,6 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+    对齐 FongMi/TV 上游 selector_item（fongmi 分支同文件）：focused → shape_item_focused、
+    selected → shape_item_activated、默认 → shape_item_normal。
+    本项目新增 state_activated 分支：播放详情页的 FlagAdapter/EpisodeAdapter 以 setActivated()
+    标记「当前生效」（selected 在那边是跑马灯开关，见 selector_video_item.xml 注释），
+    没有这条分支时 activated 的芯片会落到默认 shape_item_normal，当前线路/当前集数
+    就只剩黄色文字而没有任何底色（用户截图确认）。QualityAdapter 仍走 state_selected。
+    现有宿主（设置页列表项等）不使用 activated 语义，此分支对它们零影响。
+-->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:drawable="@drawable/shape_item_focused" android:state_focused="true" />
+    <item android:drawable="@drawable/shape_item_activated" android:state_activated="true" />
     <item android:drawable="@drawable/shape_item_activated" android:state_selected="true" />
     <item android:drawable="@drawable/shape_item_normal" />
 </selector>

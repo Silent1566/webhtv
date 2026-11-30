@@ -157,6 +157,7 @@ import com.fongmi.android.tv.ui.custom.CustomMovement;
 import com.fongmi.android.tv.ui.custom.CustomSeekView;
 import com.fongmi.android.tv.ui.custom.PlayerOsdController;
 import com.fongmi.android.tv.ui.custom.SpaceItemDecoration;
+import com.fongmi.android.tv.ui.custom.VerticalPageSwitcher;
 import com.fongmi.android.tv.ui.dialog.AdRuleEditDialog;
 import com.fongmi.android.tv.ui.dialog.CastDialog;
 import com.fongmi.android.tv.ui.dialog.CodecCapabilityDialog;
@@ -456,6 +457,7 @@ private int mAudioBackgroundRandomNonce;
     private androidx.appcompat.app.AlertDialog mIntroSkipConfirmDialog;
     private ValueAnimator mAnimator;
     private CustomKeyDown mKeyDown;
+    private VerticalPageSwitcher mPageSwitcher;
     private View mNightModeOverlay;
     private int mNightModeLevel = PlayerSetting.NIGHT_MODE_OFF;
     private List<String> mBroken;
@@ -889,7 +891,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
 
     /** 追更页通过 flavor 专用入口调用；普通历史记录仍使用原有模式路由。 */
     public static void startFromFollowingHistory(Activity activity, History item) {
-        startFromHistory(activity, item);
+        HistoryResumeCoordinator.open(activity, item);
     }
 
     /**
@@ -1956,8 +1958,40 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         mBinding.control.action.opening.setOnLongClickListener(view -> onOpeningReset());
         // 控制层显示时会先于 video 容器接收事件，空白区域必须直接转发给手势检测器。
         mBinding.control.getRoot().setOnTouchListener(this::onPlayerControlTouch);
+        mPageSwitcher = new VerticalPageSwitcher(mBinding.video, mBinding.episodePeer, new VerticalPageSwitcher.Listener() {
+            @Override
+            public boolean isEnabled() {
+                return isFullscreen() && player() != null && player().isPortrait() && getEpisodeCount() > 1;
+            }
+
+            @Override
+            public boolean canSwitch(int offset) {
+                return hasAdjacentEpisode(offset);
+            }
+
+            @Override
+            public void onSwitch(int offset) {
+                setR1Callback();
+                if (offset > 0) checkNext();
+                else checkPrev();
+            }
+
+            @Override
+            public void onPreparePeer(int offset) {
+                Episode item = hasAdjacentEpisode(offset) ? getAdjacentEpisode(offset) : null;
+                mBinding.episodePeerLabel.setText(item == null ? "" : (offset > 0 ? "\u2193 " : "\u2191 ") + item.getName());
+            }
+
+            @Override
+            public void onCancelBaseGesture() {
+                MotionEvent cancel = MotionEvent.obtain(SystemClock.uptimeMillis(), SystemClock.uptimeMillis(), MotionEvent.ACTION_CANCEL, 0f, 0f, 0);
+                mKeyDown.onTouchEvent(cancel);
+                cancel.recycle();
+            }
+        });
         mBinding.video.setOnTouchListener((view, event) ->
                 (!isVisible(mBinding.control.getRoot()) && dispatchDiscMenuTouch(event))
+                        || mPageSwitcher.onTouchEvent(event)
                         || mKeyDown.onTouchEvent(event));
         mBinding.control.action.getRoot().setOnTouchListener(this::onActionTouch);
         mBinding.swipeLayout.setOnRefreshListener(this::onSwipeRefresh);
@@ -8293,6 +8327,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
                 showProgress();
                 break;
             case Player.STATE_READY:
+                hideError();
                 // seek 窗口未关时不能因为一次 READY 读数就收圈：引擎在 seek 真正生效前
                 // 仍可能宣称 READY，那正是「拖拽后先卡画面」的那一帧。圈已由 onSeekStarted
                 // 亮起，这里不收它就仍在屏上，由最小可见计时器与网速 ticker 收尾。

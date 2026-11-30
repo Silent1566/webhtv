@@ -528,14 +528,15 @@ public class SettingPlayerFragment extends BaseFragment implements UaListener, B
         boolean seamless = PreloadSetting.isSeamlessEnabled();
         boolean expanded = seamless && PreloadSetting.isSeamlessExpanded();
         mBinding.preloadSeamlessSwitchText.setText(getSwitch(seamless));
-        // 总开关控制整组显隐；展开行默认收起，点开后才显示集数/线程/大小/时长。
+        // 与 TV 端一致：总开关只控制「无缝集数 / 磁盘配额」这组随展开收起的子项；
+        // 「预载并发 / 预加载时长」脱离总开关常驻显示，位置在总开关与播放器按钮之间。
         mBinding.preloadExpand.setVisibility(seamless ? View.VISIBLE : View.GONE);
         mBinding.preloadExpandText.setText(getString(expanded ? R.string.player_seamless_collapse : R.string.player_seamless_expand));
         int seamlessVisibility = expanded ? View.VISIBLE : View.GONE;
         mBinding.preloadSeamless.setVisibility(seamlessVisibility);
-        mBinding.preloadDuration.setVisibility(seamlessVisibility);
-        mBinding.preloadThread.setVisibility(seamlessVisibility);
         mBinding.preloadSize.setVisibility(seamlessVisibility);
+        mBinding.preloadThread.setVisibility(View.VISIBLE);
+        mBinding.preloadDuration.setVisibility(View.VISIBLE);
         int seamlessDepth = PreloadSetting.getSeamlessQueueDepth();
         mBinding.preloadSeamlessText.setText(seamlessDepth == 0 ? getString(R.string.player_seamless_queue_off) : getString(R.string.player_seamless_queue_value, seamlessDepth));
         mBinding.preloadSeamlessBar.setProgress(seamlessDepth);

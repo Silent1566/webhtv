@@ -19,6 +19,7 @@ import androidx.media3.common.Format;
 import androidx.media3.common.MediaEdition;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.MediaMetadata;
+import androidx.media3.common.MimeTypes;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.common.TrackSelectionParameters;
@@ -43,6 +44,7 @@ import com.fongmi.android.tv.impl.ParseCallback;
 import com.fongmi.android.tv.node.NodeRuntime;
 import com.fongmi.android.tv.player.codec.CodecCapabilityInspector;
 import com.fongmi.android.tv.player.engine.ExoPlayerEngine;
+import com.fongmi.android.tv.player.exo.ass.AssInput;
 import com.fongmi.android.tv.player.exo.ass.ExoAssSession;
 import com.fongmi.android.tv.player.engine.IjkPlayerEngine;
 import com.fongmi.android.tv.player.engine.MpvPlayerEngine;
@@ -126,6 +128,7 @@ import com.fongmi.android.tv.subtitle.RealtimeSubtitleController;
 import com.fongmi.android.tv.utils.LocalProxyDebug;
 import com.fongmi.android.tv.utils.Notify;
 import com.fongmi.android.tv.utils.ResUtil;
+import com.fongmi.android.tv.utils.UrlUtil;
 import com.fongmi.android.tv.utils.Task;
 import com.fongmi.android.tv.utils.Util;
 import com.github.catvod.crawler.SpiderDebug;
@@ -663,7 +666,35 @@ public class PlayerManager implements ParseCallback {
     }
 
     public Sub getSelectedSubtitleSub() {
-        return spec == null ? null : findSelectedSubtitleSub(spec.getSubs(), getCurrentTracks());
+        if (spec == null) return null;
+        List<Sub> subs = spec.getSubs();
+        Tracks tracks = getCurrentTracks();
+        if (isExo() && !com.fongmi.android.tv.player.exo.MediaSourceFactory.isConcatenatingUrl(spec.getUrl())) {
+            Format selected = getSelectedFormat(tracks, C.TRACK_TYPE_TEXT);
+            if (selected != null) {
+                int offset = AssInput.externalIdOffset(selected.id);
+                if (offset >= 0) return findExternalAssSub(spec, getCurrentMediaItem(), selected.id.substring(offset));
+                if (MimeTypes.TEXT_SSA.equals(selected.sampleMimeType)) return null;
+            }
+        }
+        return findSelectedSubtitleSub(subs, tracks);
+    }
+
+    private static Sub findExternalAssSub(PlaySpec spec, MediaItem item, String id) {
+        List<Sub> subs = spec.getSubs();
+        if (subs == null || item == null || item.localConfiguration == null || TextUtils.isEmpty(spec.getUrl())
+                || !spec.getUri().equals(item.requestMetadata.mediaUri)) return null;
+        for (MediaItem.SubtitleConfiguration subtitle : item.localConfiguration.subtitleConfigurations) {
+            if (!id.equals(subtitle.id) || !MimeTypes.TEXT_SSA.equals(subtitle.mimeType)) continue;
+            Sub match = null;
+            for (Sub sub : subs) {
+                if (sub == null || sub.getUrl().isEmpty() || !subtitle.uri.equals(Uri.parse(UrlUtil.convert(sub.getUrl())))) continue;
+                if (match != null) return null;
+                match = sub;
+            }
+            return match;
+        }
+        return null;
     }
 
     public List<Sub> getSubtitleSubs() {
@@ -1676,41 +1707,42 @@ public class PlayerManager implements ParseCallback {
         logNetworkGuard(String.format(java.util.Locale.US,
                 "apply request reason=%s requested=%.3f current=%.3f user=%.3f state=%d playing=%s loading=%s",
                 reason, speed, current, userPlaybackSpeed, player.getPlaybackState(), player.isPlaying(), player.isLoading()));
+        if (prepareExoAudioForSpeed(speed, current, reason)) return;
         if (Math.abs(current - speed) < 0.001f) return;
-        prepareExoAudioForSpeed(speed, current, reason);
         player.setPlaybackParameters(player.getPlaybackParameters().withSpeed(speed));
         logNetworkGuard(String.format(java.util.Locale.US,
                 "apply result reason=%s requested=%.3f actual=%.3f", reason, speed, player.getPlaybackParameters().speed));
         PlaybackTrace.log("exo-network-protection", playbackTrace.current(), "speed %.3f->%.3f reason=%s user=%.2f", current, speed, reason, userPlaybackSpeed);
     }
 
-    /**
-     * Tells the EXO engine the rate before the player applies it, and gives an already running
-     * compressed output the chance to become PCM once. A vendor compressed track is decoded by the
-     * device, so neither the sink's processors nor a later speed value can change its rate; only a
-     * pipeline that selects the format again at this rate can. Rebuilding on every change would
-     * reload the media for nothing, hence the one-shot guards: the rate has to leave 1x, the
-     * current output still has to be that compressed output, and a rebuild that re-applies the
-     * speed must not arrive here again.
-     */
-    private void prepareExoAudioForSpeed(float speed, float current, String reason) {
-        if (!(engine instanceof ExoPlayerEngine exo)) return;
+    private boolean prepareExoAudioForSpeed(float speed, float current, String reason) {
+        if (!(engine instanceof ExoPlayerEngine exo)) return false;
+        Player expectedPlayer = player;
+        if (exo.applyPlaybackParametersForSpeed(player.getPlaybackParameters().withSpeed(speed), () -> {
+            if (player != expectedPlayer || engine != exo) return;
+            userPlaybackSpeed = player.getPlaybackParameters().speed;
+            networkProtectionSpeed = 1f;
+            Notify.show(R.string.error_play_stage_audio_output);
+        })) return true;
         exo.setPlaybackSpeed(speed);
-        if (speedChangeAudioRebuildInProgress
-                || Math.abs(speed - 1f) < 0.001f
+        // Tunneling remains the existing shared audio/video contract, outside this audio-only seam.
+        if (speedChangeAudioRebuildInProgress || Math.abs(speed - 1f) < 0.001f
                 || Math.abs(current - 1f) >= 0.001f
-                || player.getPlaybackState() != Player.STATE_READY) return;
+                || player.getPlaybackState() != Player.STATE_READY) return false;
         AudioPlaybackDiagnostics.OutputMode mode = getAudioPlaybackDiagnostics().outputMode();
         if (mode != AudioPlaybackDiagnostics.OutputMode.PASSTHROUGH
-                && mode != AudioPlaybackDiagnostics.OutputMode.COMPRESSED_DIRECT) return;
+                && mode != AudioPlaybackDiagnostics.OutputMode.COMPRESSED_DIRECT) return false;
+        // Non-tunneled PCM/FFmpeg outputs never need the old whole-player rebuild.
+        if (!exo.isTunnelingEnabledForSession()) return false;
         speedChangeAudioRebuildInProgress = true;
         try {
             PlaybackTrace.log("exo-audio-direct", playbackTrace.current(),
-                    "speed %.3f->%.3f reason=%s rebuild=pcm", current, speed, reason);
+                    "speed %.3f->%.3f reason=%s rebuild=pcm tunnel=true", current, speed, reason);
             rebuildAudioPipeline();
         } finally {
             speedChangeAudioRebuildInProgress = false;
         }
+        return false;
     }
 
     private void resetNetworkProtectionSession(String reason) {
