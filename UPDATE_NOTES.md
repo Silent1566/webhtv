@@ -1,5 +1,34 @@
 # WebHTV 更新说明
 
+## v5.6.54（versionCode 614）
+
+发布日期：2026-12-01
+
+修复（双端 / 剧集详情页）：
+
+- 线路「B站」、清晰度「高清 1080P」、当前集数 chip 文字恢复黄色高亮：TV 端 `adapter_flag` / `adapter_quality` / `adapter_episode` / `adapter_array` / `adapter_part` 五个布局的 `textColor` 由恒白的 `?attr/webhtvColorOnWallpaper` 切回 `@color/selector_video_text`（选中 / 勾选 / 激活 → `yellow_500`），与手机端既有体系对齐。手机端本就使用该 selector，无需改动。
+
+新增 / 修复（TV 端 / GitHub 加速源）：
+
+- 「关于 → GitHub 加速源」弹窗新增二维码：手机扫码打开网页远程填写加速源，提交后实时写回电视并刷新列表；手机端按用户要求直接输入，不显示二维码。
+- 修复二维码偶发不显示的三处根因：①弹窗纵向堆叠导致内容超出屏幕、二维码被居中窗口裁掉——改为左右分栏，二维码独占右栏恒可见，列表限高 30% 屏高；②网卡尚未就绪时返回 `0.0.0.0` 被地址过滤——新增 `LanAddress` 枚举网卡、过滤回环 / `0.0.0.0` / `169.254` / 组播 / 虚拟网卡，私有网段与 wlan/eth 优先，地址未就绪时显示提示并按秒重试；③二维码端口取全局旧值——改用 `Server.getHttpPort()` 返回真实监听端口。
+
+修复（双端 / GitHub 加速源白名单）：
+
+- 内置源按实测刷新为 gh-proxy.com（默认）+ ghfast.top / gh-proxy.net / wget.la / slink.ltd，剔除已失效的 99z.top / proxy.v2gh.com / proxy.api.030101.xyz / gh.ddlc.top。
+
+修复（双端 / 播放历史页）：
+
+- 进入历史页后焦点落在第一条播放记录：TV 端此前焦点被标题栏「删除」按钮抢走（`getHistory()` 在列表无焦点时跳过了焦点恢复），改为列表无焦点时主动 `restoreFocus(0)`；手机端条目补上 `focusable="true"` 并复用同一套 `FocusRestorer`，列表已有焦点时不抢，离开页面时取消排队恢复。
+
+工程：
+
+- 版本号 5.6.53/613 → 5.6.54/614；双端 Release 编译通过并生成更新 JSON。
+- 新增 `scripts/update_release_json.py` 与 `scripts/backup_source.py`，一键同步双端 JSON 与源码备份。
+- Release v5.6.54 仅上传双端 APK 与两份 JSON，源码包只在本地备份，不上传。
+
+版本：5.6.53/613 → 5.6.54/614。
+
 ## v5.6.53（versionCode 613）
 
 发布日期：2026-11-30

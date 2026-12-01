@@ -131,25 +131,29 @@ def main():
     # --- 3. 创建或复用 Release ---
     tag = "v" + args.version
     created = False
+    meta = json.load(open(os.path.join(ROOT, "Release", "leanback-armeabi_v7a.json"),
+                          encoding="utf-8"))
+    raw_notes = meta.get("notes", "")
+    notes = raw_notes.splitlines() if isinstance(raw_notes, str) else list(raw_notes)
+    body_lines = ["%s（versionCode %d）" % (meta.get("desc", tag), args.code), ""]
+    body_lines += ["- " + n for n in notes if n.strip()]
+    body_lines += ["- " + n for n in meta.get("changelog", [])[:8]]
+    body = "\n".join(body_lines)
     try:
         rel, _ = request(API + "/releases/tags/" + tag, token)
+        # Release 已存在时同步一次说明正文（JSON 更新后保持一致）
+        if rel.get("body") != body:
+            rel, _ = request(API + "/releases/" + str(rel["id"]), token,
+                             {"body": body}, method="PATCH")
     except RuntimeError as e:
         if "HTTP 404" not in str(e):
             raise
-        meta = json.load(open(os.path.join(ROOT, "Release", "leanback-armeabi_v7a.json"),
-                              encoding="utf-8"))
-        notes = list(meta.get("notes", []))
-        body_lines = ["%s（versionCode %d）" % (meta.get("desc", tag), args.code), ""]
-        for n in notes:
-            body_lines.append("- " + n)
-        for n in meta.get("changelog", [])[:8]:
-            body_lines.append("- " + n)
         rel, _ = request(API + "/releases", token, {
-            "tag_name": tag, "name": tag, "body": "\n".join(body_lines),
+            "tag_name": tag, "name": tag, "body": body,
             "draft": False, "prerelease": False,
         })
         created = True
-    print("release     : %s (%s)" % (tag, "created" if created else "reused"))
+    print("release     : %s (%s), body updated" % (tag, "created" if created else "reused"))
 
     # --- 4. 上传资产（明确不含源码 zip）---
     assets = [
