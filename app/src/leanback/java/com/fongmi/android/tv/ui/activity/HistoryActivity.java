@@ -107,6 +107,10 @@ public class HistoryActivity extends BaseActivity implements HistoryAdapter.OnCl
         mAdapter.setItems(History.getForDisplay(), () -> {
             if (mAdapter.getItemCount() == 0) mAdapter.setDelete(false);
             else if (focused != null) restoreFocus(reposition(focused, position));
+            // 刚进这一页时列表还没拿到焦点：布局里「删除」「上报」两个按钮排在 recycler 之前
+            // 且可聚焦，窗口会把焦点交给它们，用户还得再按一次方向键才落到第一条记录上。
+            // 这里主动把焦点交给第一条，与手机端行为一致。
+            else restoreFocus(0);
         });
     }
 

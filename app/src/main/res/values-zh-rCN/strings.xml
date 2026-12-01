@@ -1132,6 +1132,16 @@
     <string name="setting_github_proxy_latency">%1$d ms</string>
     <string name="setting_github_proxy_latency_failed">失败</string>
     <string name="setting_github_proxy_latency_testing">测试中</string>
+    <string name="setting_github_proxy_qr_hint">手机扫码，远程添加加速源</string>
+    <string name="setting_github_proxy_qr_waiting">网络未就绪，正在等待局域网地址…</string>
+    <string name="setting_github_proxy_remote_title">GitHub 加速源远程填写</string>
+    <string name="setting_github_proxy_remote_hint">在手机上填写加速源地址，保存到电视</string>
+    <string name="setting_github_proxy_remote_input">加速源地址</string>
+    <string name="setting_github_proxy_remote_submit">保存到电视</string>
+    <string name="setting_github_proxy_remote_list">当前加速源</string>
+    <string name="setting_github_proxy_remote_current">当前</string>
+    <string name="setting_github_proxy_remote_saved">已保存：%1$s</string>
+    <string name="setting_github_proxy_remote_added">已添加加速源：%1$s</string>
 
     <!-- Backup & Restore -->
     <string name="restore_select">选择备份</string>

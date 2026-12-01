@@ -1137,6 +1137,16 @@
     <string name="setting_github_proxy_latency">%1$d ms</string>
     <string name="setting_github_proxy_latency_failed">Failed</string>
     <string name="setting_github_proxy_latency_testing">Testing</string>
+    <string name="setting_github_proxy_qr_hint">Scan with your phone to add a source remotely</string>
+    <string name="setting_github_proxy_qr_waiting">Network not ready, waiting for a LAN address…</string>
+    <string name="setting_github_proxy_remote_title">GitHub Acceleration Source Remote Setup</string>
+    <string name="setting_github_proxy_remote_hint">Enter the acceleration source URL on your phone and save it to the TV</string>
+    <string name="setting_github_proxy_remote_input">Acceleration source URL</string>
+    <string name="setting_github_proxy_remote_submit">Save to TV</string>
+    <string name="setting_github_proxy_remote_list">Current acceleration sources</string>
+    <string name="setting_github_proxy_remote_current">Active</string>
+    <string name="setting_github_proxy_remote_saved">Saved: %1$s</string>
+    <string name="setting_github_proxy_remote_added">Acceleration source added: %1$s</string>
 
     <!-- Backup & Restore -->
     <string name="restore_select">Select backup</string>

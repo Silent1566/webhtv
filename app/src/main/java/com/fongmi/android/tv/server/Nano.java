@@ -17,6 +17,7 @@ import com.fongmi.android.tv.server.process.PlaybackRecordApi;
 import com.fongmi.android.tv.server.process.Proxy;
 import com.fongmi.android.tv.server.process.CatMessage;
 import com.fongmi.android.tv.server.process.ConfigImport;
+import com.fongmi.android.tv.server.process.GithubProxySetup;
 import com.fongmi.android.tv.server.process.RemoteTrustSetup;
 import com.fongmi.android.tv.server.process.SpiderApi;
 import com.fongmi.android.tv.server.process.VodApi;
@@ -58,6 +59,7 @@ public class Nano extends NanoHTTPD {
         process.add(new PlaybackRecordApi());
         process.add(new Proxy());
         process.add(new CatMessage());
+        process.add(new GithubProxySetup());
         process.add(new RemoteTrustSetup());
         process.add(new SpiderApi());
         process.add(new VodApi());

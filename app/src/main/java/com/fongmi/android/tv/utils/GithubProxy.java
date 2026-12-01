@@ -14,12 +14,18 @@ public final class GithubProxy {
     public static final String MODE_FULL_URL = "full_url";
     public static final String MODE_STRIP_SCHEME = "strip_scheme";
 
+    /**
+     * 内置加速源白名单（2026-12-01 实测刷新）。
+     * 探测方式：代理 + https://raw.githubusercontent.com/AZHUZHITAN/webhtv/AZHUZHITAN-patch-1/gradle.properties，
+     * 按延迟排序。已移除实测失效的 99z.top（404）、proxy.v2gh.com（301 跳官网）、
+     * proxy.api.030101.xyz（连接失败）、gh.ddlc.top（429 限流）。
+     */
     private static final String[] BUILT_IN = {
             DEFAULT,
             "https://ghfast.top/",
-            "https://99z.top/",
-            "https://proxy.v2gh.com/",
-            "https://proxy.api.030101.xyz/"
+            "https://gh-proxy.net/",
+            "https://wget.la/",
+            "https://slink.ltd/"
     };
 
     private GithubProxy() {

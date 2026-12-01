@@ -45,6 +45,18 @@ public class Server {
         return ready == null ? 0 : ready.getListeningPort();
     }
 
+    /**
+     * 当前实际监听的 HTTP 端口。
+     *
+     * <p>{@code Proxy.getPort()} 只在服务器启动成功的分支里写入，进程刚起来或端口全部
+     * 被占用时它可能还是 -1 或旧值。二维码、远程填写页这类需要手机直接访问的地址
+     * 必须用真实监听端口，否则手机会连到一个没人监听的端口。
+     */
+    public int getHttpPort() {
+        Nano current = nano;
+        return current == null ? Proxy.getPort() : current.getListeningPort();
+    }
+
     public String getLanFingerprint() {
         LanTlsServer ready = lan;
         return ready == null ? "" : ready.fingerprint;
