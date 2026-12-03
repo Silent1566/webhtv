@@ -4,6 +4,7 @@ import android.app.Dialog;
 import android.content.Context;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.LayoutInflater;
@@ -23,15 +24,20 @@ import com.fongmi.android.tv.databinding.DialogGithubProxyBinding;
 import com.fongmi.android.tv.setting.Setting;
 import com.fongmi.android.tv.theme.WebHtvAlertDialogBuilder;
 import com.fongmi.android.tv.ui.adapter.GithubProxyAdapter;
+import com.fongmi.android.tv.server.Server;
+import com.fongmi.android.tv.server.process.GithubProxySetup;
 import com.fongmi.android.tv.utils.AppVersion;
 import com.fongmi.android.tv.utils.GithubProxy;
+import com.fongmi.android.tv.utils.LanAddress;
 import com.fongmi.android.tv.utils.Notify;
+import com.fongmi.android.tv.utils.QRCode;
 import com.fongmi.android.tv.utils.ResUtil;
 import com.fongmi.android.tv.utils.Task;
 import com.fongmi.android.tv.utils.Util;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.github.catvod.net.OkHttp;
 
+import java.lang.ref.WeakReference;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
@@ -40,7 +46,15 @@ public final class AboutDialog {
 
     private static final int DIALOG_VERTICAL_MARGIN_DP = 96;
     private static final int FULLSCREEN_INSET_DP = 32;
+    private static final int QR_SIZE_DP = 160;
+    private static final int QR_RETRY_DELAY_MS = 1_000;
+    private static final int QR_RETRY_MAX = 20;
+    private static final float LIST_MAX_HEIGHT_RATIO = 0.30f;
     private static final long PROBE_TIMEOUT_MS = TimeUnit.SECONDS.toMillis(5);
+
+    // 远程填写页保存成功后回刷弹窗列表用的弱引用：弹窗 dismiss 时清除，不阻碍回收。
+    private static WeakReference<DialogGithubProxyBinding> activeProxyBinding;
+    private static WeakReference<GithubProxyQrTask> activeProxyQrTask;
 
     private AboutDialog() {
     }
@@ -150,6 +164,30 @@ public final class AboutDialog {
                 .setView(binding.getRoot())
                 .setPositiveButton(R.string.dialog_positive, null)
                 .create();
+        // 二维码远程填写只做在电视端：手机端本来就能直接在这个输入框里填地址，
+        // 不需要扫码，也就不必为这个弹窗把本地服务器拉起来。
+        boolean leanback = Util.isLeanback();
+        if (leanback) {
+            // 弹窗打开期间保持服务在跑，手机才能访问 /github/proxy/setup 远程填写页；
+            // 关闭弹窗即释放（无播放服务时服务器随之停止）。
+            activeProxyBinding = new WeakReference<>(binding);
+            Server.get().startManage();
+            GithubProxyQrTask qrTask = new GithubProxyQrTask(binding);
+            activeProxyQrTask = new WeakReference<>(qrTask);
+            // 走独立任务渲染：既不依赖弹窗视图是否已经 attach，
+            // 也能在网络就绪后自动补上二维码。
+            App.post(qrTask);
+            App.post(qrTask);
+        }
+        githubDialog.setOnDismissListener(d -> {
+            if (activeProxyQrTask != null) {
+                GithubProxyQrTask task = activeProxyQrTask.get();
+                if (task != null) App.removeCallbacks(task);
+                activeProxyQrTask.clear();
+            }
+            if (activeProxyBinding != null) activeProxyBinding.clear();
+            if (leanback) Server.get().stopManage();
+        });
         githubDialog.setOnShowListener(d -> {
             binding.list.post(() -> {
                 GithubProxyAdapter a = (GithubProxyAdapter) binding.list.getAdapter();
@@ -162,6 +200,70 @@ public final class AboutDialog {
         githubDialog.show();
         LightDialog.apply(githubDialog);
         configureGithubProxyWindow(activity, githubDialog, binding);
+    }
+
+    /**
+     * 二维码渲染任务：地址取「局域网 IPv4 + 服务器真实监听端口」。
+     *
+     * <p>刚开机或 WiFi 还在重连时网卡可能还没有可用地址，这时先显示占位提示并按秒重试，
+     * 拿到地址后立刻补上二维码——否则用户看到的是「点了没反应」，实际只是网络还没就绪。
+     */
+    private static final class GithubProxyQrTask implements Runnable {
+
+        private final WeakReference<DialogGithubProxyBinding> binding;
+        private int attempt;
+
+        GithubProxyQrTask(DialogGithubProxyBinding binding) {
+            this.binding = new WeakReference<>(binding);
+        }
+
+        @Override
+        public void run() {
+            DialogGithubProxyBinding current = binding.get();
+            if (current == null || current.getRoot() == null) return;
+            // 二维码区块只有电视端布局才有，手机端布局没有这几个视图。
+            if (current.qrArea == null || current.qrImage == null || current.qrHint == null) return;
+            if (activeProxyBinding == null || activeProxyBinding.get() != current) return;
+            String url = buildGithubProxyUrl();
+            if (url == null) {
+                current.qrArea.setVisibility(View.VISIBLE);
+                current.qrImage.setImageDrawable(null);
+                current.qrHint.setText(R.string.setting_github_proxy_qr_waiting);
+                if (attempt < QR_RETRY_MAX) {
+                    attempt++;
+                    App.post(this, QR_RETRY_DELAY_MS);
+                }
+                return;
+            }
+            current.qrImage.setImageBitmap(QRCode.getLightBitmap(url, QR_SIZE_DP, 0));
+            current.qrHint.setText(url);
+            current.qrArea.setVisibility(View.VISIBLE);
+        }
+    }
+
+    /**
+     * 拼出手机可访问的远程填写页地址。
+     *
+     * <p>端口取服务器真实监听端口而不是全局 Proxy 端口：后者只在服务器启动成功的分支里
+     * 写入，进程刚起或端口被占用时可能是旧值，二维码扫过去会连到一个没人监听的端口。
+     */
+    private static String buildGithubProxyUrl() {
+        if (!Server.get().isRunning()) return null;
+        String ip = LanAddress.getIp();
+        if (TextUtils.isEmpty(ip)) return null;
+        int port = Server.get().getHttpPort();
+        if (port <= 0) return null;
+        return "http://" + ip + ":" + port + GithubProxySetup.PATH;
+    }
+
+    /**
+     * 手机网页保存加速源成功后的回调入口（由 {@link GithubProxySetup} 调用）。
+     * 弹窗还开着就回刷列表，让电视端立即看到新加的源。
+     */
+    public static void onGithubProxyRemoteSaved() {
+        DialogGithubProxyBinding binding = activeProxyBinding == null ? null : activeProxyBinding.get();
+        if (binding == null) return;
+        App.post(() -> refreshGithubProxy(binding));
     }
 
     private static void probeLatency(DialogGithubProxyBinding binding) {
@@ -197,6 +299,10 @@ public final class AboutDialog {
         // 弹窗有 URL 输入框。小窗居中时系统还能上推窗口避让键盘，铺满全屏后没有余量，
         // 必须显式 ADJUST_RESIZE 让窗口自身缩小，否则输入框会被屏幕键盘盖住。
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        // 源列表按内容撑高，条目一多整列就会把下方的二维码、按钮顶出屏幕（电视上更明显）。
+        // 给列表设上限高度，超出的部分在列表内部滚动，二维码与按钮始终留在可视区。
+        int listMax = (int) (ResUtil.getScreenHeight(activity) * LIST_MAX_HEIGHT_RATIO);
+        binding.list.setMaxHeight(Math.max(ResUtil.dp2px(96), listMax));
         if (leanback) binding.list.requestFocus();
         else binding.list.post(() -> {
             for (int i = 0; i < binding.list.getChildCount(); i++) {

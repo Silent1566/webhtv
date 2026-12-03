@@ -1386,7 +1386,7 @@ public class VideoActivityLayoutTest {
         String setPlayer = methodBody(source, "private void setPlayer(Result result)", "private int danmakuTmdbId()");
         String state = methodBody(source, "protected void onStateChanged(int state)", "public void onMediaItemTransition");
         String error = methodBody(source, "protected void onError(String msg)", "protected void onReload(String msg)");
-        int startPlayer = setPlayer.indexOf("startPlayer(getHistoryKey(), result");
+        int startPlayer = setPlayer.indexOf("startPlayer(getPlaybackKey(), result");
         int markStarted = setPlayer.indexOf("mPlaybackPlayerStarted = true;");
 
         assertTrue("a new TV episode request must enter the loading state before the player result arrives",
@@ -1701,7 +1701,7 @@ public class VideoActivityLayoutTest {
         int predicate = source.indexOf("private boolean shouldUseUpstreamNativeEpisodeModule()");
         int bind = source.indexOf("private void setUpstreamNativeEpisodeItems(List<Episode> items)");
         int viewport = source.indexOf("private void updateEpisodeViewportHeight()");
-        int nextViewportMethod = source.indexOf("private void updateEpisodeTouchHandling()", viewport);
+        int nextViewportMethod = source.indexOf("private boolean isTmdbEpisodeCardMode()", viewport);
         int setEpisode = source.indexOf("private void setEpisodeAdapter(List<Episode> items)");
         String viewportBody = nextViewportMethod > viewport ? source.substring(viewport, nextViewportMethod) : "";
 
@@ -2661,7 +2661,7 @@ public class VideoActivityLayoutTest {
         String source = new String(Files.readAllBytes(sourcePath), StandardCharsets.UTF_8);
         int selected = source.indexOf("private void scrollToSelectedEpisode()");
         int selectedEnd = source.indexOf("private void scrollToSegment(int episodePosition)", selected);
-        int focus = source.indexOf("private void focusPosition(BaseGridView grid, int position)");
+        int focus = source.indexOf("private boolean focusPosition(BaseGridView grid, int position)");
         int focusEnd = source.indexOf("\n    private ", focus + 1);
         int scroll = source.indexOf("private void scrollToEpisode(int position, boolean requestFocus)");
         int scrollEnd = source.indexOf("\n    @Override", scroll);
@@ -2805,8 +2805,8 @@ public class VideoActivityLayoutTest {
                 lowerBody.contains("if (position == RecyclerView.NO_POSITION || position + column < count) return false;"));
         assertTrue("playback episode grid must reuse the shared grid policy so a short last row stays reachable",
                 lowerBody.contains("TmdbEpisodeGridPolicy.verticalFocusTarget(position, column, count, true)")
-                        && lowerBody.contains("if (target == TmdbEpisodeGridPolicy.NO_FOCUS_TARGET) return false;")
-                        && lowerBody.contains("focusPosition(binding.episode, target);"));
+                        && lowerBody.contains("if (target != TmdbEpisodeGridPolicy.NO_FOCUS_TARGET) return focusPosition(binding.episode, target);")
+                        && lowerBody.contains("return appendNextEpisodeSegment();"));
     }
 
     @Test
@@ -3245,26 +3245,6 @@ public class VideoActivityLayoutTest {
                 !methodBody.contains("available ="));
         assertTrue("episode viewport must not depend on root height after the method starts",
                 !methodBody.contains("mBinding.getRoot().getHeight()"));
-    }
-
-    @Test
-    public void mobileDirectEpisodeViewportSharesNestedScrollWithoutRemovingHeightCap() throws Exception {
-        Path sourcePath = findMobileJavaPath().resolve(Path.of("com", "fongmi", "android", "tv", "ui", "activity", "VideoActivity.java"));
-        String source = new String(Files.readAllBytes(sourcePath), StandardCharsets.UTF_8);
-        String outerScrollBody = methodBody(source, "private boolean usesOuterEpisodePageScroll()", "private boolean isTmdbEpisodeCardMode()");
-        String viewportBody = methodBody(source, "private void updateEpisodeViewportHeight()", "private void updateEpisodeTouchHandling()");
-        String touchBody = methodBody(source, "private void updateEpisodeTouchHandling()", "private boolean usesOuterEpisodePageScroll()");
-
-        assertTrue("影视原生 must share unconsumed episode drags with the page so tablet landscape can reveal the last row",
-                touchBody.contains("mBinding.episode.setNestedScrollingEnabled(shouldUseUpstreamNativeEpisodeModule());"));
-        assertTrue("native episodes must keep the bounded viewport so long series retain RecyclerView virtualization",
-                viewportBody.contains("int height = usesOuterEpisodePageScroll() ? 0 : limit;")
-                        && !outerScrollBody.contains("isRuntimeDirectMode()")
-                        && !outerScrollBody.contains("shouldUseUpstreamNativeEpisodeModule()"));
-        assertTrue("enhanced outer-scroll pages must keep releasing vertical interception to the page",
-                touchBody.contains("if (!usesOuterEpisodePageScroll()) return false;")
-                        && touchBody.contains("action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_MOVE")
-                        && touchBody.contains("view.getParent().requestDisallowInterceptTouchEvent(false);"));
     }
 
     @Test

@@ -91,6 +91,7 @@ import com.github.catvod.crawler.SpiderDebug;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.stream.Collectors;
 
@@ -921,7 +922,7 @@ public class ExoUtil {
                 decoderRuntimeSession,
                 decoderOutput,
                 frameSchedulingDecision,
-                dolbyVisionPlaybackState, diagnostics) {
+                dolbyVisionPlaybackState, diagnostics, directPolicy) {
             @Override
             protected AudioSink buildAudioSink(@NonNull Context context, boolean enableFloatOutput, boolean enableAudioOutputPlaybackParams) {
                 return ExoUtil.buildAudioSink(
@@ -1093,16 +1094,33 @@ public class ExoUtil {
 
     private static List<MediaItem.SubtitleConfiguration> buildSubtitleConfigs(List<Sub> subs) {
         List<MediaItem.SubtitleConfiguration> configs = new ArrayList<>();
-        if (subs != null) for (Sub sub : subs) configs.add(buildSubConfig(sub, configs.size()));
+        if (subs == null) return configs;
+        for (Sub sub : subs) {
+            if (sub == null || sub.getUrl().isEmpty()) continue;
+            configs.add(buildSubConfig(sub, configs.size()));
+        }
         return configs;
     }
 
     private static MediaItem.SubtitleConfiguration buildSubConfig(Sub sub, int index) {
-        MediaItem.SubtitleConfiguration.Builder builder = new MediaItem.SubtitleConfiguration.Builder(Uri.parse(UrlUtil.convert(sub.getUrl())))
-                .setLabel(sub.getName()).setMimeType(sub.getFormat()).setSelectionFlags(sub.getFlag()).setLanguage(sub.getLang());
-        if (MimeTypes.TEXT_SSA.equals(sub.getFormat()))
+        String url = sub.getUrl();
+        String mimeType = sub.getFormat();
+        if (mimeType.isEmpty()) mimeType = inferExternalSubtitleMimeType(url);
+        MediaItem.SubtitleConfiguration.Builder builder = new MediaItem.SubtitleConfiguration.Builder(Uri.parse(UrlUtil.convert(url)))
+                .setLabel(sub.getName()).setMimeType(mimeType).setSelectionFlags(sub.getFlag()).setLanguage(sub.getLang());
+        if (MimeTypes.TEXT_SSA.equals(mimeType))
             builder.setId(AssInput.EXTERNAL_ID_PREFIX + index);
         return builder.build();
+    }
+
+    private static String inferExternalSubtitleMimeType(String url) {
+        String path = Uri.parse(url).getPath();
+        if (path == null) return "";
+        String lowerPath = path.toLowerCase(Locale.ROOT);
+        if (lowerPath.endsWith(".ass") || lowerPath.endsWith(".ssa")) return MimeTypes.TEXT_SSA;
+        if (lowerPath.endsWith(".srt")) return MimeTypes.APPLICATION_SUBRIP;
+        if (lowerPath.endsWith(".vtt")) return MimeTypes.TEXT_VTT;
+        return "";
     }
 
     private static MediaItem.DrmConfiguration buildDrmConfig(Drm drm) {
@@ -1112,6 +1130,7 @@ public class ExoUtil {
     private static class FfmpegRenderersFactory extends DefaultRenderersFactory {
 
         @Nullable private final ExoDiagnosticCollector diagnostics;
+        private final ExoCompressedAudioDirectPolicy directPolicy;
         private final int audioRenderMode;
         private final int videoRenderMode;
         private final boolean audioPrefer;
@@ -1137,9 +1156,11 @@ public class ExoUtil {
                         frameSchedulingDecision,
                 @Nullable ExoDolbyVisionPlaybackState
                         dolbyVisionPlaybackState,
-                @Nullable ExoDiagnosticCollector diagnostics) {
+                @Nullable ExoDiagnosticCollector diagnostics,
+                ExoCompressedAudioDirectPolicy directPolicy) {
             super(context);
             this.diagnostics = diagnostics;
+            this.directPolicy = directPolicy;
             this.audioRenderMode = audioRenderMode;
             this.videoRenderMode = videoRenderMode;
             this.audioPrefer = audioPrefer;
@@ -1164,9 +1185,16 @@ public class ExoUtil {
             if (diagnostics != null) audioCodecSelector = ExoDiagnosticCodecAdapter.selector(audioCodecSelector, diagnostics, "audio-hardware-first / ALAC-FFmpeg-policy");
             // Audio fallback is part of the playback contract. It only runs
             // after decoder initialization fails and does not affect buffers.
+            int firstAudioRenderer = out.size();
             super.buildAudioRenderers(context, audioRenderMode,
                     audioCodecSelector, true, audioSink, eventHandler,
                     eventListener, out);
+            for (int i = firstAudioRenderer; i < out.size(); i++) {
+                if (out.get(i) instanceof MediaCodecAudioRenderer) {
+                    out.set(i, new ExoSpeedAudioRenderer(context, getCodecAdapterFactory(),
+                            audioCodecSelector, true, eventHandler, eventListener, audioSink, directPolicy));
+                }
+            }
             if (audioRenderMode == EXTENSION_RENDERER_MODE_OFF) return;
             try {
                 out.add(getExtensionRendererIndex(audioRenderMode, audioPrefer, out), new CompatFfmpegAudioRenderer(context, eventHandler, eventListener, audioSink, softVideoTune));

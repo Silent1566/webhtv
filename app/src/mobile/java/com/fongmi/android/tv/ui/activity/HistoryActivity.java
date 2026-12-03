@@ -24,6 +24,7 @@ import com.fongmi.android.tv.setting.Setting;
 import com.fongmi.android.tv.theme.WebHtvAlertDialogBuilder;
 import com.fongmi.android.tv.ui.adapter.HistoryAdapter;
 import com.fongmi.android.tv.ui.base.BaseActivity;
+import com.fongmi.android.tv.ui.custom.FocusRestorer;
 import com.fongmi.android.tv.ui.dialog.SyncDialog;
 import com.fongmi.android.tv.utils.MobileWindow;
 
@@ -34,6 +35,7 @@ public class HistoryActivity extends BaseActivity implements HistoryAdapter.OnCl
 
     private ActivityHistoryBinding mBinding;
     private HistoryAdapter mAdapter;
+    private final FocusRestorer mFocusRestorer = new FocusRestorer();
 
     public static void start(Activity activity) {
         activity.startActivity(new Intent(activity, HistoryActivity.class));
@@ -102,7 +104,20 @@ public class HistoryActivity extends BaseActivity implements HistoryAdapter.OnCl
         mAdapter.setItems(History.getForDisplay(), (hasChange) -> {
             if (hasChange) mBinding.recycler.scrollToPosition(0);
             mBinding.recycler.post(this::updateMarquee);
+            focusFirstItem();
         });
+    }
+
+    /**
+     * 进入页面时把焦点落在第一条播放记录上，与电视端一致。
+     *
+     * <p>条目原先不可聚焦，窗口首次分配焦点只会停在列表容器上，方向键/外接键盘要按一次
+     * 才开始走第一条；这里主动把焦点交给第一条记录。列表已经持有焦点时不抢——那说明
+     * 用户正在列表里操作，刷新不该把人拉回第一条。
+     */
+    private void focusFirstItem() {
+        if (mBinding.recycler.hasFocus()) return;
+        mFocusRestorer.restore(mBinding.recycler, 0);
     }
 
     private void updateMarquee() {
@@ -201,5 +216,11 @@ public class HistoryActivity extends BaseActivity implements HistoryAdapter.OnCl
     protected void onBackInvoked() {
         if (mAdapter.isDelete()) mAdapter.setDelete(false);
         else super.onBackInvoked();
+    }
+
+    @Override
+    protected void onStop() {
+        mFocusRestorer.cancel();
+        super.onStop();
     }
 }

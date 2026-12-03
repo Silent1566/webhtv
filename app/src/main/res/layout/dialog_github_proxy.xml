@@ -122,6 +122,42 @@
 
     </androidx.appcompat.widget.LinearLayoutCompat>
 
+    <!--
+      二维码区块只在电视端显示：手机端直接在这个输入框里填地址即可，
+      远程扫码填写对手机没有意义。这里保留视图（默认 gone）是为了让双端共用同一份
+      ViewBinding 字段，代码里按平台决定是否点亮。
+    -->
+    <androidx.appcompat.widget.LinearLayoutCompat
+        android:id="@+id/qrArea"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="14dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:visibility="gone">
+
+        <ImageView
+            android:id="@+id/qrImage"
+            android:layout_width="110dp"
+            android:layout_height="110dp"
+            android:contentDescription="@string/setting_github_proxy_qr_hint"
+            android:focusable="false"
+            android:focusableInTouchMode="false"
+            android:scaleType="fitCenter" />
+
+        <com.google.android.material.textview.MaterialTextView
+            android:id="@+id/qrHint"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="12dp"
+            android:layout_weight="1"
+            android:gravity="center_vertical"
+            android:text="@string/setting_github_proxy_qr_hint"
+            android:textColor="?attr/colorOnSurfaceVariant"
+            android:textSize="12sp" />
+
+    </androidx.appcompat.widget.LinearLayoutCompat>
+
     <com.google.android.material.button.MaterialButton
         android:id="@+id/reset"
         style="@style/Widget.WebHTV.Button.Outlined"

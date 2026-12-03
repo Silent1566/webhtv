@@ -4,7 +4,7 @@
     android:id="@+id/text"
     android:layout_width="wrap_content"
     android:layout_height="wrap_content"
-    android:background="@drawable/selector_video_item"
+    android:background="@drawable/selector_item"
     android:ellipsize="marquee"
     android:focusable="true"
     android:focusableInTouchMode="true"
@@ -14,6 +14,6 @@
     android:nextFocusDown="@id/episode"
     android:scrollHorizontally="true"
     android:singleLine="true"
-    android:textColor="?attr/webhtvColorOnWallpaper"
+    android:textColor="@color/selector_video_text"
     android:textSize="16sp"
     tools:text="泥巴" />

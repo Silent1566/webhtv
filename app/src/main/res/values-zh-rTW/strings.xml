@@ -1,7 +1,7 @@
 <resources xmlns:xliff="http://schemas.android.com/apk/res-auto">
 
     <!-- App -->
-    <string name="app_name">默影視</string>
+    <string name="app_name">蜂蜜影視</string>
    <string name="setting_app_branding">APP 圖示</string>
     <string name="app_branding_icon_current">預設圖示</string>
     <string name="app_branding_icon_history">原始圖示</string>
@@ -259,12 +259,18 @@
     <string name="intro_skip_confirm_recap">跳過前情提要</string>
     <string name="intro_skip_confirm_outro">跳過片尾</string>
     <string name="intro_skip_confirm_preview">跳過下集預告</string>
+    <string name="intro_skip_confirm_post_credits">跳過片尾彩蛋</string>
+    <string name="intro_skip_confirm_advertisement">跳過片內廣告</string>
+    <string name="intro_skip_confirm_intermission">跳過中場休息</string>
     <!-- 控制列上顯示的自動偵測值（非使用者手動設定），%1$s 為時間 -->
     <string name="intro_skip_detected_value">~%1$s</string>
     <string name="intro_skip_kind_recap">前情回顧</string>
     <string name="intro_skip_kind_intro">片頭</string>
     <string name="intro_skip_kind_outro">片尾</string>
     <string name="intro_skip_kind_preview">下集預告</string>
+    <string name="intro_skip_kind_post_credits">片尾彩蛋</string>
+    <string name="intro_skip_kind_advertisement">片內廣告</string>
+    <string name="intro_skip_kind_intermission">中場休息</string>
     <string name="setting_intro_skip_kinds">跳過的片段類型</string>
     <string name="intro_skip_kinds_none">未選擇</string>
     <string name="intro_skip_kinds_all">全部</string>
@@ -885,6 +891,7 @@
     <string name="theme_editor_hex_apply">使用此顏色</string>
     <string name="theme_editor_hex_invalid">請輸入 #RRGGBB</string>
     <string name="theme_editor_preset_default">預設配置</string>
+    <string name="theme_editor_preset_honey">蜂蜜</string>
     <string name="theme_editor_preset_wallpaper">桌布取色</string>
     <string name="theme_editor_preset_blue">澄海藍</string>
     <string name="theme_editor_preset_teal">碧灣青</string>
@@ -1079,6 +1086,16 @@
     <string name="setting_github_proxy_latency">%1$d ms</string>
     <string name="setting_github_proxy_latency_failed">失敗</string>
     <string name="setting_github_proxy_latency_testing">測試中</string>
+    <string name="setting_github_proxy_qr_hint">手機掃碼，遠端新增加速源</string>
+    <string name="setting_github_proxy_qr_waiting">網路未就緒，正在等待區域網位址…</string>
+    <string name="setting_github_proxy_remote_title">GitHub 加速源遠端填寫</string>
+    <string name="setting_github_proxy_remote_hint">在手機上填寫加速源地址，儲存到電視</string>
+    <string name="setting_github_proxy_remote_input">加速源地址</string>
+    <string name="setting_github_proxy_remote_submit">儲存到電視</string>
+    <string name="setting_github_proxy_remote_list">目前加速源</string>
+    <string name="setting_github_proxy_remote_current">目前</string>
+    <string name="setting_github_proxy_remote_saved">已儲存：%1$s</string>
+    <string name="setting_github_proxy_remote_added">已新增加速源：%1$s</string>
 
     <!-- Backup & Restore -->
     <string name="restore_select">選擇備份</string>
@@ -1463,6 +1480,19 @@
     <string name="player_preload_pause">暫停時繼續預載</string>
     <string name="player_preload_pause_wifi">僅 WiFi</string>
     <string name="player_preload_pause_always">始終</string>
+    <string name="player_seamless_queue">劇集無縫快取集數</string>
+    <string name="player_seamless_queue_value">%1$d 集</string>
+    <string name="player_seamless_queue_off">關閉（僅短劇）</string>
+    <string name="player_seamless_switch">集數快取總開關</string>
+    <string name="player_input_title_depth">輸入無縫快取集數（0-10）</string>
+    <string name="player_input_title_threads">輸入預載執行緒數（1-128）</string>
+    <string name="player_input_title_size">輸入快取大小（MB，128-32768）</string>
+    <string name="ad_rule_export">匯出規則</string>
+    <string name="ad_rule_import">匯入規則</string>
+    <string name="ad_rule_export_done">已匯出 %1$d 條規則到剪貼簿</string>
+    <string name="ad_rule_import_hint">貼上規則JSON或 http(s) 連結</string>
+    <string name="ad_rule_import_done">已匯入 %1$d 條規則</string>
+    <string name="ad_rule_import_fail">匯入失敗：%1$s</string>
     <string name="player_auto_play">點播自動播放</string>
     <string name="player_live_source_fallback">直播源失效自動切換</string>
     <string name="player_auto_change">自動換源</string>
@@ -1702,6 +1732,8 @@
     <string name="error_play_fallback">%1$s 播放失敗，已切換到 %2$s</string>
     <string name="error_play_ijk_unavailable">目前裝置不可用 IJK 內核</string>
     <string name="error_play_ijk_unavailable_switch">目前裝置不可用 IJK 內核，已切換到 %1$s</string>
+    <string name="error_play_external_unavailable">沒有可用的外接播放器，內部播放保持不變</string>
+    <string name="error_play_switch_restored">%1$s 切換失敗，已恢復到 %2$s</string>
     <string name="error_play_tvbus">錯誤代碼：<xliff:g name="name">%s</xliff:g></string>
     <string name="error_detail">暫無播放資料</string>
     <string name="error_empty">這裡什麼都沒有 👀</string>
@@ -1808,6 +1840,7 @@
     <string name="manage_page_stop">停止頁面</string>
     <string name="manage_page_notification_title">管理頁面運行中</string>
     <string name="manage_page_no_browser">未找到可打開網頁的應用，請使用局域網地址訪問</string>
+    <string name="manage_page_qr_hint">掃碼在手機瀏覽器開啟</string>
     <string name="manage_page_url_copied">管理頁面地址已複製</string>
     <string name="manage_page_battery_title">後台訪問權限</string>
     <string name="manage_page_battery_message">目前設備可能會在 App 切到後台後限制網路，導致瀏覽器管理頁無法連接。點擊「打開設定」只會嘗試目前品牌已知的後台運行/耗電管理入口；如果系統不允許直達，請按下面路徑手動設定：\n\n%1$s</string>
@@ -2702,6 +2735,7 @@
     <string name="config_delete_message">確定刪除「%1$s」嗎？相關播放歷史也可能遺失，此操作無法復原。</string>
     <string name="config_current_delete_message">目前接口正在使用中，請先切換到其他接口再刪除。</string>
     <string name="setting_home_history">首頁最近觀看</string>
+    <string name="setting_home_recommend">首頁更新推薦</string>
     <string name="site_health_report_ad_blocked">播放 %1$d 次 / 廣告攔截 %2$d 次</string>
     <string name="setting_custom_csp_sort">排序</string>
     <string name="setting_custom_csp_sort_done">完成</string>
@@ -2916,6 +2950,7 @@
     <string name="setting_ad_group_rule">規則與統計</string>
     <string name="setting_ad_group_segment">片段跳過</string>
     <string name="setting_ad_master">去廣告總開關</string>
+    <string name="setting_ad_notice">廣告攔截成功提示</string>
     <string name="dialog_tmdb_test_config">測試配置</string>
     <string name="dialog_tmdb_test_result_title">配置測試結果</string>
     <string name="dialog_tmdb_test_api_success">TMDB API：連線成功並傳回有效資料（%1$d 毫秒）</string>
@@ -3013,5 +3048,63 @@
     <string name="plugin_manager_params_invalid">參數必須是 JSON 物件</string>
     <string name="plugin_manager_params_too_large">參數量超出儲存上限</string>
     <string name="plugin_panel_title">外掛面板</string>
+    <string name="episode_cache_clear_title">清除劇集快取</string>
+    <string name="episode_cache_clear_confirm">確定清除本片的劇集快取嗎？此操作無法復原。</string>
+    <string name="player_preload_duration">預載時長（分鐘）</string>
+    <string name="player_preload_duration_value">%1$d 分鐘</string>
+    <string name="player_seamless_expand">展開</string>
+    <string name="player_seamless_collapse">收起</string>
+    <string name="player_decode">解碼方式</string>
+    <string name="player_seamless_detail">開啟後播放完畢自動無縫銜接快取的下一集。</string>
     <string name="crash_action_failed">操作失敗，請重試。</string>
+    <string name="following_calendar_entry">追劇日曆</string>
+    <string name="following_calendar_mode_week">週</string>
+    <string name="following_calendar_mode_month">月</string>
+    <string name="following_calendar_prev">上一期</string>
+    <string name="following_calendar_next">下一期</string>
+    <string name="following_calendar_today">今天</string>
+    <string name="following_calendar_refresh">刷新</string>
+    <string name="following_calendar_retry">重試</string>
+    <string name="following_calendar_month_label">%1$d年%2$d月</string>
+    <string name="following_calendar_week_label">%1$d/%2$d – %3$d/%4$d</string>
+    <string name="following_calendar_week_range">%1$d月%2$d日 – %3$d月%4$d日</string>
+    <string name="following_calendar_empty_month">本月暫無排期</string>
+    <string name="following_calendar_empty_week">本週暫無排期</string>
+    <string name="following_calendar_month_scroll">滑動查看整月</string>
+    <string name="following_calendar_day_label">%1$d月%2$d日</string>
+    <string name="following_calendar_day_label_year">%1$d年%2$d月%3$d日</string>
+    <string name="following_calendar_day_label_near">%1$d/%2$d</string>
+    <string name="following_calendar_section_day">%1$s %2$s · %3$d 集</string>
+    <string name="following_calendar_section_undated">日期待定 · %1$d 集</string>
+    <string name="following_calendar_section_local">本機記錄 · %1$d 部</string>
+    <string name="following_calendar_status_loading">排期載入中 %1$d/%2$d 季</string>
+    <string name="following_calendar_status_idle">%1$d 季 · 已載入 %2$d · 失敗 %3$d</string>
+    <string name="following_calendar_status_rate">請求受限，%1$d 秒後可重試</string>
+    <string name="following_calendar_empty">還沒有可顯示排期的追更。先在劇集詳情頁加入追更。</string>
+    <string name="following_calendar_empty_day">當天暫無排期</string>
+    <string name="following_calendar_temporal_past">已到排期日</string>
+    <string name="following_calendar_temporal_today">今日排期</string>
+    <string name="following_calendar_temporal_future">待播</string>
+    <string name="following_calendar_temporal_unknown">日期待定</string>
+    <string name="following_calendar_episode">S%1$d · E%2$d</string>
+    <string name="following_calendar_watched">已看到 E%1$d</string>
+    <string name="following_calendar_unwatched">未看</string>
+    <string name="following_calendar_source_network">TMDB</string>
+    <string name="following_calendar_source_cache">快取</string>
+    <string name="following_calendar_source_stale">快取較舊</string>
+    <string name="following_calendar_source_none">無排期來源</string>
+    <string name="following_calendar_cached_at">快取 %1$s</string>
+    <string name="following_calendar_reason_no_identity">缺少 TMDB 身分</string>
+    <string name="following_calendar_reason_unsupported">不是可查排期的劇集季</string>
+    <string name="following_calendar_reason_no_config">未設定 TMDB</string>
+    <string name="following_calendar_reason_loading">載入中</string>
+    <string name="following_calendar_reason_failed">載入失敗</string>
+    <string name="following_calendar_reason_empty">官方暫無排期</string>
+    <string name="following_calendar_reason_invalid">排期資料異常</string>
+    <string name="following_calendar_reason_rate">請求受限</string>
+    <string name="following_calendar_local_summary">S%1$d · 已看到 E%2$d · 本季 %3$d/%4$d 集</string>
+    <string name="following_calendar_attribution">資料來源 TMDB</string>
+    <string name="following_calendar_hint">點選日期查看當天排期</string>
+    <string name="following_calendar_notice_filtered">「%1$s」不在目前篩選（%2$s）下，篩選已保留。</string>
+    <string name="following_calendar_day_desc">%1$s，%2$d 集</string>
 </resources>
