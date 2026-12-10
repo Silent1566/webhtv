@@ -5,10 +5,10 @@
 - 目标：将 webhtv/webhtv:Silent1566 截至 e344d6eeb3f6e612ac1678014fc34cfed0deb710 的 12 个新提交合入 dev1；保留 dev1 产品合同与全部任务前脏改动，完成定向验证、本地两父提交及 annotated recovery tag；不 push、不发布 APK、不访问真实 WebDAV。
 - 基线 HEAD 1a7ab263cbf83d16f1d01b0478e8060a2837e603；共同祖先/前次合并点 212e7423b106bbbd3ad71d0cfca8efa8f48fb386；目标 e344d6eeb3f6e612ac1678014fc34cfed0deb710。delta 为 12 commits、50 paths、+4302/−303；merge-tree 预览含多处文本冲突，需逐块保留两侧合同。
 - 守卫 C140-upstream-sync-silent1566-20261210，lane upstream。scope 为 50 个来源路径、MPV 时间线/测试 2 paths、新生成的 app/schemas/com.fongmi.android.tv.db.AppDatabase/50.json、本文件及评估索引。首次无代码 guard 已归档并以同一 ID 重开；没有丢弃工作树内容。
-- 保护项：task guard 初始快照保护 373 个脏路径，包括 .scratch-goal/ 及 ProxyChunkedResponsePolicy.java 和 ProxyChunkedResponsePolicyTest.java。MpvHlsAdBoundaryStateTest.java 原有 9 行测试改动已单独保存为 /tmp/webhtv-C140-preexisting-mpv-test.patch，SHA-256 f226acc1f80f3a3b784b67f9d53f4fe288ce1feb47c57502a9dc34712d6ca53b；已验证 patch 可应用并从合并工作树隔离，验收后原样恢复、不纳入提交。
+- 保护项：task guard 初始快照保护 373 个脏路径，包括 .scratch-goal/ 及 ProxyChunkedResponsePolicy.java 和 ProxyChunkedResponsePolicyTest.java。MpvHlsAdBoundaryStateTest.java 原有 9 行测试改动以 /tmp/webhtv-C140-preexisting-mpv-test.patch 隔离（SHA-256 f226acc1f80f3a3b784b67f9d53f4fe288ce1feb47c57502a9dc34712d6ca53b）；仅为定向测试临时应用，C140 主提交后已原样恢复为未暂存保护改动。
 - 拓扑/决策：Lead-Core。提交共同触及 WebDAV 数据协议、Room/Config、UI 与 MPV 终止事件。目标分支任务文档记录 2026-12-09 用户决定：默认明文、可选加密、旧云端 namespace 不读写/迁移/清理；根据本次直接合并请求采纳此较新决定，取代本地 12-06 的旧默认加密记录。dev1 Room v49、Config 身份/别名与播放身份为不可降级合同；不能照搬上游 v38。
-- 时点/估算：2026-12-10 23:21 CST(+0800)；22:40 目标已超时，现只剩最终账本/临时测试 hunk 恢复/guard commit 和本地 recovery tag，目标 23:30 完成。不再扩展测试或研究。
-- 下一步（唯一）：将 ledger 更新为最终状态，撤下临时恢复的保护测试 hunk，执行 task_guard finish；提交成功后原样恢复该 hunk（SHA-256 f226acc1f80f3a3b784b67f9d53f4fe288ce1feb47c57502a9dc34712d6ca53b）。不 push、不安装或发布 APK。
+- 时点/估算：2026-12-10 23:29 CST(+0800)；代码提交和 annotated recovery tag 已由 C140 guard 创建；为记录提交坐标，启动限定两份文档的闭合 guard，不重跑构建/测试。
+- 下一步（唯一）：完成本次文档坐标记录并关闭文档 guard。
 
 ## Best-practice 研究与决策（访问日期 2026-12-10）
 
@@ -63,4 +63,4 @@
 - Room evidence：Robolectric migration test 无法启动，错误为 UnsatisfiedLinkError: no conscrypt_jni；失败发生在测试环境初始化、早于迁移执行，未改变依赖。另用 Python sqlite3 执行源码中精确 4 条 MIGRATION_49_50 SQL，断言两条 Config 记录原字段不变、新身份非空且唯一、别名默认为 []、History 原记录不变、HistoryDeletionEvent 初始行数为 0；PASS。
 - 最终合并测试 225 项中 160 项通过，65 项均为同一 Conscrypt native 环境错误，没有断言失败。Leanback ARM64 debug 组装 :app:assembleLeanbackArm64_v8aDebug BUILD SUCCESSFUL（129 actionable tasks）；未安装 APK。diff --check 与 task_guard check 均 PASS；无冲突标记、无 unmerged index path。
 - 保护状态：临时恢复的 pre-existing MPV test hunk 仅用于测试；必须在 finish 前反向移除，finish 后按原 patch 恢复。任务外 .scratch-goal/、ProxyChunkedResponsePolicy.java 和 ProxyChunkedResponsePolicyTest.java 保持未跟踪/保护状态。
-- 最终 diff/任务提交/annotated recovery tag 尚未完成；成功后追加 commit/tag 与回滚坐标。
+- C140 主提交：ec05a9568fbe25ffe86f2ff329620aaec7bc9b18（Merge Silent1566 WebDAV v3 changes into dev1）；annotated recovery tag：recovery/C140-upstream-sync-silent1566-20261210/20261210232924-ec05a9568fbe。回滚：git revert -m 1 ec05a9568fbe25ffe86f2ff329620aaec7bc9b18。主任务 guard 已 finish；当前仅文档闭合 guard active。

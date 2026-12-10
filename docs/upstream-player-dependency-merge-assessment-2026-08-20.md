@@ -28,7 +28,7 @@
 
 ## C140 · dev1 合并 Silent1566 最新改动（2026-12-10）
 
-- 已将 webhtv/webhtv:Silent1566@e344d6eeb3f6e612ac1678014fc34cfed0deb710（基线 1a7ab263cbf83d16f1d01b0478e8060a2837e603、共同祖先 212e7423b106bbbd3ad71d0cfca8efa8f48fb386；12 提交/50 路径）语义合入；WebDAV/MPV 定向套件与 Leanback ARM64 debug assembly 通过。225 项并集中 65 个 Robolectric 案例因 host 缺 conscrypt_jni 于初始化失败，SQLite 精确迁移 SQL 独立验证 PASS；本地 guard commit/tag 待闭合。完整处置、取舍、证据与回退见 [C140](C140-upstream-sync-silent1566-merge.md)。不推送、不安装/发布 APK。
+- 已将 webhtv/webhtv:Silent1566@e344d6eeb3f6e612ac1678014fc34cfed0deb710（基线 1a7ab263cbf83d16f1d01b0478e8060a2837e603、共同祖先 212e7423b106bbbd3ad71d0cfca8efa8f48fb386；12 提交/50 路径）语义合入；WebDAV/MPV 定向套件与 Leanback ARM64 debug assembly 通过。225 项并集中 65 个 Robolectric 案例因 host 缺 conscrypt_jni 于初始化失败，SQLite 精确迁移 SQL 独立验证 PASS。C140 主提交 ec05a9568fbe25ffe86f2ff329620aaec7bc9b18，annotated tag recovery/C140-upstream-sync-silent1566-20261210/20261210232924-ec05a9568fbe；不推送、不安装/发布 APK。完整处置、取舍、证据与回退见 [C140](C140-upstream-sync-silent1566-merge.md)。
 
 ## C139 · dev1 合并 Silent1566 最新改动（2026-12-09）
 
