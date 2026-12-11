@@ -1194,6 +1194,54 @@ public class WebDavEngineTest {
         @Override public void close() throws IOException { server.close(); }
     }
 
+@Test public void newLegacySettingKeepsSharedSpiderOwner() throws Exception {
+         try (Cloud cloud = new Cloud()) {
+             com.google.gson.JsonObject row = new com.google.gson.JsonObject();
+             row.addProperty("name", "theme_mode");
+             String key = WebDavDataCodec.identity("pref", row, null);
+             Store current = new Store();
+             current.put(key, SETTINGS, "dark", 1);
+             assertTrue(engine(temp.newFolder(), cloud, current, "current").run(SETTINGS_ONLY, NONE).success);
+             assertEquals(SPIDER, cloud.state(true).entries.get(key).module);
+         }
+     }
+
+@Test public void legacySpiderSettingCanBeReadAsCurrentSettings() throws Exception {
+         try (Cloud cloud = new Cloud()) {
+             com.google.gson.JsonObject row = new com.google.gson.JsonObject();
+             row.addProperty("name", "theme_mode");
+             String key = WebDavDataCodec.identity("pref", row, null);
+             Store upstream = new Store();
+             String value = large("legacy");
+             upstream.put(key, SPIDER, value, 1);
+             assertTrue(engine(temp.newFolder(), cloud, upstream, "upstream").run(SETTINGS_ONLY, NONE).success);
+             assertEquals(SPIDER, cloud.state(true).entries.get(key).module);
+
+             Store current = new Store();
+
+             WebDavRunResult result = engine(temp.newFolder(), cloud, current, "current").run(SETTINGS_ONLY, NONE);
+             assertTrue(result.message, result.success);
+             assertEquals(1, result.downloaded);
+             assertEquals(value, current.value(key));
+             assertEquals(0, result.deleted);
+         }
+     }
+
+@Test public void incompatibleSettingOwnershipRemainsRejectedWithTypedReason() throws Exception {
+         try (Cloud cloud = new Cloud()) {
+             Store upstream = new Store();
+             upstream.put(PREF, SPIDER, "old", 1);
+             assertTrue(engine(temp.newFolder(), cloud, upstream, "upstream").run(Collections.singleton(SPIDER), NONE).success);
+             Store current = new Store();
+             current.put(PREF, SETTINGS, "local", 2);
+             WebDavDiagnostic.Failure failure = assertThrows(WebDavDiagnostic.Failure.class,
+                     () -> engine(temp.newFolder(), cloud, current, "current").run(SETTINGS_ONLY, NONE));
+             assertEquals(WebDavDiagnostic.Stage.PREPARE_SYNC, failure.diagnostic.stage);
+             assertEquals(WebDavDiagnostic.Reason.MODULE_OWNERSHIP, failure.diagnostic.reason);
+             assertEquals("stage=PREPARE_SYNC reason=MODULE_OWNERSHIP", failure.diagnostic.logLine());
+         }
+     }
+
 @Test public void privateStateFailureStopsBeforeAnyRequest() throws Exception {
         try (Cloud cloud = new Cloud()) {
             WebDavEngine engine = engine(temp.newFile(), cloud, new Store(), "actor");

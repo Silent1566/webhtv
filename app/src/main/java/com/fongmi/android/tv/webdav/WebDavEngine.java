@@ -466,11 +466,13 @@ public final class WebDavEngine {
             Local here = local.get(key);
             Entry there = remote.entries.get(key);
             Baseline previous = journal.baselines.get(key);
-            WebDavModule module = here != null ? here.item.module : there != null ? there.module : previous.module;
+            WebDavModule module = here != null ? WebDavModule.syncOwner(key, here.item.module)
+                    : there != null ? WebDavModule.syncOwner(key, there.module) : WebDavModule.syncOwner(key, previous.module);
             boolean partial = initial.partialHistory.contains(key);
             if (!initial.canRead(key, module)) continue;
-            if (there != null && there.module != module || previous != null && previous.module != module)
-                throw new IOException("A sync item changed module ownership");
+            if (there != null && WebDavModule.syncOwner(key, there.module) != module
+                    || previous != null && WebDavModule.syncOwner(key, previous.module) != module)
+                throw WebDavDiagnostic.failure(Stage.PREPARE_SYNC, Reason.MODULE_OWNERSHIP);
             List<Version> versions = there == null ? new ArrayList<>() : new ArrayList<>(there.versions);
             if (partial && (here == null || there != null && (versions.size() != 1 || versions.get(0).deleted()))) continue;
             Version base = previous == null ? null : previous.version;
@@ -523,7 +525,7 @@ public final class WebDavEngine {
                     }
                     inlineTotal += data.length;
                 }
-                plan.state.entries.put(key, new Entry(module, versions));
+                plan.state.entries.put(key, new Entry(WebDavModule.newEntryOwner(key, module), versions));
                 if (module == WebDavModule.HISTORY) plan.historyChanges.add(key);
                 if (candidate != null && containsObject(versions, candidate.object)) {
                     plan.published++;
@@ -702,7 +704,7 @@ public final class WebDavEngine {
                 continue;
             }
             WebDavJsonMaster.PackageInfo descriptor = master.packages.get(v.object);
-            if (descriptor == null || descriptor.module != target.module) throw invalid();
+            if (descriptor == null || descriptor.module != WebDavModule.newEntryOwner(key, target.module)) throw invalid();
             needed.computeIfAbsent(v.object, ignored -> new HashSet<>()).add(packageMember(master, key, v));
         }
         for (Map.Entry<String, Set<String>> packageNeed : needed.entrySet()) {
