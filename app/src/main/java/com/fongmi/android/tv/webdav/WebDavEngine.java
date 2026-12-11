@@ -28,7 +28,6 @@ public final class WebDavEngine {
     private final WebDavTransport transport;
     private final char[] passphrase;
     private final String deviceId;
-    private Map<String, Ticket> tickets = Collections.emptyMap();
     private Set<WebDavModule> rebuildModules;
     private long rebuildGeneration;
     private byte[] rebuildHash;
@@ -82,15 +81,15 @@ public final class WebDavEngine {
             check();
             EnumSet<WebDavModule> selected = EnumSet.noneOf(WebDavModule.class);
             selected.addAll(Objects.requireNonNull(modules));
-            Map<String, WebDavConflict.Choice> choices = new TreeMap<>(Objects.requireNonNull(resolutions));
-            Map<String, Ticket> expected = tickets;
-            tickets = Collections.emptyMap();
+            if (!Objects.requireNonNull(resolutions).isEmpty())
+                return new WebDavRunResult(false, 0, 0, 0, Collections.emptyList(), Collections.emptyList(),
+                        "Conflict versions changed. Sync again to refresh conflicts.");
             if (!directory.isDirectory() && !directory.mkdirs() && !directory.isDirectory()) throw new IOException("Cannot create private sync state directory");
             try (RandomAccessFile guard = new RandomAccessFile(new File(directory, ".sync-lock"), "rw");
                  FileLock lock = guard.getChannel().tryLock()) {
                 if (lock == null) throw WebDavDiagnostic.failure(Stage.PREPARE_LOCAL, Reason.BUSY);
                 clearAbandonedStages();
-                return execute(selected, choices, expected, rebuild, commit).withTransfers(transport.uploadedFiles(), transport.downloadedFiles());
+                return execute(selected, rebuild, commit).withTransfers(transport.uploadedFiles(), transport.downloadedFiles());
             } catch (OverlappingFileLockException e) { throw WebDavDiagnostic.failure(Stage.PREPARE_LOCAL, Reason.BUSY); }
         } catch (Exception failure) {
             if (failure instanceof InterruptedIOException && !(failure instanceof java.net.SocketTimeoutException)) throw failure;
@@ -148,8 +147,8 @@ public final class WebDavEngine {
         stage = Stage.VERIFY_INDEX;
         return fetched;
     }
-    private WebDavRunResult execute(Set<WebDavModule> selected, Map<String, WebDavConflict.Choice> choices,
-            Map<String, Ticket> expected, boolean rebuild, RecoveryCommit commit) throws Exception {
+
+    private WebDavRunResult execute(Set<WebDavModule> selected, boolean rebuild, RecoveryCommit commit) throws Exception {
         byte[] namespace = transport.namespace();
         WebDavJournal probe = new WebDavJournal(directory, namespace, new byte[16], deviceId, transport.encrypted());
         WebDavTransport.Fetched fetched = fetchIndex();
@@ -217,7 +216,7 @@ public final class WebDavEngine {
                 fetched = fetchIndex();
                 if (rebuild && fetched.bytes != null) throw refresh();
                 if (transport.encrypted() && fetched.bytes != null && !Arrays.equals(salt, salt(fetched.bytes))) {
-                    if (journal.generation != 0 || !choices.isEmpty()) throw new IOException("Remote encryption vault changed during sync");
+                    if (journal.generation != 0) throw new IOException("Remote encryption vault changed during sync");
                     // A simultaneous first writer established a different salt. No local item was acknowledged yet.
                     salt = salt(fetched.bytes);
                     crypto = crypto(salt);
@@ -241,12 +240,8 @@ public final class WebDavEngine {
                 }
                 portableDeletes = mergeHistoryDeletions(adapter.historyDeletions(initial), remoteMaster.historyDeletes);
             } else portableDeletes = Collections.emptyMap();
-            if (!validChoices(choices, expected, initial, local, remote)) {
-                return new WebDavRunResult(false, 0, 0, 0, Collections.emptyList(), initial.warnings,
-                        "Conflict versions changed. Sync again to refresh conflicts.");
-            }
             stage = Stage.PREPARE_SYNC;
-            Plan plan = plan(selected, choices, expected, initial, local, remote, journal);
+            Plan plan = plan(selected, initial, local, remote, journal);
             if (rebuild || !remoteMaster.historyDeletes.keySet().containsAll(portableDeletes.keySet())) plan.changed = true;
             byte[] accepted = fetched.bytes;
             WebDavJsonMaster publication = remoteMaster;
@@ -407,49 +402,25 @@ public final class WebDavEngine {
         return local;
     }
 
-    private static final class Ticket {
-        final String localId, remoteId, localStamp;
-        final Set<String> variants;
-        Ticket(Version ours, Version theirs, Local local, List<Version> versions) {
-            localId = ours.id; remoteId = theirs.id; localStamp = stamp(local);
-            variants = ids(versions);
-        }
-    }
-
-    private static String stamp(Local local) { return local == null ? "absent" : local.stamp(); }
-
     private static Set<String> ids(List<Version> versions) {
         Set<String> ids = new HashSet<>();
         for (Version version : versions) ids.add(version.id);
         return ids;
     }
 
-    private boolean validChoices(Map<String, WebDavConflict.Choice> choices, Map<String, Ticket> expected,
-            WebDavSnapshot snapshot, Map<String, Local> local, WebDavProtocolState state) {
-        for (Map.Entry<String, WebDavConflict.Choice> choice : choices.entrySet()) {
-            Ticket ticket = expected.get(choice.getKey());
-            Entry row = state.entries.get(choice.getKey());
-            if (choice.getValue() == null || ticket == null || row == null || !WebDavModule.enables(choice.getKey(), row.module, snapshot.completeModules)
-                    || !ticket.localStamp.equals(stamp(local.get(choice.getKey()))) || !ticket.variants.equals(ids(row.versions))) return false;
-        }
-        return true;
-    }
-
     private static final class Plan {
         final WebDavProtocolState state = new WebDavProtocolState();
         final Map<String, Version> desired = new TreeMap<>();
         final Map<String, Local> uploads = new TreeMap<>();
+        final Map<String, String> sourceMembers = new HashMap<>();
         final Map<String, Baseline> acknowledgements = new TreeMap<>();
-        final Map<String, Ticket> tickets = new TreeMap<>();
         final Set<String> historyChanges = new HashSet<>();
-        final List<WebDavConflict> conflicts = new ArrayList<>();
         final LinkedHashSet<String> warnings = new LinkedHashSet<>();
         boolean changed;
         int published;
     }
 
-    private Plan plan(Set<WebDavModule> selected, Map<String, WebDavConflict.Choice> choices, Map<String, Ticket> expected,
-            WebDavSnapshot initial, Map<String, Local> local, WebDavProtocolState remote, WebDavJournal journal) throws Exception {
+    private Plan plan(Set<WebDavModule> selected, WebDavSnapshot initial, Map<String, Local> local, WebDavProtocolState remote, WebDavJournal journal) throws Exception {
         Plan plan = new Plan();
         plan.state.generation = remote.generation;
         plan.state.entries.putAll(remote.entries);
@@ -470,95 +441,105 @@ public final class WebDavEngine {
                     : there != null ? WebDavModule.syncOwner(key, there.module) : WebDavModule.syncOwner(key, previous.module);
             boolean partial = initial.partialHistory.contains(key);
             if (!initial.canRead(key, module)) continue;
-            if (there != null && WebDavModule.syncOwner(key, there.module) != module
-                    || previous != null && WebDavModule.syncOwner(key, previous.module) != module)
+            if ((there != null && WebDavModule.syncOwner(key, there.module) != module)
+                    || (previous != null && WebDavModule.syncOwner(key, previous.module) != module))
                 throw WebDavDiagnostic.failure(Stage.PREPARE_SYNC, Reason.MODULE_OWNERSHIP);
-            List<Version> versions = there == null ? new ArrayList<>() : new ArrayList<>(there.versions);
-            if (partial && (here == null || there != null && (versions.size() != 1 || versions.get(0).deleted()))) continue;
+            WebDavModule wireOwner = WebDavModule.newEntryOwner(key, module);
+            List<Version> stored = there == null ? Collections.emptyList() : there.versions;
+            if (partial && (here == null || there != null && (stored.size() != 1 || stored.get(0).deleted()))) continue;
+            List<Version> versions = causalFrontier(stored);
             Version base = previous == null ? null : previous.version;
-            boolean localEdit = here != null && (base == null || !here.matches(base));
-            if (here != null && matchesAny(here, versions)) localEdit = false;
+            boolean localEdit = here != null && (base == null || !here.matches(base)
+                    || hasUnacknowledgedOwnEdit(stored, base, journal.actor));
+            if (localEdit && alreadyRepresented(here, stored, base, journal.actor)) localEdit = false;
             boolean localDelete = here == null && base != null && !base.deleted()
                     && WebDavModule.enables(key, module, journal.complete) && !previous.binding.isEmpty() && initial.activeBindings.contains(previous.binding);
             if (here == null && base != null && !base.deleted() && !localDelete && there != null && !allDeleted(versions))
                 plan.warnings.add("A missing item had no continuous verified source; no deletion was inferred");
             Version candidate = null;
-            if (choices.containsKey(key)) {
-                Ticket ticket = expected.get(key);
-                Version ours = version(versions, ticket.localId), theirs = version(versions, ticket.remoteId);
-                Version winner = choices.get(key) == WebDavConflict.Choice.LOCAL ? ours : theirs;
-                SortedMap<String, Long> context = nextClock(Arrays.asList(ours, theirs), versions, journal.actor);
-                versions.remove(ours); versions.remove(theirs);
-                versions.add(winner.withClock(context));
-            } else if (localEdit || localDelete && !allDeleted(versions)) {
-                SortedMap<String, Long> clock = nextClock(base == null ? Collections.emptyList() : Collections.singletonList(base), versions, journal.actor);
+            if (localEdit || localDelete && (!module.recordLike() || !allDeleted(versions))
+                    && !alreadyRepresented(null, stored, base, journal.actor)) {
+                SortedMap<String, Long> clock = nextClock(base == null ? Collections.emptyList() : Collections.singletonList(base), stored, journal.actor);
                 candidate = here == null ? new Version(newId(), clock, null, null, 0, System.currentTimeMillis(), false)
                         : new Version(newId(), clock, newId(), here.hash, here.size, here.item.modifiedAt, here.item.file != null);
                 if (base != null) versions.removeIf(v -> v.id.equals(base.id));
                 versions.add(candidate);
             }
             if (versions.isEmpty()) continue;
-            if (module.recordLike() && versions.size() > 1) {
-                List<Version> frontier = recordFrontier(versions);
-                Version winner = Collections.max(frontier, WebDavEngine::compareRecords);
-                versions = new ArrayList<>(Collections.singletonList(frontier.size() == 1 ? winner : winner.withClock(join(frontier))));
-            } else if (versions.size() > 1) {
-                versions = causalFrontier(versions);
-                variantsWithEqualContent(versions);
+            if (candidate != null) versions = causalFrontier(versions);
+            // Concurrent operations remain concurrent on the wire. Publishing a synthetic joined event would
+            // turn a stale edit observed during sync into a new operation and can erase a later recreation.
+            SortedMap<String, Long> observedClock = join(versions);
+            Version target = Collections.max(versions, WebDavEngine::compareVersions);
+            if (module.recordLike()) {
+                if (versions.size() > 1) {
+                    Version winner = target;
+                    target = winner.withClock(observedClock);
+                    if (winner != candidate && !winner.deleted() && winner.inline == null)
+                        plan.sourceMembers.put(target.id, winner.id);
+                }
+                versions = new ArrayList<>(Collections.singletonList(target));
             }
-            versions.sort(Comparator.comparing(v -> v.id));
             bound(versions.size(), MAX_VARIANTS, "conflict variants");
-            if (there == null || !ids(there.versions).equals(ids(versions))) {
+            // Observing a winner alone does not publish or relabel the existing entry.
+            if (candidate != null) {
+                Set<String> storedIds = ids(stored);
                 plan.changed = true;
                 if (there != null) inlineTotal -= inlineSize(there.versions);
                 inlineTotal += inlineSize(versions);
-                if (candidate != null && here != null && here.item.file == null && here.size <= MAX_INLINE
+                if (here != null && here.item.file == null && here.size <= MAX_INLINE
                         && inlineTotal + here.size <= MAX_INLINE_TOTAL && containsObject(versions, candidate.object)) {
                     byte[] data = here.item.data.clone();
                     inlineBuffers.add(data);
                     if (!Arrays.equals(here.hash, sha256().digest(data))) throw new IOException("Local sync payload changed before upload");
                     for (int i = 0; i < versions.size(); i++) {
                         Version version = versions.get(i);
-                        if (candidate.object.equals(version.object))
-                            versions.set(i, new Version(version.id, version.clock, version.object, version.hash,
-                                    version.size, version.modifiedAt, false, data));
+                        if (candidate.object.equals(version.object)) {
+                            Version inline = new Version(version.id, version.clock, version.object, version.hash,
+                                    version.size, version.modifiedAt, false, data);
+                            versions.set(i, inline);
+                            if (target == version) target = inline;
+                        }
                     }
                     inlineTotal += data.length;
                 }
-                plan.state.entries.put(key, new Entry(WebDavModule.newEntryOwner(key, module), versions));
+                if (there != null && there.module != wireOwner) {
+                    for (int i = 0; i < versions.size(); i++) {
+                        Version old = versions.get(i);
+                        if (old.deleted() || old.inline != null || !storedIds.contains(old.id)) continue;
+                        // The original member ID must stay unique if an untouched sibling still references the old ZIP.
+                        Version moved = new Version(newId(), old.clock, old.object, old.hash, old.size, old.modifiedAt, old.file);
+                        versions.set(i, moved);
+                        plan.sourceMembers.put(moved.id, old.id);
+                        if (target == old) target = moved;
+                    }
+                }
+                versions.sort(Comparator.comparing(v -> v.id));
+                plan.state.entries.put(key, new Entry(wireOwner, versions));
                 if (module == WebDavModule.HISTORY) plan.historyChanges.add(key);
-                if (candidate != null && containsObject(versions, candidate.object)) {
+                if (containsObject(versions, candidate.object)) {
                     plan.published++;
                     if (here != null) {
                         for (Version version : versions) if (candidate.object.equals(version.object) && version.inline == null)
                             plan.uploads.put(version.id, here);
                     }
-                } else if (choices.containsKey(key)) plan.published++;
+                }
+                for (Version version : versions) if (!version.deleted() && version.inline == null
+                        && !storedIds.contains(version.id)
+                        && here != null && here.matches(version)) plan.uploads.put(version.id, here);
             }
-            for (Version version : versions) if (!version.deleted() && version.inline == null
-                    && (there == null || !ids(there.versions).contains(version.id))
-                    && here != null && here.matches(version)) plan.uploads.put(version.id, here);
             String binding = here != null ? here.item.binding : previous != null ? previous.binding : "";
-            if (versions.size() == 1) {
-                Version target = versions.get(0);
-                plan.desired.put(key, target);
-                plan.acknowledgements.put(key, new Baseline(module, target, binding));
-            } else {
-                Version ours = pickLocal(versions, here, base);
-                Version theirs = versions.get(0) == ours ? versions.get(1) : versions.get(0);
-                boolean localMatches = here != null ? here.matches(ours)
-                        : ours.deleted() && (localDelete || base != null && base.deleted());
-                if (localMatches)
-                    plan.acknowledgements.put(key, new Baseline(module, ours, binding));
-                Ticket ticket = new Ticket(ours, theirs, here, versions);
-                plan.tickets.put(key, ticket);
-                plan.conflicts.add(new WebDavConflict(key, module, ours.id, theirs.id,
-                        "Concurrent versions kept; choose which to retain" + (versions.size() > 2 ? " (more versions remain)" : ""),
-                        localMatches, ours.modifiedAt, theirs.modifiedAt, ours.deleted(), theirs.deleted()));
-            }
+            plan.desired.put(key, target);
+            // A subsequent local edit observes the complete frontier only after the winner is applied and verified.
+            Version observed = observedVersion(target, observedClock);
+            plan.acknowledgements.put(key, new Baseline(module, observed, binding));
         }
         bound(plan.state.entries.size(), MAX_ITEMS, "index entries");
         return plan;
+    }
+
+    private static Version observedVersion(Version value, SortedMap<String, Long> clock) {
+        return new Version(value.id, clock, value.object, value.hash, value.size, value.modifiedAt, value.file);
     }
 
     private static SortedMap<String, Long> nextClock(Collection<Version> previous, List<Version> current, String actor) throws IOException {
@@ -571,8 +552,23 @@ public final class WebDavEngine {
         return clock;
     }
 
-    private static boolean matchesAny(Local local, List<Version> versions) {
-        for (Version version : versions) if (local.matches(version)) return true;
+    private static boolean hasUnacknowledgedOwnEdit(List<Version> stored, Version base, String actor) {
+        if (base == null) return false;
+        for (Version version : stored) if (version.clock.getOrDefault(actor, 0L) > base.clock.getOrDefault(actor, 0L)
+                && dominates(version.clock, base.clock)) return true;
+        return false;
+    }
+
+    private static boolean alreadyRepresented(Local local, List<Version> stored, Version base, String actor) {
+        for (Version version : stored) {
+            if (local == null ? !version.deleted() : !local.matches(version) || local.item.modifiedAt > version.modifiedAt) continue;
+            // On bootstrap matching data is not an edit. With a baseline, suppress only a replay of our own write.
+            if (base == null || version.clock.getOrDefault(actor, 0L) > base.clock.getOrDefault(actor, 0L)
+                    && dominates(version.clock, base.clock)) return true;
+            // Equivalent live values need no extra branch unless the user is reverting an already observed value.
+            if (local != null && local.item.modifiedAt == version.modifiedAt
+                    && !dominates(base.clock, version.clock) && !base.clock.equals(version.clock)) return true;
+        }
         return false;
     }
 
@@ -601,48 +597,21 @@ public final class WebDavEngine {
         return false;
     }
 
-    private static Version version(List<Version> versions, String id) throws IOException {
-        for (Version v : versions) if (id.equals(v.id)) return v;
-        throw invalid();
+    private static int compareModifiedAt(long a, long b) {
+        if (a > 0 && b <= 0) return 1;
+        if (a <= 0 && b > 0) return -1;
+        return a > 0 ? Long.compare(a, b) : 0;
     }
 
-    private static Version pickLocal(List<Version> versions, Local local, Version base) {
-        if (local != null) for (Version v : versions) if (local.matches(v)) return v;
-        if (local == null && base != null) for (Version v : versions) if (v.deleted()) return v;
-        return versions.get(0);
-    }
-
-    private static List<Version> recordFrontier(List<Version> versions) {
-        List<Version> frontier = new ArrayList<>();
-        for (Version candidate : versions) {
-            boolean superseded = false;
-            for (Version other : versions) if (dominates(other.clock, candidate.clock)) { superseded = true; break; }
-            if (!superseded) frontier.add(candidate);
-        }
-        return frontier;
-    }
-
-    private static int compareRecords(Version a, Version b) {
+    private static int compareVersions(Version a, Version b) {
         int result = Boolean.compare(a.deleted(), b.deleted());
-        if (result != 0) return result;
-        result = Long.compare(a.modifiedAt, b.modifiedAt);
-        if (result != 0 || a.deleted()) return result;
-        for (int i = 0; i < HASH_SIZE; i++) {
-            result = Integer.compare(a.hash[i] & 255, b.hash[i] & 255);
-            if (result != 0) return result;
+        if (result == 0) result = compareModifiedAt(a.modifiedAt, b.modifiedAt);
+        if (result == 0 && !a.deleted()) {
+            for (int i = 0; i < HASH_SIZE && result == 0; i++) result = Integer.compare(a.hash[i] & 255, b.hash[i] & 255);
+            if (result == 0) result = Boolean.compare(a.file, b.file);
+            if (result == 0) result = Long.compare(a.size, b.size);
         }
-        result = Boolean.compare(a.file, b.file);
-        return result == 0 ? Long.compare(a.size, b.size) : result;
-    }
-
-    private static void variantsWithEqualContent(List<Version> versions) throws IOException {
-        for (int i = 0; i < versions.size(); i++) {
-            Version first = versions.get(i);
-            List<Version> matching = new ArrayList<>();
-            matching.add(first);
-            for (int j = versions.size() - 1; j > i; j--) if (sameContent(first, versions.get(j))) matching.add(versions.remove(j));
-            if (matching.size() > 1) versions.set(i, first.withClock(join(matching)));
-        }
+        return result != 0 ? result : a.id.compareTo(b.id);
     }
 
     private static SortedMap<String, WebDavJsonMaster.HistoryDeletion> mergeHistoryDeletions(
@@ -668,7 +637,7 @@ public final class WebDavEngine {
             check();
             String key = row.getKey();
             WebDavItem item = row.getValue();
-            if (item.module != WebDavModule.HISTORY || plan.tickets.containsKey(key) || !adapter.historyDeleted(item, events)) continue;
+            if (item.module != WebDavModule.HISTORY || !adapter.historyDeleted(item, events)) continue;
             Entry current = plan.state.entries.get(key);
             Baseline prior = plan.acknowledgements.get(key);
             if (current == null || current.module != WebDavModule.HISTORY || prior == null) throw invalid();
@@ -689,25 +658,34 @@ public final class WebDavEngine {
 
     private Map<String, WebDavItem> stageDownloads(Plan plan, WebDavJsonMaster master, Map<String, Local> local, WebDavCrypto crypto, Stages stages) throws Exception {
         Map<String, WebDavItem> upserts = new TreeMap<>();
-        Map<String, Set<String>> needed = new TreeMap<>();
+        Map<String, List<VersionRef>> needed = new TreeMap<>();
         long total = 0, memory = 0;
         for (Map.Entry<String, Version> row : plan.desired.entrySet()) {
             check();
-            String key = row.getKey(); Version v = row.getValue(); Local current = local.get(key);
-            if (v.deleted() || current != null && current.matches(v)) continue;
-            if ((total += v.size) > MAX_CAPTURE || !v.file && (memory += v.size) > MAX_STAGED_DATA)
-                throw new IOException("Downloaded sync payload exceeds size limit");
+            String key = row.getKey();
+            Entry output = plan.state.entries.get(key);
+            Local current = local.get(key);
             Baseline target = plan.acknowledgements.get(key);
-            if (target == null) throw invalid();
-            if (v.inline != null) {
-                upserts.put(key, new WebDavItem(key, target.module, v.inline, v.modifiedAt, target.binding));
-                continue;
+            for (Version v : output.versions) {
+                if (v.deleted()) continue;
+                boolean apply = v.id.equals(row.getValue().id) && (current == null || !current.matches(v));
+                WebDavJsonMaster.PackageInfo source = v.inline == null ? master.packages.get(v.object) : null;
+                // A changed fork preference can carry an older ZIP member under the previous wire owner.
+                boolean repack = source != null && source.module != output.module;
+                if (!apply && !repack) continue;
+                if ((total += v.size) > MAX_CAPTURE || !v.file && (memory += v.size) > MAX_STAGED_DATA)
+                    throw new IOException("Downloaded sync payload exceeds size limit");
+                if (v.inline != null) {
+                    if (apply) upserts.put(key, new WebDavItem(key, target.module, v.inline, v.modifiedAt, target.binding));
+                    continue;
+                }
+                Entry input = master.state.entries.get(key);
+                if (source == null || input == null || source.module != input.module
+                        || !source.members.contains(plan.sourceMembers.getOrDefault(v.id, v.id))) throw invalid();
+                needed.computeIfAbsent(v.object, ignored -> new ArrayList<>()).add(new VersionRef(key, output.module, v));
             }
-            WebDavJsonMaster.PackageInfo descriptor = master.packages.get(v.object);
-            if (descriptor == null || descriptor.module != WebDavModule.newEntryOwner(key, target.module)) throw invalid();
-            needed.computeIfAbsent(v.object, ignored -> new HashSet<>()).add(packageMember(master, key, v));
         }
-        for (Map.Entry<String, Set<String>> packageNeed : needed.entrySet()) {
+        for (Map.Entry<String, List<VersionRef>> packageNeed : needed.entrySet()) {
             check();
             String packageId = packageNeed.getKey();
             WebDavJsonMaster.PackageInfo descriptor = master.packages.get(packageId);
@@ -727,12 +705,9 @@ public final class WebDavEngine {
             try {
                 SortedMap<String, File> members = WebDavBundleCodec.unpack(zip, descriptor.members, unpackDirectory, MAX_FILE, MAX_CAPTURE, this::check);
                 if (!members.keySet().equals(descriptor.members)) throw invalid();
-                for (Map.Entry<String, Version> row : plan.desired.entrySet()) {
-                    String key = row.getKey(); Version v = row.getValue();
-                    if (v.deleted() || v.inline != null || !packageId.equals(v.object)) continue;
-                    Local current = local.get(key); if (current != null && current.matches(v)) continue;
-                    String memberId = packageMember(master, key, v);
-                    if (!packageNeed.getValue().contains(memberId)) continue;
+                for (VersionRef ref : packageNeed.getValue()) {
+                    String key = ref.key; Version v = ref.version;
+                    String memberId = plan.sourceMembers.getOrDefault(v.id, v.id);
                     Baseline target = plan.acknowledgements.get(key); File member = members.get(memberId);
                     if (target == null || member == null || member.length() != v.size) throw invalid();
                     MessageDigest digest = sha256(); WebDavItem item; long copied = 0;
@@ -753,8 +728,9 @@ public final class WebDavEngine {
                         }
                     }
                     if (!MessageDigest.isEqual(v.hash, digest.digest())) throw invalid();
-                    upserts.put(key, item);
-                    if (!memberId.equals(v.id)) plan.uploads.put(v.id, new Local(item, v.hash, v.size));
+                    Local current = local.get(key);
+                    if (plan.desired.get(key).id.equals(v.id) && (current == null || !current.matches(v))) upserts.put(key, item);
+                    if (descriptor.module != ref.module || !memberId.equals(v.id)) plan.uploads.put(v.id, new Local(item, v.hash, v.size));
                 }
             } finally {
                 File[] leftovers = unpackDirectory.listFiles();
@@ -763,15 +739,6 @@ public final class WebDavEngine {
             }
         }
         return upserts;
-    }
-
-    private static String packageMember(WebDavJsonMaster master, String key, Version version) throws IOException {
-        WebDavJsonMaster.PackageInfo descriptor = master.packages.get(version.object);
-        if (descriptor != null && descriptor.members.contains(version.id)) return version.id;
-        Entry entry = master.state.entries.get(key);
-        if (descriptor != null && entry != null) for (Version source : entry.versions)
-            if (Objects.equals(source.object, version.object) && sameContent(source, version) && descriptor.members.contains(source.id)) return source.id;
-        throw invalid();
     }
 
     private static Set<String> deletes(Plan plan, Map<String, Local> local) {
@@ -857,7 +824,8 @@ public final class WebDavEngine {
             if (next == null) continue;
             plan.desired.put(row.getKey(), next);
             Baseline baseline = plan.acknowledgements.get(row.getKey());
-            if (baseline != null) plan.acknowledgements.put(row.getKey(), new Baseline(baseline.module, next, baseline.binding));
+            if (baseline != null && next != row.getValue()) plan.acknowledgements.put(row.getKey(),
+                    new Baseline(baseline.module, observedVersion(next, baseline.version.clock), baseline.binding));
         }
         Set<String> referenced = new HashSet<>();
         for (Entry entry : plan.state.entries.values()) for (Version version : entry.versions)
@@ -1003,14 +971,13 @@ public final class WebDavEngine {
         journal.complete.addAll(initial.completeModules);
         journal.complete.retainAll(after.completeModules);
         journal.observed(plan.state.generation, accepted == null ? null : sha256().digest(accepted));
-        tickets = plan.tickets;
         List<String> warnings = new ArrayList<>(plan.warnings);
-        boolean success = warnings.isEmpty() && plan.conflicts.isEmpty();
+        boolean success = warnings.isEmpty();
         stage = Stage.SAVE_LOCAL_STATE;
         if (!rebuild) journal.save(crypto, this::check);
         else if (success) commit.run(() -> journal.save(crypto, this::check));
-        return new WebDavRunResult(success, plan.published, downloaded, deleted, plan.conflicts, warnings,
-                success ? "WebDAV sync complete" : !plan.conflicts.isEmpty() ? "WebDAV sync has conflicts" : "WebDAV sync completed with warnings");
+        return new WebDavRunResult(success, plan.published, downloaded, deleted, Collections.emptyList(), warnings,
+                success ? "WebDAV sync complete" : "WebDAV sync completed with warnings");
     }
 
     private static byte[] salt(byte[] encrypted) throws IOException { return WebDavCrypto.readSalt(new ByteArrayInputStream(encrypted)); }

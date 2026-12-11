@@ -6,6 +6,8 @@
 
 ## 独立应用功能（不改变 Exo / MPV 上游任务顺序）
 
+- [C-WEBDAV-AUTO-MERGE-20261211](C-WEBDAV-AUTO-MERGE-20261211.md)：dev1 合入 Silent1566；功能提交 `b9f61c83338594fa8fbea5e5c0eff2a7d2b553b9`，分支合并点 `2166d295bb23817dfbff3356d18ddcf6ca829056`。两端的偏好归属适配及本地验证见任务记录。
+
 - 来源 C-WEBDAV-FULL：[当前项目全模块 WebDAV 同步](C-WEBDAV-FULL-encrypted-sync.md)。2026-12-09 更新为默认明文、可选端到端加密、旧 namespace 不迁移；dev1 最新分支集成及 Room v49 数据保护见 C140 (C140-upstream-sync-silent1566-merge.md)。
 
 - 来源 C-WEBDAV-HTTP：已完成显式 HTTP 兼容，26 项定向回归与 TV ARM64 打包通过；记录见同一 WebDAV 任务文档。用户选择保留弹窗手势，不涉及播放器。
