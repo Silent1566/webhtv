@@ -40,3 +40,12 @@
 - 本地验证：Leanback ARM64 Debug，离线 Gradle，过滤 `com.fongmi.android.tv.webdav.*`；19 个类共 252 项（引擎 65 项），0 失败、0 错误、0 跳过。仅测试 JVM 使用 `robolectric.conscryptMode=OFF`，未改应用 TLS 或构建配置。不连真机或真实云端。
 - 审查补验：在同一编辑端重包后以未知时间再次修改，扩展用例 `concurrentForkAliasEditRepacksLosingMemberWithoutChangingOtherForeignZipReference` 单独重跑 1/1 通过。断言新版本严格支配原有两条并发时钟，另一端读到新值；同包未编辑成员的引用、时钟和原始字节不变。该用例属于上述 65 项，并非第 253 项。
 - 两父提交已核对，冲突索引为零，检查点脚本 0 错误、0 警告；守卫保护已有 MPV 测试、`.scratch-goal/` 与两个未跟踪的 `ProxyChunkedResponsePolicy` 文件。本次合并只在本地交付，不推送；恢复标签可按 `recovery/C-WEBDAV-AUTO-MERGE-20261211-dev1/*` 查找。
+
+## 5561 双应用设备验证（2026-12-11）
+
+- 基线：`7b546ad0e916eaf3adeb220cb5ef77b3ab5023a7`。只测试本机回环服务器和模拟器 5561（Android 9/API 28）两个临时 appId `com.silent.android.webhtv.dav5561a1744`、`com.silent.android.webhtv.dav5561b1744` 的私有数据；原有包不升级、清除或卸载。实体设置键使用合成整数，仅选 SETTINGS，禁用自动同步。
+- 目标：真实客户端上传/下载、两个离线编辑者的同键收敛与异键并集、删除传播、重复同步不额外写入；每个阶段均核对客户端回调/读值及隔离服务端证据。验证产物和原始日志位于 `app/build/webdav-5561-7b546ad0-1744/`。只增加这段验证记录，不改应用实现或构建文件。
+- 实测：两个 ARM64 应用由同一基线构建，Android 分配独立 UID 10067 / 10070。各自使用真实 SharedPreferences、WebDavSettings、WebDavSyncManager、数据适配器和 HTTP 传输；AndroidJUnitRunner 的独立调用跨进程重启，两个同步身份各自保持不变。目标是 WsgiDAV 4.4.1 / Cheroot 11.1.2 的隔离空目录，文件按内容生成强 ETag，主机仅监听回环。
+- 结果：23/23 次设备操作成功，其中 9 次同步回调全部成功、无警告或待选冲突。A 写入 1 后 B 读到 1；两端离线将同键改为 2 和 3，同时各新增一项。服务端确认这两次修改的向量时钟互不覆盖，两端最终均读到 2，且彼此新增项的值 3 和 4 均保留。B 删除 A 创建的项后，服务端留下墓碑，A 实际删除 1 项。三个测试键均按 SETTINGS 应用、以兼容的 SPIDER 标签发布。
+- 协议证据：首次发布临时 PUT 201、强 ETag 的 MOVE（Overwrite: F）201，后续 3 次 If-Match PUT 204。两端最后各再同步一次，上传/下载/删除均为 0；该区间含主机核验共 5 次 GET、零写入，清单代数保持 4，ETag 和 SHA-256 不变。原始设备输出与清单摘要见上述目录 `evidence/`；`server/access.jsonl` 为逐请求元数据，`buildkit/artifacts.tsv` 为四个 APK 的标识和摘要。
+- 清理与边界：已卸载本轮两个测试包及两个 runner，关闭临时服务并移除专用 reverse 规则。设备包清单、原包路径和安装更新时间、reverse 表均与测试前一致。未接触真实云端或凭据；仅实测匿名明文的设置同步，不据此推断加密、文件/历史模块、真实网盘或后台自动调度。仅提交这份验证记录，原有 MPV、`.scratch-goal/` 和 Proxy 工作不纳入。
