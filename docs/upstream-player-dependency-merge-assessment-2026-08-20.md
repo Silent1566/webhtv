@@ -28,6 +28,10 @@
 - 源码合并：第三轮目标为 `fish2018/webhtv:main@fc62397591701b2232ae7de4f50a032bd7742064`；2026-09-19 第五轮目标为 `2623cb812ea842b676bc7d8db699c1a7e70b8e1e`，唯一文档冲突已按本地索引结构解决，详见 [C4-main-upstream-merge.md](C4-main-upstream-merge.md)。
 - 下一步：完成定向验证后由当前 guard 原子提交本轮已验证改动并创建本地恢复 tag，不推送，详见 [E9-3-exo-dv5-vulkan-renderer.md](E9-3-exo-dv5-vulkan-renderer.md) 与 [P9-MPV-BLURAY-MENU.md](P9-MPV-BLURAY-MENU.md)。
 
+## C141：Android 与 PC WebDAV v2 互通（2026-12-12）
+
+- **设计已获用户确认，等待文档审阅，尚未实施。** 目标是 Android `663c801d56e60258bab24cdf441d55645125f94c` 在不升级 PC `35e6de6db9e4dd000b044ed11084c9f65e653deb` 的情况下，以独立 PC v2 bridge 共享历史/续播、可移植订阅地址和点播收藏；默认关闭，Android 加密 v3 不写 PC 明文文件。唯一记录：[C141-android-pc-webdav-interop.md](C141-android-pc-webdav-interop.md)。
+
 ## C140 · dev1 合并 Silent1566 最新改动（2026-12-10）
 
 - 已将 webhtv/webhtv:Silent1566@e344d6eeb3f6e612ac1678014fc34cfed0deb710（基线 1a7ab263cbf83d16f1d01b0478e8060a2837e603、共同祖先 212e7423b106bbbd3ad71d0cfca8efa8f48fb386；12 提交/50 路径）语义合入；WebDAV/MPV 定向套件与 Leanback ARM64 debug assembly 通过。225 项并集中 65 个 Robolectric 案例因 host 缺 conscrypt_jni 于初始化失败，SQLite 精确迁移 SQL 独立验证 PASS。C140 主提交 ec05a9568fbe25ffe86f2ff329620aaec7bc9b18，annotated tag recovery/C140-upstream-sync-silent1566-20261210/20261210232924-ec05a9568fbe；不推送、不安装/发布 APK。完整处置、取舍、证据与回退见 [C140](C140-upstream-sync-silent1566-merge.md)。
