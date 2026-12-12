@@ -1,11 +1,11 @@
-| 5561 真实设备 | 指定模拟器双包验收输出 C141 DEVICE PASS；X/Y 为独立 UID/cid，PC 双向读写、真实 412 重试、精确历史墓碑传播和三端 idle 已验证；所有临时包、reverse 与隔离服务已清理。 |
+# C141：Android 与 PC WebDAV v2 互通
 
 ## Recovery anchor
 
 - **状态**：指定设备和代码审查均通过；346 项最终回归通过。原 guard active，正在执行本地提交/tag；未推送。
 - **目标**：在不升级现有 PC 客户端的前提下，Android 通过同一 WebDAV 目录与 PC v2 共享可验证的观看历史/续播、可移植订阅地址和点播收藏。
 - **基线**：Android `dev1@663c801d56e60258bab24cdf441d55645125f94c`；PC `dev1@35e6de6db9e4dd000b044ed11084c9f65e653deb`。Android 工作区已有 MPV 测试改动、`.scratch-goal/`、`ProxyChunkedResponsePolicy.java` 和对应测试，均为保护项。
-- **下一步**：确认最终文档/差异，运行 guard finish 原子提交并创建 recovery tag。
+- **下一步**：文档闭合 guard 已 active；写入功能提交/tag 收据后运行 guard finish 建立独立文档闭合提交，不推送。
 
 ## 1. 已确认的用户决策
 
@@ -266,6 +266,11 @@ Android 在同一 WebDAV endpoint 下独立读写 PC `webhtv-pc-sync-v1.json`，
 审查修复：陈旧 `config_0` 精确路径和 fallback 均拒绝 PC 待选候选；真实 Room 测试先在旧代码失败，修后断言“stale `config_0` + 仅导入 PC 候选 ⇒ `Config.vod()` 不返回它；用户显式 `Config.update()` 后才活动” **1/1 通过**。另外，在途 PC 历史上传会随授权撤销而取消，并逐块检查；重读后不会复活最新远端已移除的不认识的记录或墓碑。拒绝 v3 文件权限、v3 失败或有待解决冲突，不阻断有资格独立执行的 PC 同步。只有成功读回云端且本地写入已确认才更新本地基线。隐身或历史许可变化先撤销旧代次，凭据存储故障时不在本进程继续使用旧授权；如果所有可用持久化路径同时失效，无法保证跨重启写下撤权证据。 最小 Room regression 在旧实现 1/1 失败，新增防护后同例 1/1 通过，Android 全套回归 346/346 通过。
 
 回退：未开启 PC 的凭据保持原 APK 可读；开启过 PC 的用户应先关闭「与 PC 共享」并成功保存，再原地降级；PC-only 选项则先选至少一个 Android 类别。代码回退不会回退远端已同步数据。PC checkout 和个人 GUI 配置未改。5561 清理完整，实机门禁通过；本任务差异尚未提交，未推送。
+
+### 本地交付坐标
+
+- 功能提交：`d12289750c0377ef84189e9d6e2527cc4c0004d3`（parent `db49f2ede09a4a0a14a816ba739880e63e78e16d`）；annotated recovery tag：`recovery/C141-android-pc-webdav-interop-implementation/20261212141348-d12289750c03`。不推送。
+- 本记录最终由单独的 C141 文档闭合 guard 原子提交并贴恢复 tag；原有 MPV、`.scratch-goal/`、Proxy 文件未纳入。
 
 证据目录（本机忽略的构建产物）：
 - app/build/c141/lead/final-reports/：完整 JUnit XML；app/build/c141/interop/lead-room-6u8yewfg/：真实双端数据库、JUnit、HTTP 元数据；app/build/c141/c141-settings/：同场景前后图。
