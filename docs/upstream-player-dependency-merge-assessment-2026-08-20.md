@@ -6,7 +6,9 @@
 
 ## 独立应用功能（不改变 Exo / MPV 上游任务顺序）
 
-- 来源 `C-WEBDAV-FULL`：[当前项目全模块加密 WebDAV 同步](C-WEBDAV-FULL-encrypted-sync.md)。2026-12-06 用户明确当前项目、同级独立入口、全模块、冲突保护、端到端加密和仅前台自动；已完成组合回归与 TV 实机验证，不涉及播放器依赖或二进制更新。
+- [C-WEBDAV-AUTO-MERGE-20261211](C-WEBDAV-AUTO-MERGE-20261211.md)：dev1 合入 Silent1566；功能提交 `b9f61c83338594fa8fbea5e5c0eff2a7d2b553b9`，分支合并点 `2166d295bb23817dfbff3356d18ddcf6ca829056`。两端的偏好归属适配及本地验证见任务记录。
+
+- 来源 C-WEBDAV-FULL：[当前项目全模块 WebDAV 同步](C-WEBDAV-FULL-encrypted-sync.md)。2026-12-09 更新为默认明文、可选端到端加密、旧 namespace 不迁移；dev1 最新分支集成及 Room v49 数据保护见 C140 (C140-upstream-sync-silent1566-merge.md)。
 
 - 来源 C-WEBDAV-HTTP：已完成显式 HTTP 兼容，26 项定向回归与 TV ARM64 打包通过；记录见同一 WebDAV 任务文档。用户选择保留弹窗手势，不涉及播放器。
 
@@ -25,6 +27,14 @@
 - 历史完整评估：仓库历史提交 `3b346c85d0a3fb8e6078e4dbe4511f3aa15795a0` 中的同名文件；主线提交 `784b90420d646eb6c7ddcc63ad622a92c65b02b4` 删除了根目录本地任务文档，因此本分支保留稳定任务索引与当前实施需要的记录。
 - 源码合并：第三轮目标为 `fish2018/webhtv:main@fc62397591701b2232ae7de4f50a032bd7742064`；2026-09-19 第五轮目标为 `2623cb812ea842b676bc7d8db699c1a7e70b8e1e`，唯一文档冲突已按本地索引结构解决，详见 [C4-main-upstream-merge.md](C4-main-upstream-merge.md)。
 - 下一步：完成定向验证后由当前 guard 原子提交本轮已验证改动并创建本地恢复 tag，不推送，详见 [E9-3-exo-dv5-vulkan-renderer.md](E9-3-exo-dv5-vulkan-renderer.md) 与 [P9-MPV-BLURAY-MENU.md](P9-MPV-BLURAY-MENU.md)。
+
+## C141：Android 与 PC WebDAV v2 互通（2026-12-12）
+
+- **Android 实现、最终源码的 346 项 Android WebDAV 回归、Mobile Java 编译和模拟器 5561 双包跨端验收均通过。** 最终 APK source fingerprint `5b1afeb474af858c9e883147e6448fd4b812be2eede86a3d6ee8c3d4d46b5d07`；412 并发重试、历史精确墓碑、零写 idle、候选不自动激活和设备/用户数据清理见唯一记录 [C141-android-pc-webdav-interop.md](C141-android-pc-webdav-interop.md)。守卫内本地闭合，不推送。
+
+## C140 · dev1 合并 Silent1566 最新改动（2026-12-10）
+
+- 已将 webhtv/webhtv:Silent1566@e344d6eeb3f6e612ac1678014fc34cfed0deb710（基线 1a7ab263cbf83d16f1d01b0478e8060a2837e603、共同祖先 212e7423b106bbbd3ad71d0cfca8efa8f48fb386；12 提交/50 路径）语义合入；WebDAV/MPV 定向套件与 Leanback ARM64 debug assembly 通过。225 项并集中 65 个 Robolectric 案例因 host 缺 conscrypt_jni 于初始化失败，SQLite 精确迁移 SQL 独立验证 PASS。C140 主提交 ec05a9568fbe25ffe86f2ff329620aaec7bc9b18，annotated tag recovery/C140-upstream-sync-silent1566-20261210/20261210232924-ec05a9568fbe；不推送、不安装/发布 APK。完整处置、取舍、证据与回退见 [C140](C140-upstream-sync-silent1566-merge.md)。
 
 ## C139 · dev1 合并 Silent1566 最新改动（2026-12-09）
 
