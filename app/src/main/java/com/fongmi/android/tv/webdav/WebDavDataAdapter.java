@@ -46,6 +46,9 @@ public final class WebDavDataAdapter implements WebDavAdapter {
             if (module == WebDavModule.HISTORY && !historyAllowed()) { complete.remove(module); warnings.add("History synchronization disabled by privacy settings"); continue; }
             try {
                 for (JsonObject original : store.rows(table)) {
+                    // An unselected PC subscription is local-only; older v3 clients would activate it on import.
+                    if (table.equals("Config") && integer(original, "type") == 0
+                            && number(original, "time") == com.fongmi.android.tv.db.dao.ConfigDao.PC_CANDIDATE_TIME) continue;
                     JsonObject row = new JsonObject();
                     for (String column : COLUMNS.get(table)) row.add(column, original.get(column));
                     JsonObject source = null; boolean suffix = false;

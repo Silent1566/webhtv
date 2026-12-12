@@ -80,33 +80,60 @@ public class WebDavRuntimeDialogTest {
 
     @org.robolectric.annotation.Implements(value=WebDavSyncManager.class, isInAndroidSdk=false)
     public static class RecoveryManagerShadow {
-        static int syncs, rebuilds, cancels;
+        static int syncs, rebuilds, cancels, pcOnlySyncs;
         static boolean busy;
         static WebDavSyncManager.Callback pending;
+        static WebDavSettings.Options pcOptions;
+        static String androidReason;
         @org.robolectric.annotation.Implementation protected boolean isRunning() { return busy; }
         @org.robolectric.annotation.Implementation protected void sync(WebDavSyncManager.Callback callback) { syncs++; busy=true; pending=callback; }
         @org.robolectric.annotation.Implementation protected void rebuild(WebDavSyncManager.Callback callback) { rebuilds++; busy=true; pending=callback; }
         @org.robolectric.annotation.Implementation protected void cancel() { cancels++; busy=false; }
-        static void finish(String message) {
+        @org.robolectric.annotation.Implementation protected void syncPcWithoutFiles(WebDavSettings.Options expected, String reason, WebDavSyncManager.Callback callback) {
+            pcOnlySyncs++; pcOptions=expected; androidReason=reason; busy=true; pending=callback;
+        }
+        static void finish(String message) { finish(WebDavRunResult.failed(message,null)); }
+        static void finish(WebDavRunResult result) {
             WebDavSyncManager.Callback callback=pending; pending=null; busy=false;
-            callback.onComplete(WebDavRunResult.failed(message,null));
+            callback.onComplete(result);
         }
     }
     @org.robolectric.annotation.Implements(value=com.fongmi.android.tv.setting.Setting.class, isInAndroidSdk=false)
     public static class RecoveryPermissionShadow {
-        @org.robolectric.annotation.Implementation protected static boolean hasFileAccess() { return true; }
+        static boolean granted;
+        @org.robolectric.annotation.Implementation protected static boolean hasFileAccess() { return granted; }
+    }
+    @org.robolectric.annotation.Implements(value=com.fongmi.android.tv.utils.PermissionUtil.class, isInAndroidSdk=false)
+    public static class PendingFilePermissionShadow {
+        static java.util.function.Consumer<Boolean> reply;
+        @org.robolectric.annotation.Implementation protected static void requestFile(androidx.fragment.app.Fragment fragment, java.util.function.Consumer<Boolean> callback) {
+            reply=callback;
+        }
+    }
+    @org.robolectric.annotation.Implements(value=com.fongmi.android.tv.utils.LoginStateSync.class, isInAndroidSdk=false)
+    public static class UnavailableLoginPathsShadow {
+        @org.robolectric.annotation.Implementation protected static java.util.List<String> learnedPathsStrict() throws java.io.IOException {
+            throw new java.io.IOException("Test-only local source error");
+        }
     }
     private final class RecoveryFixture implements AutoCloseable {
         final java.lang.reflect.Field cached=WebDavSettings.class.getDeclaredField("cached");
         final Object oldOptions;
-        final WebDavSettings.Options options=new WebDavSettings.Options("https://example.invalid/", "", "", "",true,false,false,java.util.EnumSet.of(WebDavModule.KEEP));
+        final WebDavSettings.Options options;
         final org.robolectric.android.controller.ActivityController<androidx.fragment.app.FragmentActivity> controller;
         final com.fongmi.android.tv.ui.dialog.WebDavSyncDialog dialog=com.fongmi.android.tv.ui.dialog.WebDavSyncDialog.create();
         final DialogWebdavSyncBinding view;
         RecoveryFixture() throws Exception {
+            this(new WebDavSettings.Options("https://example.invalid/", "", "", "",true,false,false,java.util.EnumSet.of(WebDavModule.KEEP)));
+        }
+        RecoveryFixture(WebDavSettings.Options options) throws Exception {
+            this.options=options;
             com.github.catvod.Init.set(RuntimeEnvironment.getApplication());
-            RecoveryManagerShadow.syncs=RecoveryManagerShadow.rebuilds=RecoveryManagerShadow.cancels=0;
+            RecoveryManagerShadow.syncs=RecoveryManagerShadow.rebuilds=RecoveryManagerShadow.cancels=RecoveryManagerShadow.pcOnlySyncs=0;
             RecoveryManagerShadow.busy=false; RecoveryManagerShadow.pending=null;
+            RecoveryManagerShadow.pcOptions=null; RecoveryManagerShadow.androidReason=null;
+            RecoveryPermissionShadow.granted=true;
+            PendingFilePermissionShadow.reply=null;
             cached.setAccessible(true); oldOptions=cached.get(null); cached.set(null,options);
             controller=org.robolectric.Robolectric.buildActivity(androidx.fragment.app.FragmentActivity.class);
             controller.get().setTheme(com.google.android.material.R.style.Theme_MaterialComponents_DayNight_NoActionBar);
@@ -313,6 +340,53 @@ public class WebDavRuntimeDialogTest {
         assertEquals(View.GONE,view.passphrase.getVisibility());
         assertFalse(view.passphrase.isEnabled());
         assertFalse(view.passphrase.hasFocus());
+    }
+    @Test public void pcOptionsRequireParentAndAreDisabledRatherThanDowngradingEncryption() throws Exception {
+        DialogWebdavSyncBinding view=inflate(); Object dialog=dialog(view);
+        invoke(dialog,"initEvent",new Class<?>[0]);
+        MaterialCheckBox share=view.pcSharing, history=view.pcHistory;
+        MaterialCheckBox subscriptions=view.pcSubscriptions, favorites=view.pcFavorites;
+        for (MaterialCheckBox box : new MaterialCheckBox[]{share,history,subscriptions,favorites}) {
+            assertFalse(box.isChecked()); assertFalse(box.isSaveEnabled());
+        }
+        assertTrue(share.isEnabled()); assertFalse(history.isEnabled());
+        String[] before=(String[])invoke(dialog,"formState",new Class<?>[0]);
+        share.performClick(); history.performClick(); favorites.performClick();
+        assertTrue(history.isEnabled()); assertTrue(subscriptions.isEnabled()); assertTrue(favorites.isEnabled());
+        assertFalse(java.util.Arrays.equals(before,(String[])invoke(dialog,"formState",new Class<?>[0])));
+        share.performClick();
+        assertFalse(history.isEnabled()); assertTrue(history.isChecked());
+        share.performClick();
+        view.encrypted.performClick();
+        for (MaterialCheckBox box : new MaterialCheckBox[]{share,history,subscriptions,favorites}) assertFalse(box.isEnabled());
+        assertTrue(view.encrypted.isChecked()); assertTrue(view.passphrase.isEnabled());
+        assertTrue(share.isChecked()); assertTrue(history.isChecked()); assertFalse(subscriptions.isChecked()); assertTrue(favorites.isChecked());
+        assertEquals(View.VISIBLE,view.pcWarning.getVisibility());
+        view.encrypted.performClick();
+        WebDavSettings.Options draft=(WebDavSettings.Options)invoke(dialog,"readOptions",new Class<?>[0]);
+        assertTrue(draft.pcSharing); assertTrue(draft.pcHistory); assertFalse(draft.pcSubscriptions); assertTrue(draft.pcFavorites);
+    }
+    @Test public void tvArrowsVisitEnabledPcChoicesAndSkipDisabledChoices() throws Exception {
+        DialogWebdavSyncBinding view=inflate(); Object dialog=dialog(view);
+        invoke(dialog,"initEvent",new Class<?>[0]);
+        invoke(dialog,"configureTvFields",new Class<?>[]{DialogWebdavSyncBinding.class},view);
+        MaterialCheckBox share=view.pcSharing, history=view.pcHistory, favorites=view.pcFavorites;
+        assertTrue(view.automatic.requestFocus());
+        assertDpadFocus(view.automatic,android.view.KeyEvent.KEYCODE_DPAD_DOWN,share);
+        assertDpadFocus(share,android.view.KeyEvent.KEYCODE_DPAD_DOWN,view.selectAll);
+        assertDpadFocus(view.selectAll,android.view.KeyEvent.KEYCODE_DPAD_UP,share);
+        share.performClick();
+        assertDpadFocus(share,android.view.KeyEvent.KEYCODE_DPAD_DOWN,history);
+        assertDpadFocus(view.selectAll,android.view.KeyEvent.KEYCODE_DPAD_UP,favorites);
+        view.encrypted.setChecked(true);
+        assertTrue(view.automatic.requestFocus());
+        assertDpadFocus(view.automatic,android.view.KeyEvent.KEYCODE_DPAD_DOWN,view.selectAll);
+    }
+    private static void assertDpadFocus(View from,int key,View target) {
+        assertTrue(from.requestFocus());
+        from.dispatchKeyEvent(new android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN,key));
+        from.dispatchKeyEvent(new android.view.KeyEvent(android.view.KeyEvent.ACTION_UP,key));
+        assertTrue(target.hasFocus());
     }
     @Test public void loadedModeAndSaveOptionsRoundTripWithoutRequiringPlainPassphrase() throws Exception {
         DialogWebdavSyncBinding view=inflate(); Object dialog=dialog(view);
@@ -587,6 +661,50 @@ public class WebDavRuntimeDialogTest {
         assertEquals(invalid, binding.endpoint.getText().toString());
     }
 
+    @Test @Config(qualifiers="en",shadows={RecoveryManagerShadow.class,RecoveryPermissionShadow.class})
+    public void pcFailureDoesNotHideAndroidSuccessOrClaimCompleteSync() throws Exception {
+        try (RecoveryFixture f=new RecoveryFixture()) {
+            WebDavRunResult android=new WebDavRunResult(true,7,2,1,java.util.Collections.emptyList(),java.util.Collections.emptyList(),"");
+            invoke(f.dialog,"render",new Class<?>[]{WebDavRunResult.class},android.withPc(WebDavPcRunResult.failed("pc_read")));
+            String status=f.view.status.getText().toString();
+            assertTrue(status,status.startsWith("Android v3: "));
+            assertTrue(status,status.contains("Uploaded 7 · Downloaded 2 · Deleted 1"));
+            assertTrue(status,status.contains("PC sharing did not complete"));
+            assertTrue(status,status.contains("could not be read"));
+        }
+    }
+    @Test @Config(qualifiers="en",shadows={RecoveryManagerShadow.class,RecoveryPermissionShadow.class})
+    public void pcOnlyResultNeverClaimsAndroidSuccessAndShowsAllCounts() throws Exception {
+        try (RecoveryFixture f=new RecoveryFixture()) {
+            String timestamp=f.view.lastSuccess.getText().toString();
+            WebDavRunResult result=WebDavRunResult.androidNotSelected().withPc(WebDavPcRunResult.complete(2,3,4,5,1));
+            invoke(f.dialog,"render",new Class<?>[]{WebDavRunResult.class},result);
+            String status=f.view.status.getText().toString();
+            assertTrue(status,status.startsWith("Android v3: No modules selected."));
+            assertFalse(status,status.contains("Records: Uploaded"));
+            assertTrue(status,status.contains("Uploaded 2 · Downloaded 3 · Deleted 4 · Skipped 5 · Conflicts 1"));
+            assertEquals(timestamp,f.view.lastSuccess.getText().toString());
+        }
+    }
+    @Test @Config(qualifiers="zh-rCN",shadows={RecoveryManagerShadow.class,RecoveryPermissionShadow.class})
+    public void pcPrivacyFailureShowsLocalizedReasonWithoutV3Success() throws Exception {
+        try (RecoveryFixture f=new RecoveryFixture()) {
+            invoke(f.dialog,"render",new Class<?>[]{WebDavRunResult.class},WebDavRunResult.androidNotSelected().withPc(WebDavPcRunResult.failed("pc_privacy")));
+            String status=f.view.status.getText().toString();
+            assertTrue(status,status.contains("PC 共享未完成"));
+            assertTrue(status,status.contains("隐私设置"));
+            assertFalse(status,status.contains("同步已完成"));
+        }
+    }
+    @Test @Config(qualifiers="en",shadows={RecoveryManagerShadow.class,RecoveryPermissionShadow.class})
+    public void pcSetupFailureNamesSafeStageWithoutAConnectionString() throws Exception {
+        try (RecoveryFixture f=new RecoveryFixture()) {
+            invoke(f.dialog,"render",new Class<?>[]{WebDavRunResult.class},WebDavRunResult.androidNotSelected().withPc(WebDavPcRunResult.failed("pc_settings")));
+            String status=f.view.status.getText().toString();
+            assertTrue(status,status.contains("PC sharing could not be initialized"));
+            assertFalse(status,status.contains(f.options.url));
+        }
+    }
     @Test public void completedResultsRetainConfirmedCounts() throws Exception {
         com.fongmi.android.tv.ui.dialog.WebDavSyncDialog dialog=com.fongmi.android.tv.ui.dialog.WebDavSyncDialog.create();
         DialogWebdavSyncBinding binding=inflate();
@@ -595,14 +713,19 @@ public class WebDavRuntimeDialogTest {
         render.invoke(dialog,new WebDavRunResult(false,7,2,1,java.util.Collections.emptyList(),java.util.Collections.emptyList(),"WebDAV sync completed with warnings"));
         assertTrue(binding.status.getText().toString().contains("Uploaded 7 · Downloaded 2 · Deleted 1"));
     }
-    @Test @Config(qualifiers="en") public void englishRecordsAndFileContentTransfersUseSeparateUnits() throws Exception {
+    @Test @Config(qualifiers="en",shadows={RecoveryManagerShadow.class,RecoveryPermissionShadow.class}) public void englishRecordsAndFileContentTransfersUseSeparateUnits() throws Exception {
         assertRecordAndTransferCounts("Records: Uploaded 606", "File-content transfers this run: Uploads 1 · Downloads 2");
     }
-    @Test @Config(qualifiers="zh-rCN") public void chineseRecordsAndFileContentTransfersUseSeparateUnits() throws Exception {
+    @Test @Config(qualifiers="zh-rCN",shadows={RecoveryManagerShadow.class,RecoveryPermissionShadow.class}) public void chineseRecordsAndFileContentTransfersUseSeparateUnits() throws Exception {
         assertRecordAndTransferCounts("条目：已上传 606 条", "本轮文件内容传输：上传 1 次 · 下载 2 次");
     }
     private void assertRecordAndTransferCounts(String records, String transfers) throws Exception {
-        DialogWebdavSyncBinding view=inflate(); Object dialog=dialog(view);
+        try (RecoveryFixture fixture=new RecoveryFixture()) {
+            assertRecordAndTransferCounts(records,transfers,fixture);
+        }
+    }
+    private void assertRecordAndTransferCounts(String records, String transfers, RecoveryFixture fixture) throws Exception {
+        DialogWebdavSyncBinding view=fixture.view; Object dialog=fixture.dialog;
         Context context=view.getRoot().getContext();
         WebDavRunResult legacy=new WebDavRunResult(true,606,0,0,java.util.Collections.emptyList(),java.util.Collections.emptyList(),"");
         assertTrue(legacy.countsConfirmed); assertFalse(legacy.transferCountsConfirmed);
@@ -688,6 +811,84 @@ public class WebDavRuntimeDialogTest {
         java.lang.reflect.Method method=com.fongmi.android.tv.ui.dialog.WebDavSyncDialog.class.getDeclaredMethod("warningDetails",Context.class,java.util.List.class); method.setAccessible(true);
         String text=(String)method.invoke(null,inflate().getRoot().getContext(),java.util.Arrays.asList("History capture incomplete; deletion disabled","File/secret apply failed: secret","Some local changes were not acknowledged; retry after reviewing the local data"));
         assertTrue(text,text.contains("读取不完整")); assertTrue(text,text.contains("写入")); assertTrue(text,text.contains("本地数据")); assertFalse(text,text.contains("secret"));
+    }
+    @Test @Config(shadows={RecoveryManagerShadow.class,RecoveryPermissionShadow.class,PendingFilePermissionShadow.class})
+    public void deniedFilePermissionStillRunsPcAndKeepsBothOutcomes() throws Exception {
+        try (RecoveryFixture f=new RecoveryFixture(fileSyncOptions(WebDavModule.CONFIG,true,false,true))) {
+            requestFilePermission(f,false);
+            PendingFilePermissionShadow.reply.accept(false);
+            assertPcOnlyRun(f,"permission_denied");
+            assertTrue(f.view.cancel.isEnabled());
+            assertFalse(f.view.sync.isEnabled());
+            RecoveryManagerShadow.finish(WebDavRunResult.failed("permission_denied",null).withPc(WebDavPcRunResult.complete(0,2,0,0,0)));
+            String status=f.view.status.getText().toString();
+            assertTrue(status,status.contains(f.dialog.getString(R.string.webdav_permission_denied)));
+            assertTrue(status,status.contains(f.dialog.getString(R.string.webdav_pc_success)));
+            assertTrue(f.view.sync.isEnabled());
+        }
+    }
+    @Test @Config(shadows={RecoveryManagerShadow.class,RecoveryPermissionShadow.class,UnavailableLoginPathsShadow.class})
+    public void sourcePreflightErrorStillRunsPcWithoutLeakingExceptionText() throws Exception {
+        try (RecoveryFixture f=new RecoveryFixture(fileSyncOptions(WebDavModule.LOGIN_STATE,true,false,true))) {
+            RecoveryPermissionShadow.granted=false;
+            invoke(f.dialog,"run",new Class<?>[]{boolean.class},false);
+            assertPcOnlyRun(f,"source_check_failed");
+            RecoveryManagerShadow.finish(WebDavRunResult.failed("source_check_failed",null).withPc(WebDavPcRunResult.failed("pc_read")));
+            String status=f.view.status.getText().toString();
+            assertTrue(status,status.contains(f.dialog.getString(R.string.webdav_source_check_failed)));
+            assertTrue(status,status.contains(f.dialog.getString(R.string.webdav_pc_failure)));
+            assertFalse(status,status.contains("Test-only local source error"));
+        }
+    }
+    @Test @Config(shadows={RecoveryManagerShadow.class,RecoveryPermissionShadow.class,PendingFilePermissionShadow.class})
+    public void deniedFilesDoNotStartPcWithDisabledEncryptedEmptyOrResolveSelection() throws Exception {
+        WebDavSettings.Options[] options={fileSyncOptions(WebDavModule.CONFIG,false,false,true),
+                fileSyncOptions(WebDavModule.CONFIG,true,true,true),fileSyncOptions(WebDavModule.CONFIG,true,false,false),
+                fileSyncOptions(WebDavModule.CONFIG,true,false,true)};
+        for (int index=0;index<options.length;index++) try (RecoveryFixture f=new RecoveryFixture(options[index])) {
+            boolean resolve=index==options.length-1;
+            if (resolve) {
+                f.dialogField("conflictOptions").set(f.dialog,f.options);
+                f.dialogField("conflictForm").set(f.dialog,invoke(f.dialog,"formState",new Class<?>[0]));
+            }
+            requestFilePermission(f,resolve);
+            PendingFilePermissionShadow.reply.accept(false);
+            assertNoSyncStarted();
+            assertEquals(f.dialog.getString(R.string.webdav_permission_denied),f.view.status.getText().toString());
+        }
+    }
+    @Test @Config(shadows={RecoveryManagerShadow.class,RecoveryPermissionShadow.class,PendingFilePermissionShadow.class})
+    public void deniedFilesFromAChangedFormSavedOptionsOrClosedDialogDoNotStartPc() throws Exception {
+        for (int scenario=0;scenario<3;scenario++) try (RecoveryFixture f=new RecoveryFixture(fileSyncOptions(WebDavModule.CONFIG,true,false,true))) {
+            requestFilePermission(f,false);
+            if (scenario==0) f.view.endpoint.setText("");
+            if (scenario==1) f.cached.set(null,fileSyncOptions(WebDavModule.CONFIG,true,false,true));
+            if (scenario==2) f.dialog.dismissNow();
+            PendingFilePermissionShadow.reply.accept(false);
+            assertNoSyncStarted();
+        }
+    }
+    private static WebDavSettings.Options fileSyncOptions(WebDavModule module,boolean sharing,boolean encrypted,boolean favorites) {
+        return new WebDavSettings.Options("https://example.invalid/","","",encrypted ? "synthetic" : "",
+                true,false,encrypted,java.util.EnumSet.of(module),sharing,false,false,favorites);
+    }
+    private void requestFilePermission(RecoveryFixture f,boolean resolve) throws Exception {
+        RecoveryPermissionShadow.granted=false;
+        invoke(f.dialog,"run",new Class<?>[]{boolean.class},resolve);
+        assertNotNull(PendingFilePermissionShadow.reply);
+        assertEquals(f.dialog.getString(R.string.webdav_permission_needed),f.view.status.getText().toString());
+    }
+    private static void assertNoSyncStarted() {
+        assertEquals(0,RecoveryManagerShadow.pcOnlySyncs);
+        assertEquals(0,RecoveryManagerShadow.syncs);
+        assertEquals(0,RecoveryManagerShadow.rebuilds);
+    }
+    private static void assertPcOnlyRun(RecoveryFixture f,String reason) {
+        assertEquals(1,RecoveryManagerShadow.pcOnlySyncs);
+        assertEquals(0,RecoveryManagerShadow.syncs);
+        assertEquals(0,RecoveryManagerShadow.rebuilds);
+        assertSame(f.options,RecoveryManagerShadow.pcOptions);
+        assertEquals(reason,RecoveryManagerShadow.androidReason);
     }
     @Test public void deniedAndStalePermissionCallbacksNeverStartAndPreserveForm() throws Exception {
         com.fongmi.android.tv.ui.dialog.WebDavSyncDialog dialog=com.fongmi.android.tv.ui.dialog.WebDavSyncDialog.create();

@@ -134,4 +134,25 @@
     <string name="webdav_action_local_storage">无法读写应用私有同步记录。请检查设备存储及剩余空间，不要为重试而清除应用数据。</string>
     <string name="webdav_action_index_changed">云端索引在同步中发生变化，或与本机记录不一致。请确认各设备使用的是同一个集合，核对后再重试，不要重置或覆盖数据。</string>
     <string name="webdav_action_module_ownership">同一项数据在当前应用中的模块归属，与云端索引或本机同步历史不一致。请核对同步集合及写入索引的应用版本，不要重置或覆盖数据。</string>
+    <string name="webdav_pc_sharing">与 PC 共享</string>
+    <string name="webdav_pc_history">观看历史与续播进度</string>
+    <string name="webdav_pc_subscriptions">可移植订阅地址</string>
+    <string name="webdav_pc_favorites">点播收藏</string>
+    <string name="webdav_pc_warning">PC 共享不使用端到端加密。关闭共享或取消某项选择不会删除已共享的数据。</string>
+    <string name="webdav_pc_encryption_blocked">启用 Android 同步加密时，PC 共享暂停。PC 共享文件不使用端到端加密。</string>
+    <string name="webdav_android_summary">Android v3：%1$s</string>
+    <string name="webdav_android_not_selected">Android v3：未选择模块。</string>
+    <string name="webdav_pc_success">PC 共享已完成。</string>
+    <string name="webdav_pc_partial">PC 共享已完成，存在冲突。</string>
+    <string name="webdav_pc_failure">PC 共享未完成。</string>
+    <string name="webdav_pc_counts">PC 条目：已上传 %1$d 条 · 已下载 %2$d 条 · 已删除 %3$d 条 · 已跳过 %4$d 条 · 冲突 %5$d 条</string>
+    <string name="webdav_pc_privacy">隐私设置不允许共享观看记录。</string>
+    <string name="webdav_pc_etag">服务器必须为 PC 共享文件提供强 ETag。</string>
+    <string name="webdav_pc_format">PC 共享文件格式无效或不受支持。</string>
+    <string name="webdav_pc_read">无法读取 PC 共享文件。</string>
+    <string name="webdav_pc_write">无法写入 PC 共享文件。</string>
+    <string name="webdav_pc_verify">无法验证刚写入的 PC 共享文件。</string>
+    <string name="webdav_pc_conflict">PC 共享文件在同步期间发生变化，请重新同步。</string>
+    <string name="webdav_pc_local">无法确认本地更改或保存本机同步状态。</string>
+    <string name="webdav_pc_setup">无法初始化 PC 共享，请检查已保存的 WebDAV 连接。</string>
 </resources>

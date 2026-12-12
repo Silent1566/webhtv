@@ -22,6 +22,7 @@ import com.fongmi.android.tv.setting.Setting;
 import com.fongmi.android.tv.webdav.WebDavConflict;
 import com.fongmi.android.tv.webdav.WebDavDiagnostic;
 import com.fongmi.android.tv.webdav.WebDavModule;
+import com.fongmi.android.tv.webdav.WebDavPcRunResult;
 import com.fongmi.android.tv.webdav.WebDavRunResult;
 import com.fongmi.android.tv.webdav.WebDavSettings;
 import com.fongmi.android.tv.webdav.WebDavSyncManager;
@@ -112,6 +113,7 @@ public final class WebDavSyncDialog extends BaseBottomSheetDialog {
         binding.anonymous.setOnCheckedChangeListener((button, checked) -> updateAnonymous());
         updateAnonymous();
         binding.encrypted.setOnCheckedChangeListener((button, checked) -> updateEncryption());
+        binding.pcSharing.setOnCheckedChangeListener((button, checked) -> updatePcOptions());
         updateEncryption();
         binding.selectAll.setOnCheckedChangeListener((button, checked) -> {
             if (selecting) return;
@@ -138,8 +140,9 @@ public final class WebDavSyncDialog extends BaseBottomSheetDialog {
         binding.close.setOnClickListener(view -> dismiss());
     }
     static void configureTvFields(DialogWebdavSyncBinding view) {
-        View[] fields = {view.endpoint, view.username, view.password, view.encrypted, view.passphrase, view.anonymous, view.automatic};
-        for (int i = 0; i < fields.length - 1; i++) {
+        View[] fields = {view.endpoint, view.username, view.password, view.encrypted, view.passphrase, view.anonymous,
+                view.automatic, view.pcSharing, view.pcHistory, view.pcSubscriptions, view.pcFavorites, view.selectAll};
+        for (int i = 0; i < fields.length; i++) {
             final int index = i;
             fields[i].setOnKeyListener((field, key, event) -> {
                 int step = key == android.view.KeyEvent.KEYCODE_DPAD_DOWN ? 1 : key == android.view.KeyEvent.KEYCODE_DPAD_UP ? -1 : 0;
@@ -158,6 +161,10 @@ public final class WebDavSyncDialog extends BaseBottomSheetDialog {
         binding.password.setText(options.password); binding.passphrase.setText(options.passphrase);
         binding.anonymous.setChecked(options.anonymous); binding.automatic.setChecked(options.automatic);
         binding.encrypted.setChecked(options.encrypted);
+        binding.pcSharing.setChecked(options.pcSharing);
+        binding.pcHistory.setChecked(options.pcHistory);
+        binding.pcSubscriptions.setChecked(options.pcSubscriptions);
+        binding.pcFavorites.setChecked(options.pcFavorites);
         updateEncryption();
         for (Map.Entry<WebDavModule, MaterialCheckBox> entry : modules.entrySet()) entry.getValue().setChecked(options.modules.contains(entry.getKey()));
     }
@@ -167,6 +174,25 @@ public final class WebDavSyncDialog extends BaseBottomSheetDialog {
         binding.passphraseLabel.setVisibility(encrypted ? View.VISIBLE : View.GONE);
         binding.passphrase.setVisibility(encrypted ? View.VISIBLE : View.GONE);
         binding.passphrase.setEnabled(encrypted);
+        updatePcOptions();
+    }
+    private void updatePcOptions() {
+        boolean encrypted = binding.encrypted.isChecked();
+        boolean sharing = binding.pcSharing.isChecked();
+        boolean childEnabled = !encrypted && sharing;
+        MaterialCheckBox[] categories = {binding.pcHistory, binding.pcSubscriptions, binding.pcFavorites};
+        if (encrypted && binding.pcSharing.hasFocus()) binding.encrypted.requestFocus();
+        if (!childEnabled) for (MaterialCheckBox box : categories) {
+            if (box.hasFocus()) (encrypted ? binding.encrypted : binding.pcSharing).requestFocus();
+        }
+        binding.pcSharing.setEnabled(!encrypted);
+        binding.pcSharing.setFocusable(!encrypted);
+        for (MaterialCheckBox box : categories) {
+            box.setEnabled(childEnabled);
+            box.setFocusable(childEnabled);
+        }
+        binding.pcWarning.setText(encrypted ? R.string.webdav_pc_encryption_blocked : R.string.webdav_pc_warning);
+        binding.pcWarning.setVisibility(encrypted || sharing ? View.VISIBLE : View.GONE);
     }
     private void updateAnonymous() {
         binding.username.setEnabled(!binding.anonymous.isChecked());
@@ -185,7 +211,8 @@ public final class WebDavSyncDialog extends BaseBottomSheetDialog {
         for (Map.Entry<WebDavModule, MaterialCheckBox> entry : modules.entrySet()) if (entry.getValue().isChecked()) selected.add(entry.getKey());
         return new WebDavSettings.Options(binding.endpoint.getText().toString(), binding.username.getText().toString(),
                 binding.password.getText().toString(), binding.encrypted.isChecked() ? binding.passphrase.getText().toString() : "", binding.anonymous.isChecked(),
-                binding.automatic.isChecked(), binding.encrypted.isChecked(), selected);
+                binding.automatic.isChecked(), binding.encrypted.isChecked(), selected, binding.pcSharing.isChecked(), binding.pcHistory.isChecked(),
+                binding.pcSubscriptions.isChecked(), binding.pcFavorites.isChecked());
     }
     private boolean save() {
         try {
@@ -225,49 +252,73 @@ public final class WebDavSyncDialog extends BaseBottomSheetDialog {
         for (Map.Entry<WebDavModule, MaterialCheckBox> entry : modules.entrySet()) if (entry.getValue().isChecked()) selected.append(entry.getKey().name()).append(';');
         return new String[]{binding.endpoint.getText().toString(), binding.username.getText().toString(), binding.password.getText().toString(),
                 binding.passphrase.getText().toString(), String.valueOf(binding.anonymous.isChecked()), String.valueOf(binding.automatic.isChecked()), String.valueOf(binding.encrypted.isChecked()), selected.toString(),
+                String.valueOf(binding.pcSharing.isChecked()), String.valueOf(binding.pcHistory.isChecked()),
+                String.valueOf(binding.pcSubscriptions.isChecked()), String.valueOf(binding.pcFavorites.isChecked()),
                 Setting.getSyncPaths(), Setting.getLoginStatePaths()};
     }
     private void run(boolean resolve) {
         if (binding == null || permissionPending || ownsOperation) return;
         if (resolve && !canResolve()) return;
         if (WebDavSyncManager.get().isRunning()) { binding.status.setText(R.string.webdav_busy); return; }
+        int generation = viewGeneration;
+        WebDavSettings.Options saved;
+        String[] form;
+        try { saved = WebDavSettings.get(); form = formState(); }
+        catch (Exception unavailable) { binding.status.setText(R.string.webdav_source_check_failed); return; }
+        boolean requiresPermission;
         try {
-            WebDavSettings.Options saved = WebDavSettings.get();
             java.util.List<String> learned = saved.modules.contains(WebDavModule.LOGIN_STATE)
                     ? com.fongmi.android.tv.utils.LoginStateSync.learnedPathsStrict() : java.util.Collections.emptyList();
-            if (needsFilePermission(saved.modules, learned, Setting.hasFileAccess())) {
-                int generation = viewGeneration;
-                String[] form = formState();
-                permissionPending = true;
-                setWorking(true);
-                binding.status.setText(R.string.webdav_permission_needed);
-                com.fongmi.android.tv.utils.PermissionUtil.requestFile(this, granted -> onFilePermission(generation, saved, form, granted, resolve));
-                return;
-            }
+            requiresPermission = needsFilePermission(saved.modules, learned, Setting.hasFileAccess());
+        } catch (Exception unavailable) {
+            onFileProblem(generation, saved, form, resolve, "source_check_failed");
+            return;
+        }
+        if (!requiresPermission) { startRun(resolve); return; }
+        permissionPending = true;
+        setWorking(true);
+        binding.status.setText(R.string.webdav_permission_needed);
+        try {
+            com.fongmi.android.tv.utils.PermissionUtil.requestFile(this, granted -> onFilePermission(generation, saved, form, granted, resolve));
         } catch (Exception unavailable) {
             permissionPending = false;
             setWorking(false);
             binding.status.setText(R.string.webdav_source_check_failed);
-            return;
         }
-        startRun(resolve);
     }
     private void onFilePermission(int generation, WebDavSettings.Options saved, String[] form, boolean granted, boolean resolve) {
         if (binding == null || generation != viewGeneration || !isAdded() || !permissionPending) return;
         permissionPending = false;
         setWorking(false);
-        if (!granted) { binding.status.setText(R.string.webdav_permission_denied); return; }
+        if (!granted) {
+            onFileProblem(generation, saved, form, resolve, "permission_denied");
+            return;
+        }
         try {
-            if (WebDavSettings.get() != saved || !java.util.Arrays.equals(form, formState())) {
+            if (!matchesSavedForm(saved, form)) {
                 binding.status.setText(R.string.webdav_selection_changed); return;
             }
         } catch (Exception unavailable) { binding.status.setText(R.string.webdav_source_check_failed); return; }
         startRun(resolve);
     }
+    private boolean matchesSavedForm(WebDavSettings.Options saved, String[] form) {
+        return WebDavSettings.get() == saved && java.util.Arrays.equals(form, formState());
+    }
+    private void onFileProblem(int generation, WebDavSettings.Options saved, String[] form, boolean resolve, String reason) {
+        if (binding == null || generation != viewGeneration || !isAdded()) return;
+        binding.status.setText(errorText(reason));
+        if (resolve || saved == null || !saved.pcSharing || saved.encrypted || !(saved.pcHistory || saved.pcFavorites || saved.pcSubscriptions)) return;
+        try { if (!matchesSavedForm(saved, form)) return; }
+        catch (Exception unavailable) { return; }
+        startRun(false, false, saved, reason);
+    }
     private void startRun(boolean resolve) {
         startRun(resolve, false);
     }
     private void startRun(boolean resolve, boolean rebuild) {
+        startRun(resolve, rebuild, null, null);
+    }
+    private void startRun(boolean resolve, boolean rebuild, WebDavSettings.Options pcOnly, String androidReason) {
         if (resolve && !canResolve()) return;
         if (WebDavSyncManager.get().isRunning()) { binding.status.setText(R.string.webdav_busy); return; }
         int generation = viewGeneration;
@@ -288,7 +339,8 @@ public final class WebDavSyncDialog extends BaseBottomSheetDialog {
             if (conflicts > 0) { conflictForm = startedForm; conflictOptions = startedOptions; }
             if (!rebuild && "missing_index".equals(result.message)) confirmRebuild(generation, startedForm, startedOptions);
         };
-        if (rebuild) WebDavSyncManager.get().rebuild(callback);
+        if (pcOnly != null) WebDavSyncManager.get().syncPcWithoutFiles(pcOnly, androidReason, callback);
+        else if (rebuild) WebDavSyncManager.get().rebuild(callback);
         else if (resolve) WebDavSyncManager.get().resolve(choices, callback);
         else WebDavSyncManager.get().sync(callback);
     }
@@ -371,26 +423,32 @@ public final class WebDavSyncDialog extends BaseBottomSheetDialog {
     }
     private void render(WebDavRunResult result) {
         android.content.Context context = binding.getRoot().getContext();
-        boolean complete = result.success && result.conflicts.isEmpty() && result.warnings.isEmpty();
-        String summary = context.getString(complete ? R.string.webdav_success : errorText(result.message));
-        if ("recovery_metadata".equals(result.message)) summary += "\n" + context.getString(R.string.webdav_rebuild_metadata_warning);
-        if (result.diagnostic != null) summary += "\n" + diagnosticDetails(context, result.diagnostic);
-        String counts = result.countsConfirmed
-                ? context.getString(R.string.webdav_result, result.uploaded, result.downloaded, result.deleted)
-                : context.getString(R.string.webdav_result_unknown);
-        counts += "\n" + (result.transferCountsConfirmed
-                ? context.getString(R.string.webdav_result_transfers, result.uploadedFiles, result.downloadedFiles)
-                : context.getString(R.string.webdav_result_transfers_unknown));
-        if (!result.success && result.conflicts.isEmpty() && conflicts > 0
+        boolean complete = result.androidSyncRan && result.success && result.conflicts.isEmpty() && result.warnings.isEmpty();
+        String status;
+        if (result.androidSyncRan) {
+            String summary = context.getString(complete ? R.string.webdav_success : errorText(result.message));
+            if (result.pc != null) summary = context.getString(R.string.webdav_android_summary, summary);
+            if ("recovery_metadata".equals(result.message)) summary += "\n" + context.getString(R.string.webdav_rebuild_metadata_warning);
+            if (result.diagnostic != null) summary += "\n" + diagnosticDetails(context, result.diagnostic);
+            String counts = result.countsConfirmed
+                    ? context.getString(R.string.webdav_result, result.uploaded, result.downloaded, result.deleted)
+                    : context.getString(R.string.webdav_result_unknown);
+            counts += "\n" + (result.transferCountsConfirmed
+                    ? context.getString(R.string.webdav_result_transfers, result.uploadedFiles, result.downloadedFiles)
+                    : context.getString(R.string.webdav_result_transfers_unknown));
+            status = summary + "\n" + counts;
+        } else status = context.getString(R.string.webdav_android_not_selected);
+        String pcStatus = result.pc == null ? "" : "\n" + pcDetails(context, result.pc);
+        if (result.androidSyncRan && !result.success && result.conflicts.isEmpty() && conflicts > 0
                 && !"WebDAV sync completed with warnings".equals(result.message)) {
-            binding.status.setText(summary + "\n" + counts);
+            binding.status.setText(status + pcStatus);
             return;
         }
         Map<String, WebDavConflict.Choice> previousChoices = new HashMap<>(choices);
         Map<String, String> previousVersions = new HashMap<>(conflictVersions);
         clearConflicts();
-        binding.status.setText(summary + "\n" + counts
-                + (result.countsConfirmed ? "\n" + context.getString(R.string.webdav_pending, result.conflicts.size(), result.warnings.size()) : ""));
+        if (result.androidSyncRan && result.countsConfirmed) status += "\n" + context.getString(R.string.webdav_pending, result.conflicts.size(), result.warnings.size());
+        binding.status.setText(status + pcStatus);
         if (complete) updateLastSuccess();
         if (!result.warnings.isEmpty()) addLabel(warningDetails(requireContext(), result.warnings));
         conflicts = result.conflicts.size();
@@ -420,6 +478,27 @@ public final class WebDavSyncDialog extends BaseBottomSheetDialog {
         }
         binding.resolve.setVisibility(conflicts == 0 ? View.GONE : View.VISIBLE);
         binding.resolve.setEnabled(conflicts > 0 && choices.size() == conflicts);
+    }
+    private static String pcDetails(android.content.Context context, WebDavPcRunResult pc) {
+        String summary = context.getString(!pc.success ? R.string.webdav_pc_failure
+                : pc.conflicts > 0 ? R.string.webdav_pc_partial : R.string.webdav_pc_success);
+        if (!pc.success) {
+            int reason = switch (pc.diagnostic == null ? "" : pc.diagnostic) {
+                case "pc_cancelled" -> R.string.webdav_cancelled;
+                case "pc_privacy" -> R.string.webdav_pc_privacy;
+                case "pc_etag" -> R.string.webdav_pc_etag;
+                case "pc_format" -> R.string.webdav_pc_format;
+                case "pc_read" -> R.string.webdav_pc_read;
+                case "pc_write" -> R.string.webdav_pc_write;
+                case "pc_verify" -> R.string.webdav_pc_verify;
+                case "pc_conflict" -> R.string.webdav_pc_conflict;
+                case "pc_local", "pc_journal" -> R.string.webdav_pc_local;
+                case "pc_settings" -> R.string.webdav_pc_setup;
+                default -> 0;
+            };
+            if (reason != 0) summary += "\n" + context.getString(reason);
+        }
+        return summary + "\n" + context.getString(R.string.webdav_pc_counts, pc.uploaded, pc.downloaded, pc.deleted, pc.skipped, pc.conflicts);
     }
     static String warningDetails(android.content.Context context, java.util.List<String> warnings) {
         Map<String, Integer> counts = new java.util.LinkedHashMap<>();
@@ -546,6 +625,8 @@ public final class WebDavSyncDialog extends BaseBottomSheetDialog {
         if ("settings_modules".equals(code)) return R.string.webdav_settings_modules;
         if ("settings_length".equals(code)) return R.string.webdav_settings_length;
         if ("settings".equals(code)) return R.string.webdav_save_failed;
+        if ("permission_denied".equals(code)) return R.string.webdav_permission_denied;
+        if ("source_check_failed".equals(code)) return R.string.webdav_source_check_failed;
         if ("busy".equals(code)) return R.string.webdav_busy;
         return R.string.webdav_failed;
     }

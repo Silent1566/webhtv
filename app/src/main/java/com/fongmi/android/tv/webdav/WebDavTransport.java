@@ -107,53 +107,109 @@ public final class WebDavTransport {
         Fetched(byte[] bytes, String etag) { this.bytes = bytes; this.etag = etag; }
     }
 
-    Fetched fetch(WebDavCrypto.Check check) throws IOException {
-        return getManifest(manifest(), true, Stage.READ_INDEX, check);
+    record NamedFile(String name, long maxBytes, MediaType type, boolean pc) {
+        String temporaryName() {
+            String uuid = UUID.randomUUID().toString();
+            return pc ? "webhtv-pc-sync-upload-" + uuid.replace("-", "").substring(0, 24) + ".tmp" : uuid;
+        }
+
+        boolean conflict(int code) { return code == 412 || pc && code == 409; }
     }
 
-    private Fetched getManifest(String name, boolean allowMissing, Stage stage, WebDavCrypto.Check check) throws IOException {
+    private NamedFile manifestFile() {
+        return new NamedFile(manifest(), WebDavCrypto.maxSealed(MAX_MANIFEST), BINARY, false);
+    }
+
+    Fetched fetch(WebDavCrypto.Check check) throws IOException {
+        return fetchNamed(manifestFile(), check);
+    }
+
+    Fetched fetchNamed(NamedFile file, WebDavCrypto.Check check) throws IOException {
+        return getNamed(file.name, file.maxBytes, true, Stage.READ_INDEX, check);
+    }
+
+    private Fetched getNamed(String name, long limit, boolean allowMissing, Stage stage, WebDavCrypto.Check check) throws IOException {
         return exchange(stage, request(name).get().build(), check, response -> {
             if (allowMissing && response.code() == 404) return new Fetched(null, null);
             if (response.code() != 200) throw http(stage, response.code());
             String tag = strongEtag(response, stage);
             ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-            readBody(response, bytes, WebDavCrypto.maxSealed(MAX_MANIFEST), stage, Etag.STRONG, check);
+            readBody(response, bytes, limit, stage, Etag.STRONG, check);
             downloadedFiles++;
             return new Fetched(bytes.toByteArray(), tag);
         });
     }
 
     boolean publish(byte[] cipher, String previous, WebDavCrypto.Check check) throws IOException {
-        if (cipher.length > WebDavCrypto.maxSealed(MAX_MANIFEST)) throw failure(Stage.PUBLISH_INDEX, Reason.FORMAT, 0, Etag.NOT_CHECKED);
-        RequestBody payload = RequestBody.create(cipher, BINARY);
+        return publishNamed(manifestFile(), cipher, previous, check);
+    }
+
+    boolean publishNamed(NamedFile file, byte[] bytes, String previous, WebDavCrypto.Check check) throws IOException {
+        if (bytes.length > file.maxBytes) throw failure(Stage.PUBLISH_INDEX, Reason.FORMAT, 0, Etag.NOT_CHECKED);
         if (previous != null) {
             if (!isStrong(previous)) throw failure(Stage.PUBLISH_INDEX, Reason.ETAG, 0, etag(previous));
-            return exchange(Stage.PUBLISH_INDEX, request(manifest()).header("If-Match", previous).put(payload).build(), check, response -> {
+            RequestBody payload = namedPayload(file, bytes, Stage.PUBLISH_INDEX, check);
+            return exchange(Stage.PUBLISH_INDEX, request(file.name).header("If-Match", previous).put(payload).build(), check, response -> {
                 int code = response.code();
-                if (code == 412) return false;
-                if (code != 200 && code != 201 && code != 204) throw http(Stage.PUBLISH_INDEX, code);
+                if (file.conflict(code)) return false;
+                if (!writeSucceeded(code)) throw http(Stage.PUBLISH_INDEX, code);
                 uploadedFiles++;
                 return true;
             });
         }
-        String temporary = UUID.randomUUID().toString();
+        String temporary = file.temporaryName();
+        RequestBody payload = namedPayload(file, bytes, Stage.WRITE_TEMP_INDEX, check);
         boolean created = exchange(Stage.WRITE_TEMP_INDEX, request(temporary).header("If-None-Match", "*").put(payload).build(), check, response -> {
-            if (response.code() == 412) return false;
-            if (response.code() != 201) throw http(Stage.WRITE_TEMP_INDEX, response.code());
+            int code = response.code();
+            if (file.conflict(code)) return false;
+            if (file.pc ? !writeSucceeded(code) : code != 201) throw http(Stage.WRITE_TEMP_INDEX, code);
             uploadedFiles++;
             return true;
         });
         if (!created) return false;
-        Fetched verified = getManifest(temporary, false, Stage.VERIFY_TEMP_INDEX, check);
-        if (!Arrays.equals(verified.bytes, cipher)) throw failure(Stage.VERIFY_TEMP_INDEX, Reason.VERIFY_MISMATCH, 200, Etag.STRONG);
-        Request move = request(temporary).method("MOVE", null).header("Destination", resource(manifest()).toString())
+        Fetched verified = getNamed(temporary, file.maxBytes, false, Stage.VERIFY_TEMP_INDEX, check);
+        if (!Arrays.equals(verified.bytes, bytes)) throw failure(Stage.VERIFY_TEMP_INDEX, Reason.VERIFY_MISMATCH, 200, Etag.STRONG);
+        Request move = request(temporary).method("MOVE", null).header("Destination", resource(file.name).toString())
                 .header("Overwrite", "F").header("If-Match", verified.etag).build();
-        return exchange(Stage.PUBLISH_INDEX, move, check, response -> {
-            if (response.code() == 412) return false;
-            if (response.code() != 201) throw http(Stage.PUBLISH_INDEX, response.code());
-            return true;
-        });
+        boolean moved = false;
+        try {
+            moved = exchange(Stage.PUBLISH_INDEX, move, check, response -> {
+                int code = response.code();
+                if (file.conflict(code)) return false;
+                if (file.pc ? !writeSucceeded(code) : code != 201) throw http(Stage.PUBLISH_INDEX, code);
+                return true;
+            });
+            return moved;
+        } finally {
+            if (file.pc && !moved) {
+                // Proven-owned temporary resource only; never mask the MOVE result.
+                try {
+                    exchange(Stage.PUBLISH_INDEX, request(temporary).header("If-Match", verified.etag).delete().build(),
+                            check, response -> null);
+                } catch (IOException ignored) { }
+            }
+        }
     }
+
+    private static RequestBody namedPayload(NamedFile file, byte[] bytes, Stage stage, WebDavCrypto.Check check) {
+        if (!file.pc) return RequestBody.create(bytes, file.type);
+        return new RequestBody() {
+            @Override public MediaType contentType() { return file.type; }
+            @Override public long contentLength() { return bytes.length; }
+            @Override public boolean isOneShot() { return true; }
+            @Override public void writeTo(BufferedSink sink) throws IOException {
+                for (int offset = 0; offset < bytes.length;) {
+                    checked(stage, 0, Etag.NOT_CHECKED, check);
+                    int size = Math.min(64 * 1024, bytes.length - offset);
+                    sink.write(bytes, offset, size);
+                    offset += size;
+                }
+                checked(stage, 0, Etag.NOT_CHECKED, check);
+            }
+        };
+    }
+
+    private static boolean writeSucceeded(int code) { return code == 200 || code == 201 || code == 204; }
 
     void putObject(String id, File ciphertext, WebDavCrypto.Check check) throws IOException {
         checkId(id, Stage.UPLOAD_DATA);

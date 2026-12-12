@@ -1,9 +1,21 @@
 package com.fongmi.android.tv.webdav;
+import org.junit.Rule;
 import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.util.EnumSet;
 import java.util.Set;
 import static org.junit.Assert.*;
 public class WebDavSettingsTest {
+    @Rule public final TemporaryFolder temporary = new TemporaryFolder();
     private WebDavSettings.Options options(String url, String user, boolean anonymous) {
         return new WebDavSettings.Options(url,user,"server-secret","shared secret",anonymous,false,EnumSet.allOf(WebDavModule.class));
     }
@@ -80,7 +92,7 @@ public class WebDavSettingsTest {
         } finally { cache.set(null,previous); }
     }
     @Test public void legacyStoredRecordRetainsCredentialsAndEncryptedMode() throws Exception {
-        String[] names={"cached","device","selectionEpoch","historyAllowed","incognito","success"};
+        String[] names={"cached","device","selectionEpoch","pcSelectionEpoch","historyAllowed","incognito","success"};
         java.lang.reflect.Field[] fields=new java.lang.reflect.Field[names.length];
         Object[] previous=new Object[names.length];
         for (int i=0;i<names.length;i++) {
@@ -133,6 +145,233 @@ public class WebDavSettingsTest {
         assertEquals(original.url,decoded.url); assertEquals(original.username,decoded.username);
         assertEquals(original.password,decoded.password); assertEquals(original.modules,decoded.modules);
         assertEquals(original.automatic,decoded.automatic); assertEquals(original.encrypted,decoded.encrypted);
+    }
+    @Test public void pcOffWritesFormatAcceptedByPreBridgeReaderEvenAfterPcWasEnabled() throws Exception {
+        try (SettingsFields state=new SettingsFields()) {
+            restoreCredential(legacyRecord());
+            WebDavSettings.Options neverEnabled=WebDavSettings.get();
+            assertOldReaderCanOpen(encode(neverEnabled,321L),neverEnabled,"legacy-device","legacy-epoch",321L);
+
+            restoreCredential(pcCredential("old-pc-epoch",true,false));
+            WebDavSettings.Options closed=pcOptions(EnumSet.of(WebDavModule.KEEP),false,false,true,false,true);
+            Method persist=WebDavSettings.class.getDeclaredMethod("persist",WebDavSettings.Options.class,long.class,boolean.class,
+                    File.class,WebDavSettings.CredentialWriter.class);
+            persist.setAccessible(true);
+            byte[][] committed=new byte[1][];
+            WebDavSettings.CredentialWriter writer=(bytes,verify)->{
+                assertTrue("Confirm downgrade write before reporting success",verify);
+                committed[0]=bytes.clone();
+            };
+            persist.invoke(null,closed,654L,true,temporary.newFolder(),writer);
+            assertOldReaderCanOpen(committed[0],closed,"fixture-device","fixture-epoch",654L);
+        }
+    }
+    @Test public void failedEnteringAndExitingPrivacyCannotReviveOldPcEpochAfterRestart() throws Exception {
+        verifyFailedPrivacyWrites(false);
+    }
+    @Test public void failedHistoryChangesCannotReviveOldPcEpochAfterRestart() throws Exception {
+        verifyFailedPrivacyWrites(true);
+    }
+    private void verifyFailedPrivacyWrites(boolean history) throws Exception {
+        try (SettingsFields state=new SettingsFields()) {
+            File witness=temporary.newFile();
+            String oldEpoch="old-pc-epoch";
+            try (DataOutputStream out=new DataOutputStream(new FileOutputStream(witness))) { out.writeUTF(oldEpoch); }
+            byte[] old=pcCredential(oldEpoch,true,false);
+            restoreAuthorized(old,witness);
+            assertEquals(oldEpoch,WebDavSettings.pcSelectionEpoch());
+
+            IOException disk=new IOException("fixture credential write failed");
+            assertSame(disk,assertThrows(IOException.class,()->WebDavSettings.updatePrivacyBaseline(!history,!history,true,witness,(bytes,verify)->{assertTrue(verify);throw disk;})));
+            assertDeniedPcEpoch();
+            assertSame(disk,assertThrows(IOException.class,()->WebDavSettings.updatePrivacyBaseline(true,false,true,witness,(bytes,verify)->{assertTrue(verify);throw disk;})));
+            assertDeniedPcEpoch();
+            state.clearCache();
+            restoreAuthorized(old,witness);
+            assertDeniedPcEpoch();
+            assertEquals("fixture-epoch",WebDavSettings.selectionEpoch());
+            assertEquals(456L,WebDavSettings.lastSuccess());
+
+            byte[][] committed=new byte[1][];
+            WebDavSettings.updatePrivacyBaseline(true,false,false,witness,(bytes,verify)->{assertTrue(verify);committed[0]=bytes.clone();});
+            String recovered=WebDavSettings.pcSelectionEpoch();
+            assertNotEquals(oldEpoch,recovered);
+            state.clearCache();
+            restoreAuthorized(committed[0],witness);
+            assertEquals(recovered,WebDavSettings.pcSelectionEpoch());
+            assertEquals("fixture-epoch",WebDavSettings.selectionEpoch());
+        }
+    }
+    private static void assertDeniedPcEpoch() {
+        assertNull(WebDavSettings.cachedPcFavoriteEpoch());
+        assertThrows(IllegalStateException.class,WebDavSettings::pcSelectionEpoch);
+    }
+    private static void assertOldReaderCanOpen(byte[] bytes,WebDavSettings.Options value,
+                                               String device,String epoch,long time) throws Exception {
+        try (DataInputStream in=new DataInputStream(new ByteArrayInputStream(bytes))) {
+            assertEquals("pre-bridge credential reader accepts only versions 1/2",2,in.readInt());
+            assertEquals(device,in.readUTF()); assertEquals(epoch,in.readUTF());
+            assertTrue(in.readBoolean()); assertFalse(in.readBoolean()); assertEquals(time,in.readLong());
+            assertEquals(value.url,in.readUTF()); assertEquals(value.username,in.readUTF());
+            assertEquals(value.password,in.readUTF()); assertEquals(value.passphrase,in.readUTF());
+            assertEquals(value.anonymous,in.readBoolean()); assertEquals(value.automatic,in.readBoolean());
+            assertEquals(value.encrypted,in.readBoolean()); assertEquals(value.modules.size(),in.readInt());
+            for (WebDavModule module : value.modules) assertEquals(module.name(),in.readUTF());
+            assertEquals("v2 reader rejects trailing bytes",-1,in.read());
+        }
+    }
+    private static byte[] pcCredential(String epoch,boolean allowed,boolean privateMode) throws Exception {
+        ByteArrayOutputStream bytes=new ByteArrayOutputStream();
+        try (DataOutputStream out=new DataOutputStream(bytes)) {
+            out.writeInt(3); out.writeUTF("fixture-device"); out.writeUTF("fixture-epoch");
+            out.writeBoolean(allowed); out.writeBoolean(privateMode); out.writeLong(456L);
+            out.writeUTF("https://example.test/dav/"); out.writeUTF("alice"); out.writeUTF("credential"); out.writeUTF("shared secret");
+            out.writeBoolean(false); out.writeBoolean(true); out.writeBoolean(false);
+            out.writeInt(1); out.writeUTF(WebDavModule.KEEP.name());
+            out.writeBoolean(true); out.writeBoolean(false); out.writeBoolean(false); out.writeBoolean(true); out.writeUTF(epoch);
+        }
+        return bytes.toByteArray();
+    }
+    private static void restoreCredential(byte[] bytes) throws Exception {
+        Method restore=WebDavSettings.class.getDeclaredMethod("restore",DataInputStream.class);
+        restore.setAccessible(true);
+        restore.invoke(null,new DataInputStream(new ByteArrayInputStream(bytes)));
+    }
+    private static void restoreAuthorized(byte[] bytes,File witness) throws Exception {
+        WebDavSettings.restoreAuthorized(new DataInputStream(new ByteArrayInputStream(bytes)),witness);
+    }
+    private static byte[] encode(WebDavSettings.Options options,long time) throws Exception {
+        Method encode=WebDavSettings.class.getDeclaredMethod("encodeSettings",WebDavSettings.Options.class,long.class,String.class);
+        encode.setAccessible(true);
+        return (byte[])encode.invoke(null,options,time,options.pcSharing ? WebDavSettings.pcSelectionEpoch() : null);
+    }
+    private static final class SettingsFields implements AutoCloseable {
+        private final String[] names={"cached","device","selectionEpoch","pcSelectionEpoch","historyAllowed","incognito","success"};
+        private final Field[] fields=new Field[names.length];
+        private final Object[] previous=new Object[names.length];
+        SettingsFields() throws Exception {
+            for (int i=0;i<names.length;i++) {
+                fields[i]=WebDavSettings.class.getDeclaredField(names[i]); fields[i].setAccessible(true);
+                previous[i]=fields[i].get(null);
+            }
+        }
+        void clearCache() throws Exception { fields[0].set(null,null); fields[3].set(null,null); }
+        @Override public void close() throws Exception {
+            for (int i=0;i<fields.length;i++) fields[i].set(null,previous[i]);
+        }
+    }
+    @Test public void versionThreeRestoresPcOnlySelectionAndCredentialMetadata() throws Exception {
+        WebDavSettings.Options stored=restoredPcFixture(3);
+        assertEquals("https://example.test/dav/",stored.url);
+        assertEquals("alice",stored.username);
+        assertEquals("credential",stored.password);
+        assertTrue(stored.modules.isEmpty());
+        assertArrayEquals(new boolean[]{true,true,false,true},pcFlags(WebDavSettings.validate(stored)));
+    }
+    @Test public void olderRecordsAndConstructorsNeverGrantPcConsent() throws Exception {
+        for (int version : new int[]{1,2}) {
+            WebDavSettings.Options stored=restoredPcFixture(version);
+            assertArrayEquals(new boolean[4],pcFlags(stored));
+            assertEquals(version==1,stored.encrypted);
+            assertEquals(EnumSet.of(WebDavModule.KEEP),stored.modules);
+        }
+        assertArrayEquals(new boolean[4],pcFlags(WebDavSettings.defaults()));
+        assertArrayEquals(new boolean[4],pcFlags(options("https://example.test/","alice",false)));
+    }
+    @Test public void pcOnlyRequiresEnabledUnencryptedSharingWithACategory() throws Exception {
+        Set<WebDavModule> none=EnumSet.noneOf(WebDavModule.class);
+        assertThrows(IllegalArgumentException.class,()->WebDavSettings.validate(pcOptions(none,true,true,true,false,false)));
+        assertThrows(IllegalArgumentException.class,()->WebDavSettings.validate(pcOptions(none,false,false,true,false,false)));
+        assertThrows(IllegalArgumentException.class,()->WebDavSettings.validate(pcOptions(none,false,true,false,false,false)));
+    }
+    @Test public void pcSelectionResetsOnlyPcBaseline() throws Exception {
+        Set<WebDavModule> modules=EnumSet.of(WebDavModule.KEEP);
+        WebDavSettings.Options plain=pcOptions(modules,false,false,false,false,false);
+        WebDavSettings.Options both=WebDavSettings.validate(pcOptions(modules,false,true,true,false,true));
+        assertFalse(WebDavSettings.resetsBaseline(plain,both));
+        assertTrue(WebDavSettings.resetsPcBaseline(plain,both));
+        assertTrue(WebDavSettings.resetsPcBaseline(both,plain));
+        assertArrayEquals(new boolean[]{true,true,false,true},pcFlags(both));
+        assertFalse(WebDavSettings.resetsPcBaseline(both,pcOptions(EnumSet.of(WebDavModule.CONFIG),false,true,true,false,true)));
+
+        WebDavSettings.Options encrypted=WebDavSettings.validate(pcOptions(modules,true,true,true,false,true));
+        assertTrue(encrypted.encrypted);
+        assertEquals("shared secret",encrypted.passphrase);
+        assertArrayEquals(new boolean[]{true,true,false,true},pcFlags(encrypted));
+        assertTrue(WebDavSettings.resetsPcBaseline(both,encrypted));
+    }
+    @Test public void unloadedPcFavoriteEligibilityDoesNotOpenCredentialStorage() throws Exception {
+        java.lang.reflect.Field cache=WebDavSettings.class.getDeclaredField("cached"); cache.setAccessible(true);
+        Object previous=cache.get(null);
+        try {
+            cache.set(null,null);
+            assertNull(WebDavSettings.cachedPcFavoriteEpoch());
+            assertNull(cache.get(null));
+        } finally { cache.set(null,previous); }
+    }
+    @Test public void cachedPcFavoriteEligibilityRejectsDisabledScopeAndPrivateMode() throws Exception {
+        java.lang.reflect.Field cache=WebDavSettings.class.getDeclaredField("cached"); cache.setAccessible(true);
+        java.lang.reflect.Field epoch=WebDavSettings.class.getDeclaredField("pcSelectionEpoch"); epoch.setAccessible(true);
+        java.lang.reflect.Field privateMode=WebDavSettings.class.getDeclaredField("incognito"); privateMode.setAccessible(true);
+        Object previous=cache.get(null), previousEpoch=epoch.get(null), previousPrivacy=privateMode.get(null);
+        Set<WebDavModule> modules=EnumSet.of(WebDavModule.KEEP);
+        try {
+            epoch.set(null,"fixture-epoch"); privateMode.setBoolean(null,false);
+            for (WebDavSettings.Options ineligible : new WebDavSettings.Options[]{
+                    pcOptions(modules,false,false,false,false,true), pcOptions(modules,false,true,true,true,false),
+                    pcOptions(modules,true,true,false,false,true),
+                    new WebDavSettings.Options("","alice","","",false,false,false,modules,true,false,false,true)}) {
+                cache.set(null,ineligible);
+                assertNull(WebDavSettings.cachedPcFavoriteEpoch());
+            }
+            cache.set(null,pcOptions(modules,false,true,false,false,true));
+            privateMode.setBoolean(null,true);
+            assertNull(WebDavSettings.cachedPcFavoriteEpoch());
+            privateMode.setBoolean(null,false); epoch.set(null,null);
+            assertNull(WebDavSettings.cachedPcFavoriteEpoch());
+        } finally { cache.set(null,previous); epoch.set(null,previousEpoch); privateMode.set(null,previousPrivacy); }
+    }
+    private static WebDavSettings.Options pcOptions(Set<WebDavModule> modules,boolean encrypted,boolean sharing,
+                                                     boolean history,boolean subscriptions,boolean favorites) {
+        return new WebDavSettings.Options("https://example.test/","alice","credential","shared secret",false,false,encrypted,
+                modules,sharing,history,subscriptions,favorites);
+    }
+    private static boolean[] pcFlags(WebDavSettings.Options options) {
+        return new boolean[]{options.pcSharing,options.pcHistory,options.pcSubscriptions,options.pcFavorites};
+    }
+    private static WebDavSettings.Options restoredPcFixture(int version) throws Exception {
+        String[] names={"cached","device","selectionEpoch","pcSelectionEpoch","historyAllowed","incognito","success"};
+        java.lang.reflect.Field[] fields=new java.lang.reflect.Field[names.length];
+        Object[] previous=new Object[names.length];
+        for (int i=0;i<names.length;i++) {
+            fields[i]=WebDavSettings.class.getDeclaredField(names[i]); fields[i].setAccessible(true);
+            previous[i]=fields[i].get(null);
+        }
+        try {
+            java.io.ByteArrayOutputStream bytes=new java.io.ByteArrayOutputStream();
+            java.io.DataOutputStream output=new java.io.DataOutputStream(bytes);
+            output.writeInt(version); output.writeUTF("fixture-device"); output.writeUTF("fixture-epoch");
+            output.writeBoolean(true); output.writeBoolean(false); output.writeLong(456L);
+            output.writeUTF("https://example.test/dav/"); output.writeUTF("alice"); output.writeUTF("credential"); output.writeUTF("shared secret");
+            output.writeBoolean(false); output.writeBoolean(true);
+            if (version!=1) output.writeBoolean(false);
+            output.writeInt(version==3 ? 0 : 1);
+            if (version!=3) output.writeUTF(WebDavModule.KEEP.name());
+            else {
+                output.writeBoolean(true); output.writeBoolean(true); output.writeBoolean(false); output.writeBoolean(true);
+                output.writeUTF("fixture-pc-epoch");
+            }
+            java.lang.reflect.Method restore=WebDavSettings.class.getDeclaredMethod("restore",java.io.DataInputStream.class); restore.setAccessible(true);
+            restore.invoke(null,new java.io.DataInputStream(new java.io.ByteArrayInputStream(bytes.toByteArray())));
+            assertEquals("fixture-device",WebDavSettings.deviceId()); assertEquals("fixture-epoch",WebDavSettings.selectionEpoch());
+            assertEquals(456L,WebDavSettings.lastSuccess());
+            WebDavSettings.Options value=WebDavSettings.get();
+            if (version==3) {
+                assertEquals("fixture-pc-epoch",WebDavSettings.pcSelectionEpoch());
+                assertArrayEquals(bytes.toByteArray(),encode(value,456L));
+            } else assertThrows(IllegalStateException.class,WebDavSettings::pcSelectionEpoch);
+            return value;
+        } finally { for (int i=0;i<fields.length;i++) fields[i].set(null,previous[i]); }
     }
     @Test public void encryptionModeResetsBaselineAndLegacyConstructorRemainsEncrypted() {
         WebDavSettings.Options plain=new WebDavSettings.Options("https://example.test/","u","p","",false,false,false,EnumSet.allOf(WebDavModule.class));

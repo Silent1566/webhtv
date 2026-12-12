@@ -134,4 +134,25 @@
     <string name="webdav_action_local_storage">Could not read or write app-private sync state. Check device storage and free space; do not clear app data to retry.</string>
     <string name="webdav_action_index_changed">The cloud index changed during sync or no longer matches this device’s sync history. Check that all devices use the same collection before retrying. Do not reset or replace either copy.</string>
     <string name="webdav_action_module_ownership">The same item has a different sync module in this app than in the cloud index or this device’s sync history. Check the collection and the app version that wrote the index. Do not reset or replace either copy.</string>
+    <string name="webdav_pc_sharing">Share with PC</string>
+    <string name="webdav_pc_history">Viewing history and resume progress</string>
+    <string name="webdav_pc_subscriptions">Portable subscription addresses</string>
+    <string name="webdav_pc_favorites">Video favorites</string>
+    <string name="webdav_pc_warning">PC sharing is not end-to-end encrypted. Turning off sharing or a category does not delete shared data.</string>
+    <string name="webdav_pc_encryption_blocked">PC sharing is paused while Android sync encryption is on. The PC file is not end-to-end encrypted.</string>
+    <string name="webdav_android_summary">Android v3: %1$s</string>
+    <string name="webdav_android_not_selected">Android v3: No modules selected.</string>
+    <string name="webdav_pc_success">PC sharing completed.</string>
+    <string name="webdav_pc_partial">PC sharing completed with conflicts.</string>
+    <string name="webdav_pc_failure">PC sharing did not complete.</string>
+    <string name="webdav_pc_counts">PC records: Uploaded %1$d · Downloaded %2$d · Deleted %3$d · Skipped %4$d · Conflicts %5$d</string>
+    <string name="webdav_pc_privacy">Viewing-record sharing is blocked by privacy settings.</string>
+    <string name="webdav_pc_etag">The server must provide a strong ETag for the PC file.</string>
+    <string name="webdav_pc_format">The shared PC file has an invalid or unsupported format.</string>
+    <string name="webdav_pc_read">The shared PC file could not be read.</string>
+    <string name="webdav_pc_write">The shared PC file could not be written.</string>
+    <string name="webdav_pc_verify">The shared PC file could not be verified after writing.</string>
+    <string name="webdav_pc_conflict">The shared PC file changed during sync. Sync again.</string>
+    <string name="webdav_pc_local">Could not confirm changes or save sync state on this device.</string>
+    <string name="webdav_pc_setup">PC sharing could not be initialized. Check the saved WebDAV connection.</string>
 </resources>

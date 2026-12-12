@@ -12,6 +12,7 @@ import androidx.room.PrimaryKey;
 
 import com.fongmi.android.tv.App;
 import com.fongmi.android.tv.db.AppDatabase;
+import com.fongmi.android.tv.db.dao.ConfigDao;
 import com.fongmi.android.tv.playback.PlaybackConfigIdentity;
 import com.github.catvod.utils.Prefers;
 import com.google.gson.annotations.SerializedName;
@@ -125,7 +126,8 @@ public class Config {
         String url = Prefers.getString("config_" + type);
         if (!TextUtils.isEmpty(url)) {
             Config item = AppDatabase.get().getConfigDao().find(url, type);
-            if (item != null) return item;
+            // A PC subscription candidate is visible in the source list but stays non-active until a user selects it.
+            if (item != null && !(type == 0 && item.getTime() == ConfigDao.PC_CANDIDATE_TIME)) return item;
         }
         return AppDatabase.get().getConfigDao().findOne(type);
     }
