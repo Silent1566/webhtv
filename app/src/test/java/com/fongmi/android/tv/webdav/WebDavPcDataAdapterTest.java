@@ -37,15 +37,19 @@ public class WebDavPcDataAdapterTest {
         store.add("Keep", keep(73, "live", 1, 2000));
 
         WebDavPcDataAdapter.Snapshot snapshot = capture(ALL);
-        assertEquals(1, snapshot.document.history.size());
-        HistoryItem item = snapshot.document.history.values().iterator().next();
-        assertEquals(SOURCE_DIGEST, item.sourceDigest());
+        assertEquals(2, snapshot.document.history.size());
+        HistoryItem item = snapshot.document.history.values().stream()
+                .filter(h -> SOURCE_DIGEST.equals(h.sourceDigest())).findFirst().orElseThrow();
         assertEquals(EPISODE_DIGEST, item.episodeId());
         assertEquals("demo", item.siteKey());
         assertEquals("show", item.vodId());
         assertEquals(12_345, item.positionMs());
         assertEquals(94_000, item.durationMs());
         assertEquals(1200, item.updatedAt());
+        HistoryItem lanItem = snapshot.document.history.values().stream()
+                .filter(h -> "local-show".equals(h.vodId())).findFirst().orElseThrow();
+        assertEquals(WebDavPcSyncCodec.sourceDigest("http://192.168.1.4/config"), lanItem.sourceDigest());
+        assertEquals(EPISODE_DIGEST, lanItem.episodeId());
         assertEquals(1, snapshot.document.favorites.size());
         assertEquals("vod", snapshot.document.favorites.values().iterator().next().kind());
         assertEquals(1, snapshot.document.subscriptions.size());
@@ -74,12 +78,13 @@ public class WebDavPcDataAdapterTest {
         JsonObject local = history(73, "show", EPISODE, 1200);
         store.add("History", local);
         HistoryItem progress = incoming("show", EPISODE_DIGEST, 2500);
-        HistoryItem otherEpisode = incoming("show", WebDavPcSyncCodec.episodeDigest("other"), 2600);
-        HistoryItem unknownWork = incoming("unknown", EPISODE_DIGEST, 2700);
-        HistoryItem noIdentity = incoming("show", "", 2800);
-        WebDavPcDataAdapter.ApplyResult result = adapter.apply(capture(HISTORY), document(progress, otherEpisode, unknownWork, noIdentity), HISTORY, OPEN);
+        HistoryItem unknownSource = new HistoryItem(WebDavPcSyncCodec.sourceDigest("https://missing.example.net/vod"),
+                "demo", "orphan", "Orphan", "", "direct", "Ep 1", EPISODE_DIGEST, 10_000L, 90_000L, 2600, false, "", 0, "");
+        HistoryItem noIdentity = new HistoryItem(SOURCE_DIGEST, "demo", "blank", "Blank", "", "direct", "", "",
+                10_000L, 90_000L, 2800, false, "", 0, "");
+        WebDavPcDataAdapter.ApplyResult result = adapter.apply(capture(HISTORY), document(progress, unknownSource, noIdentity), HISTORY, OPEN);
         assertEquals(1, result.downloaded);
-        assertEquals(3, result.skipped);
+        assertEquals(2, result.skipped);
         JsonObject saved = store.tables.get("History").get(0);
         assertEquals(35_000L, saved.get("position").getAsLong());
         assertEquals(94_100L, saved.get("duration").getAsLong());
@@ -88,6 +93,73 @@ public class WebDavPcDataAdapterTest {
         for (String key : List.of("key", "cid", "episodeUrl", "playerType", "speed", "scale", "opening", "ending")) {
             assertEquals(key, local.get(key), saved.get(key));
         }
+    }
+
+    @Test public void importsNewAndCrossEpisodePcHistoryForLanAndPublicSourcesWithoutDigestUrl() throws Exception {
+        String lanUrl = "http://192.168.50.3:8080/tv.json?token=secret-lan";
+        String lanDigest = WebDavPcSyncCodec.sourceDigest(lanUrl);
+        store.add("Config", config(73, SOURCE, "Catalogue", 1000));
+        store.add("Config", config(74, lanUrl, "LAN", 1000));
+        store.add("Config", config(75, "https://dormant.example.net/vod", "Dormant", com.fongmi.android.tv.db.dao.ConfigDao.PC_CANDIDATE_TIME));
+        JsonObject existing = history(73, "show", EPISODE, 1200);
+        store.add("History", existing);
+        String nextEpisodeDigest = WebDavPcSyncCodec.episodeDigest("https://cdn.example.net/two.mp4");
+        HistoryItem olderEpisode = new HistoryItem(SOURCE_DIGEST, "demo", "show", "Synthetic film", "", "lineA", "Episode 1", EPISODE_DIGEST,
+                15_000L, 94_000L, 2000, false, "", 0, "");
+        HistoryItem newerEpisode = new HistoryItem(SOURCE_DIGEST, "demo", "show", "Synthetic film", "", "lineB", "Episode 2", nextEpisodeDigest,
+                42_000L, 95_000L, 2600, false, "", 0, "");
+        HistoryItem newLanWork = new HistoryItem(lanDigest, "lan-site", "ep-lan", "LAN Drama", "", "lan-line", "第8集", nextEpisodeDigest,
+                18_000L, 84_000L, 2700, false, "", 0, "");
+        HistoryItem dormantWork = new HistoryItem(WebDavPcSyncCodec.sourceDigest("https://dormant.example.net/vod"),
+                "demo", "dormant-show", "Dormant", "", "direct", "Ep 1", EPISODE_DIGEST, 5_000L, 90_000L, 2800, false, "", 0, "");
+        WebDavPcSyncDocument remote = document(olderEpisode, newerEpisode, newLanWork, dormantWork);
+        WebDavPcDataAdapter.ApplyResult result = adapter.apply(capture(HISTORY), remote, HISTORY, OPEN);
+        assertEquals(2, result.downloaded);
+        assertEquals(2, result.skipped);
+        assertEquals(2, store.tables.get("History").size());
+        JsonObject upgraded = store.tables.get("History").get(0);
+        assertEquals("demo@@@show@@@73", upgraded.get("key").getAsString());
+        assertEquals("lineB", upgraded.get("vodFlag").getAsString());
+        assertEquals("Episode 2", upgraded.get("vodRemarks").getAsString());
+        assertEquals("", upgraded.get("episodeUrl").getAsString());
+        assertEquals(42_000L, upgraded.get("position").getAsLong());
+        assertEquals(2600L, upgraded.get("createTime").getAsLong());
+        for (String key : List.of("cid", "playerType", "speed", "scale", "opening", "ending")) {
+            assertEquals(key, existing.get(key), upgraded.get(key));
+        }
+        JsonObject created = store.tables.get("History").get(1);
+        assertEquals("lan-site@@@ep-lan@@@74", created.get("key").getAsString());
+        assertEquals(74, created.get("cid").getAsInt());
+        assertEquals("LAN Drama", created.get("vodName").getAsString());
+        assertEquals("lan-line", created.get("vodFlag").getAsString());
+        assertEquals("第8集", created.get("vodRemarks").getAsString());
+        assertEquals("", created.get("episodeUrl").getAsString());
+        assertEquals(18_000L, created.get("position").getAsLong());
+        assertEquals(84_000L, created.get("duration").getAsLong());
+        assertEquals(2700L, created.get("createTime").getAsLong());
+        // Next idle sync sees the exact imported items via bindings with zero re-download.
+        WebDavPcDataAdapter.Snapshot next = capture(HISTORY, result.confirmed);
+        assertEquals(2, next.document.history.size());
+        assertEquals(newerEpisode, next.document.history.get(newerEpisode.matchKey()));
+        assertEquals(newLanWork, next.document.history.get(newLanWork.matchKey()));
+        assertEquals(0, adapter.apply(next, document(newerEpisode, newLanWork), HISTORY, OPEN).downloaded);
+        // Tombstone from PC deletes the imported row cleanly.
+        WebDavPcSyncDocument tomb = new WebDavPcSyncDocument(Map.of(), Map.of(), Map.of(newLanWork.matchKey(), 3000L), Map.of(), Map.of(), null);
+        assertEquals(1, adapter.apply(next, tomb, HISTORY, OPEN).deleted);
+        assertEquals(1, store.tables.get("History").size());
+    }
+
+    @Test public void exportsAndroidHistoryWithTimeUnsetDurationNormalizedToZero() throws Exception {
+        store.add("Config", config(73, SOURCE, "Catalogue", 1000));
+        JsonObject unsetRow = history(73, "unset-show", EPISODE, 1200);
+        unsetRow.addProperty("position", Long.MIN_VALUE + 1);
+        unsetRow.addProperty("duration", Long.MIN_VALUE + 1);
+        store.add("History", unsetRow);
+        WebDavPcDataAdapter.Snapshot snapshot = capture(HISTORY);
+        assertEquals(1, snapshot.document.history.size());
+        HistoryItem item = snapshot.document.history.values().iterator().next();
+        assertEquals(0L, item.positionMs());
+        assertEquals(0L, item.durationMs());
     }
 
     @Test public void appliesExactHistoryTombstoneWithoutDeletingAnotherEpisodeOrNewerRow() throws Exception {
@@ -527,6 +599,16 @@ public class WebDavPcDataAdapterTest {
                 dao.update(chosen);
                 assertEquals(SOURCE, dao.findOne(0).getUrl());
                 assertEquals(SOURCE, com.fongmi.android.tv.bean.Config.vod().getUrl());
+
+                HistoryItem pcHistory = incoming("pc-room-show", EPISODE_DIGEST, 45_000L);
+                var histBefore = bridge.capture(HISTORY, WebDavPcSyncDocument.empty(), Map.of(), OPEN);
+                var histApplied = bridge.apply(histBefore, document(pcHistory), HISTORY, OPEN);
+                assertEquals(1, histApplied.downloaded);
+                var roomRows = database.getHistoryDao().findAll();
+                assertEquals(1, roomRows.size());
+                assertEquals("Synthetic film", roomRows.get(0).getVodName());
+                assertEquals("", roomRows.get(0).getEpisodeUrl());
+                assertEquals(35_000L, roomRows.get(0).getPosition());
             } finally {
                 singleton.set(null, previousDatabase);
                 database.close();

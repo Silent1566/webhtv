@@ -151,4 +151,37 @@ public class WebDavPcSyncManagerTest {
             assertSame(android, WebDavSyncManager.get().runPcIfSelected(android, options, -1, -1));
         }
     }
+
+    public static final class RefreshCollector {
+        final java.util.List<com.fongmi.android.tv.event.RefreshEvent.Type> events = new java.util.concurrent.CopyOnWriteArrayList<>();
+        @org.greenrobot.eventbus.Subscribe public void onRefresh(com.fongmi.android.tv.event.RefreshEvent event) {
+            events.add(event.getType());
+        }
+    }
+
+    @Test @Config(application=WebDavDataRoomTest.TestApplication.class, shadows=LocalCredentials.class)
+    public void pcSyncPostsRefreshEventsWhenRemoteDataChanges() throws Exception {
+        org.robolectric.RuntimeEnvironment.getApplication();
+        RefreshCollector subscriber = new RefreshCollector();
+        org.greenrobot.eventbus.EventBus.getDefault().register(subscriber);
+        WebDavSyncManager manager = WebDavSyncManager.get();
+        var looper = org.robolectric.shadows.ShadowLooper.shadowMainLooper();
+        try {
+            WebDavSettings.save(new WebDavSettings.Options("https://example.invalid/shared/", "", "", "", true, false,
+                    false, Collections.emptySet(), true, true, false, false));
+            manager.onForeground(); looper.idle();
+            var tokenField = WebDavSyncManager.class.getDeclaredField("generation"); tokenField.setAccessible(true);
+            long token = tokenField.getLong(manager);
+            var finish = WebDavSyncManager.class.getDeclaredMethod("finish", long.class, WebDavSyncManager.Callback.class, WebDavRunResult.class, boolean.class);
+            finish.setAccessible(true);
+            WebDavRunResult result = WebDavRunResult.androidNotSelected().withPc(WebDavPcRunResult.complete(0, 1, 0, 0, 0));
+            finish.invoke(manager, token, null, result, false);
+            assertTrue(subscriber.events.contains(com.fongmi.android.tv.event.RefreshEvent.Type.HISTORY));
+            assertTrue(subscriber.events.contains(com.fongmi.android.tv.event.RefreshEvent.Type.KEEP));
+        } finally {
+            org.greenrobot.eventbus.EventBus.getDefault().unregister(subscriber);
+            manager.onBackground();
+            LocalCredentials.data = null;
+        }
+    }
 }

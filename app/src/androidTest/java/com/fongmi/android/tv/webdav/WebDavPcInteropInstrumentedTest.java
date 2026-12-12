@@ -98,14 +98,13 @@ public final class WebDavPcInteropInstrumentedTest {
                 break;
             case "unmapped":
                 assertFalse("Unmapped phase belongs to Y", x);
-                assertTrue("Y reported unplayable history as skipped", sync(instrumentation, meta).skipped > 0);
-                progress = -1;
-                episode = "";
-                hasTomb = false;
+                assertTrue("Y imported PC history for its shared config", sync(instrumentation, meta).downloaded > 0);
+                progress = 31000;
+                episode = "PC resume";
+                hasTomb = true;
                 break;
             case "map":
                 assertFalse("Mapped phase belongs to Y", x);
-                assertTrue("Y must start without guessed playback rows", db.getHistoryDao().findAll().isEmpty());
                 putHistory(cid, PRIMARY, "C141 Primary", 9000, BASE - 1000, false);
                 putHistory(cid, TOMB, "C141 To Delete", 8000, BASE - 1000, false);
                 sync(instrumentation, meta);
@@ -147,8 +146,19 @@ public final class WebDavPcInteropInstrumentedTest {
         }
         assertLocals(db, cid, x);
         if (progress < 0) assertNull("Missing playable identity must not create a History row", history(cid, PRIMARY));
-        else assertPlayback(history(cid, PRIMARY), cid, PRIMARY, progress, episode, x);
-        if (hasTomb) assertPlayback(history(cid, TOMB), cid, TOMB, 12000, "Android resume", x);
+        else if ("unmapped".equals(phase)) {
+            History imported = history(cid, PRIMARY);
+            assertNotNull("Imported PC history row must exist", imported);
+            assertEquals("Imported PC history never stores digest as episodeUrl", "", imported.getEpisodeUrl());
+            assertEquals("History progress in ms", progress, imported.getPosition());
+            assertEquals("Updated episode label", episode, imported.getVodRemarks());
+        } else assertPlayback(history(cid, PRIMARY), cid, PRIMARY, progress, episode, x);
+        if (hasTomb && "unmapped".equals(phase)) {
+            History importedTomb = history(cid, TOMB);
+            assertNotNull("Imported PC tomb history row must exist", importedTomb);
+            assertEquals("Imported PC history never stores digest as episodeUrl", "", importedTomb.getEpisodeUrl());
+            assertEquals("History progress in ms", 12000L, importedTomb.getPosition());
+        } else if (hasTomb) assertPlayback(history(cid, TOMB), cid, TOMB, 12000, "Android resume", x);
         else assertNull("Exact tombstone or missing identity", history(cid, TOMB));
         assertEquals("No extra or guessed history in Room", (progress >= 0 ? 1 : 0) + (hasTomb ? 1 : 0),
                 db.getHistoryDao().findAll().size());

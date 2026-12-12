@@ -9,8 +9,10 @@ import androidx.annotation.NonNull;
 import androidx.room.InvalidationTracker;
 import com.fongmi.android.tv.App;
 import com.fongmi.android.tv.db.AppDatabase;
+import com.fongmi.android.tv.event.RefreshEvent;
 import com.fongmi.android.tv.playback.ViewingRecordSyncStore;
 import com.fongmi.android.tv.setting.Setting;
+import com.github.catvod.crawler.DebugLogStore;
 import com.github.catvod.utils.Prefers;
 import java.io.File;
 import java.util.ArrayList;
@@ -320,9 +322,48 @@ public final class WebDavSyncManager {
             if (result.diagnostic != null && result.diagnostic.reason != WebDavDiagnostic.Reason.CANCELLED)
                 Log.w("WebDAV", result.diagnostic.logLine());
             for (String line : WebDavDiagnostic.localCaptureLogLines(result.warnings)) Log.w("WebDAV", line);
+            logDebugSummary(result);
+            if ((result.androidSyncRan && result.success && (result.downloaded > 0 || result.deleted > 0))
+                    || (result.pc != null && result.pc.success && (result.pc.downloaded > 0 || result.pc.deleted > 0))) {
+                RefreshEvent.history();
+                RefreshEvent.keep();
+            }
         }
         if (callback != null) callback.onComplete(current || committed ? result : interrupted());
         if (pendingDirty.getAndSet(false)) schedule();
+    }
+    private static void logDebugSummary(WebDavRunResult result) {
+        try {
+            StringBuilder line = new StringBuilder();
+            line.append("v3Ran=").append(result.androidSyncRan)
+                    .append(" v3Ok=").append(result.success)
+                    .append(" v3Up=").append(result.uploaded)
+                    .append(" v3Down=").append(result.downloaded)
+                    .append(" v3Del=").append(result.deleted)
+                    .append(" v3Conflicts=").append(result.conflicts.size())
+                    .append(" v3Warnings=").append(result.warnings.size());
+            if (result.diagnostic != null) line.append(" v3Diag=").append(result.diagnostic.logLine());
+            WebDavPcRunResult pc = result.pc;
+            line.append(" pcRan=").append(pc != null);
+            if (pc != null) {
+                line.append(" pcOk=").append(pc.success)
+                        .append(" pcUp=").append(pc.uploaded)
+                        .append(" pcDown=").append(pc.downloaded)
+                        .append(" pcDel=").append(pc.deleted)
+                        .append(" pcSkip=").append(pc.skipped)
+                        .append(" pcConflicts=").append(pc.conflicts);
+                if (pc.diagnostic != null && !pc.diagnostic.isEmpty()) line.append(" pcDiag=").append(pc.diagnostic);
+            }
+            line.append(" viewingRecordSync=").append(ViewingRecordSyncStore.isEnabled())
+                    .append(" incognito=").append(Setting.isIncognito());
+            WebDavSettings.Options options = WebDavSettings.get();
+            line.append(" encrypted=").append(options.encrypted)
+                    .append(" pcSharing=").append(options.pcSharing)
+                    .append(" pcHistory=").append(options.pcHistory)
+                    .append(" pcSubscriptions=").append(options.pcSubscriptions)
+                    .append(" pcFavorites=").append(options.pcFavorites);
+            DebugLogStore.add("webdav", line.toString());
+        } catch (Throwable ignored) { }
     }
     private void complete(Callback callback, WebDavRunResult result) {
         long token = generation;

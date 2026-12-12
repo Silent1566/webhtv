@@ -26,6 +26,7 @@ import static com.fongmi.android.tv.webdav.WebDavPcSyncDocument.*;
 /** Projects only portable data, and revalidates the local read set before applying a merge. */
 class WebDavPcDataAdapter {
     private static final String SEPARATOR = "@@@";
+    private static final long TIME_UNSET = Long.MIN_VALUE + 1;
     private static final Pattern PRIVATE_TEXT = Pattern.compile(
             "(?i)[\\p{Cntrl}]|(?:[a-z][a-z0-9+.-]*:)?//|(?:\\b(?:cookie|authorization|password|passwd|passphrase|secret|token|session|api[-_]?key|x[-_]?api[-_]?key|signature|sign)\\s*[:=])");
     private final WebDavDataStore store;
@@ -144,6 +145,9 @@ class WebDavPcDataAdapter {
             int cid = integer(row, "id");
             if (state.byCid.putIfAbsent(cid, row) != null) state.ambiguousCids.add(cid);
             String url = text(row, "url");
+            if (!WebDavPcSyncCodec.trim(url).isEmpty() && number(row, "time") != ConfigDao.PC_CANDIDATE_TIME) {
+                state.byHistorySource.computeIfAbsent(WebDavPcSyncCodec.sourceDigest(url), ignored -> new ArrayList<>()).add(row);
+            }
             if (WebDavPcSyncCodec.isSafeSubscriptionUrl(url)) {
                 state.bySource.computeIfAbsent(WebDavPcSyncCodec.sourceDigest(url), ignored -> new ArrayList<>()).add(row);
             }
@@ -168,28 +172,52 @@ class WebDavPcDataAdapter {
         Map<String, String> bindings = new LinkedHashMap<>(oldBindings);
         int skipped = 0;
         if (selection.history && state.historyAllowed) {
+            Map<String, String> importedEpisodeByRow = importedEpisodes(state, oldBindings);
             Set<String> duplicate = new HashSet<>();
+            Set<String> importedKeys = new HashSet<>();
             for (JsonObject row : state.histories) {
                 Route route = route(row);
                 JsonObject source = sourceFor(state, row);
-                if (route == null || source == null || !playable(text(row, "episodeUrl")) || store.historyBlocked(row, source)) {
+                if (route == null || source == null || store.historyBlocked(row, source)) {
                     skipped++; continue;
                 }
-                HistoryItem item = history(row, route, source);
+                state.historyByWork.computeIfAbsent(workKey(sourceDigest(source), route.site(), route.vod()),
+                        ignored -> new ArrayList<>()).add(row);
+                String rawEpisodeUrl = text(row, "episodeUrl");
+                String episodeId;
+                boolean imported = false;
+                if (playable(rawEpisodeUrl)) {
+                    episodeId = WebDavPcSyncCodec.episodeDigest(rawEpisodeUrl);
+                } else if (rawEpisodeUrl.trim().isEmpty()) {
+                    String remembered = importedEpisodeByRow.get(importedLookupKey(source, row));
+                    if (remembered == null) { skipped++; continue; }
+                    episodeId = remembered;
+                    imported = true;
+                } else {
+                    skipped++; continue;
+                }
+                HistoryItem item = history(row, route, source, episodeId);
                 if (item == null) { skipped++; continue; }
                 String key = item.matchKey();
                 if (duplicate.contains(key) || histories.putIfAbsent(key, item) != null) {
                     histories.remove(key);
                     state.historyRows.remove(key);
+                    importedKeys.remove(key);
                     if (duplicate.add(key)) skipped++;
                     skipped++;
                     continue;
                 }
                 state.historyRows.put(key, row);
+                if (imported) importedKeys.add(key);
             }
             for (String key : histories.keySet()) {
                 JsonObject row = state.historyRows.get(key);
-                bindings.put("h:" + key, binding(state, sourceFor(state, row), row, histories.get(key).updatedAt()).toString());
+                HistoryItem item = histories.get(key);
+                JsonObject source = sourceFor(state, row);
+                JsonObject bound = importedKeys.contains(key)
+                        ? importedBinding(state, source, text(row, "key"), route(row), item)
+                        : binding(state, source, row, item.updatedAt());
+                bindings.put("h:" + key, bound.toString());
             }
         }
         if (selection.favorites) {
@@ -233,6 +261,7 @@ class WebDavPcDataAdapter {
 
     private void applyHistory(Snapshot expected, Snapshot fresh, WebDavPcSyncDocument merged, Settlement out,
                               WebDavCrypto.Check check) throws Exception {
+        Set<String> deletedRowKeys = new HashSet<>();
         for (Map.Entry<String, Long> tomb : merged.historyTombstones.entrySet()) {
             check.run();
             String key = tomb.getKey();
@@ -249,28 +278,132 @@ class WebDavPcDataAdapter {
             JsonObject row = fresh.state.historyRows.get(key);
             check.run();
             store.delete("History", row);
+            deletedRowKeys.add(text(row, "key"));
             out.historyDeleted.put(key, tomb.getValue());
             out.deleted++;
         }
+        Set<String> rawHistoryKeys = new HashSet<>();
+        for (JsonObject row : fresh.state.histories) {
+            String rawKey = text(row, "key");
+            if (!deletedRowKeys.contains(rawKey)) rawHistoryKeys.add(rawKey);
+        }
+        Map<String, HistoryItem> winners = new LinkedHashMap<>();
         for (HistoryItem item : merged.history.values()) {
             check.run();
             String key = item.matchKey();
             if (merged.historyTombstones.getOrDefault(key, 0L) >= item.updatedAt()) continue;
+            if (!portableIdentity(item.siteKey()) || !portableIdentity(item.vodId())
+                    || !portableText(item.vodName(), false) || !portableText(item.flag(), true)
+                    || !portableText(item.episodeName(), true)
+                    || (item.episodeId().isEmpty() && item.episodeName().trim().isEmpty())) {
+                out.skipped++; continue;
+            }
+            String work = workKey(item.sourceDigest(), item.siteKey(), item.vodId());
+            HistoryItem existing = winners.get(work);
+            if (existing == null || isNewerHistory(item, existing)) {
+                if (existing != null) out.skipped++;
+                winners.put(work, item);
+            } else {
+                out.skipped++;
+            }
+        }
+        for (Map.Entry<String, HistoryItem> entry : winners.entrySet()) {
+            check.run();
+            String work = entry.getKey();
+            HistoryItem item = entry.getValue();
+            String key = item.matchKey();
             HistoryItem local = fresh.document.history.get(key);
-            if (local == null || !unchangedHistory(expected, fresh, key) || local.updatedAt() > item.updatedAt()
-                    || !portableText(item.episodeName(), true)) { out.skipped++; continue; }
-            JsonObject row = fresh.state.historyRows.get(key);
-            JsonObject changes = new JsonObject();
-            changes.addProperty("position", item.positionMs());
-            changes.addProperty("duration", item.durationMs());
-            changes.addProperty("createTime", item.updatedAt());
-            changes.addProperty("vodRemarks", item.episodeName());
-            if (!sameFields(row, changes)) {
+            if (local != null) {
+                if (!unchangedHistory(expected, fresh, key) || local.updatedAt() > item.updatedAt()) {
+                    out.skipped++; continue;
+                }
+                JsonObject row = fresh.state.historyRows.get(key);
+                JsonObject changes = new JsonObject();
+                changes.addProperty("position", item.positionMs());
+                changes.addProperty("duration", item.durationMs());
+                changes.addProperty("createTime", item.updatedAt());
+                changes.addProperty("vodRemarks", item.episodeName());
+                if (!sameFields(row, changes)) {
+                    check.run();
+                    store.put("History", changes, row);
+                    out.downloaded++;
+                }
+                out.history.put(key, item);
+                if (text(row, "episodeUrl").trim().isEmpty()) {
+                    JsonObject source = sourceFor(fresh.state, row);
+                    if (source != null) {
+                        out.bindings.put("h:" + key, importedBinding(fresh.state, source, text(row, "key"), route(row), item).toString());
+                    }
+                }
+                continue;
+            }
+            List<JsonObject> configs = fresh.state.byHistorySource.getOrDefault(item.sourceDigest(), List.of());
+            JsonObject config = only(configs);
+            if (config == null || !uniqueHistorySource(fresh.state, config)
+                    || !Objects.equals(expected.state.byHistorySource.getOrDefault(item.sourceDigest(), List.of()), configs)) {
+                out.skipped++; continue;
+            }
+            int cid = integer(config, "id");
+            List<JsonObject> allWorkRows = fresh.state.historyByWork.getOrDefault(work, List.of());
+            List<JsonObject> workRows = activeWorkRows(allWorkRows, deletedRowKeys);
+            boolean rowDeletedHere = workRows.size() != allWorkRows.size();
+            if (workRows.size() > 1 || (!rowDeletedHere && !Objects.equals(expected.state.historyByWork.getOrDefault(work, List.of()), workRows))) {
+                out.skipped++; continue;
+            }
+            if (expected.document.historyTombstones.getOrDefault(key, 0L) >= item.updatedAt()) {
+                out.skipped++; continue;
+            }
+            if (workRows.size() == 1) {
+                JsonObject row = workRows.get(0);
+                if (number(row, "createTime") >= item.updatedAt()) { out.skipped++; continue; }
+                if (store.historyBlocked(blockProbe(text(row, "key"), cid, item.updatedAt()), config)) {
+                    out.skipped++; continue;
+                }
+                JsonObject changes = new JsonObject();
+                changes.addProperty("vodName", item.vodName());
+                String pic = safePicture(item.vodPic());
+                if (!pic.isEmpty()) changes.addProperty("vodPic", pic);
+                changes.addProperty("vodFlag", item.flag());
+                changes.addProperty("vodRemarks", item.episodeName());
+                changes.addProperty("episodeUrl", "");
+                changes.addProperty("position", item.positionMs());
+                changes.addProperty("duration", item.durationMs());
+                changes.addProperty("createTime", item.updatedAt());
                 check.run();
                 store.put("History", changes, row);
                 out.downloaded++;
+                out.history.put(key, item);
+                out.bindings.put("h:" + key, importedBinding(fresh.state, config, text(row, "key"), new Route(item.siteKey(), item.vodId()), item).toString());
+                continue;
             }
+            String rawKey = item.siteKey() + SEPARATOR + item.vodId() + SEPARATOR + cid;
+            String legacyKey = item.siteKey() + SEPARATOR + item.vodId();
+            if (rawHistoryKeys.contains(rawKey) || rawHistoryKeys.contains(legacyKey)) { out.skipped++; continue; }
+            JsonObject changes = new JsonObject();
+            changes.addProperty("key", rawKey);
+            changes.addProperty("cid", cid);
+            changes.addProperty("vodName", item.vodName());
+            changes.addProperty("vodPic", safePicture(item.vodPic()));
+            changes.addProperty("wallPic", "");
+            changes.addProperty("vodFlag", item.flag());
+            changes.addProperty("vodRemarks", item.episodeName());
+            changes.addProperty("episodeUrl", "");
+            changes.addProperty("revSort", false);
+            changes.addProperty("revPlay", false);
+            changes.addProperty("createTime", item.updatedAt());
+            changes.addProperty("opening", TIME_UNSET);
+            changes.addProperty("ending", TIME_UNSET);
+            changes.addProperty("position", item.positionMs());
+            changes.addProperty("duration", item.durationMs());
+            changes.addProperty("speed", 1.0f);
+            changes.addProperty("scale", -1);
+            if (store.historyBlocked(changes, config)) { out.skipped++; continue; }
+            rawHistoryKeys.add(rawKey);
+            check.run();
+            store.put("History", changes, null);
+            out.downloaded++;
             out.history.put(key, item);
+            out.bindings.put("h:" + key, importedBinding(fresh.state, config, rawKey, new Route(item.siteKey(), item.vodId()), item).toString());
         }
     }
 
@@ -392,13 +525,19 @@ class WebDavPcDataAdapter {
         return true;
     }
 
-    private static HistoryItem history(JsonObject row, Route route, JsonObject source) {
+    private static long normalizeDurationMs(long value) {
+        return value == TIME_UNSET ? 0L : value;
+    }
+
+    private static HistoryItem history(JsonObject row, Route route, JsonObject source, String episodeId) {
         String title = text(row, "vodName"), flag = text(row, "vodFlag"), episode = text(row, "vodRemarks");
-        long position = number(row, "position"), duration = number(row, "duration"), updated = number(row, "createTime");
+        long position = normalizeDurationMs(number(row, "position"));
+        long duration = normalizeDurationMs(number(row, "duration"));
+        long updated = number(row, "createTime");
         if (!portableText(title, false) || !portableText(flag, true) || !portableText(episode, true)
                 || position < 0 || duration < 0 || updated <= 0) return null;
         return new HistoryItem(sourceDigest(source), route.site(), route.vod(), title, safePicture(text(row, "vodPic")),
-                flag, episode, WebDavPcSyncCodec.episodeDigest(text(row, "episodeUrl")), position, duration, updated,
+                flag, episode, episodeId, position, duration, updated,
                 duration > 0 && position >= duration - 5000L, "", 0, "");
     }
 
@@ -411,7 +550,16 @@ class WebDavPcDataAdapter {
 
     private static JsonObject sourceFor(State state, JsonObject row) {
         JsonObject source = state.byCid.get(integer(row, "cid"));
-        return source != null && uniqueSource(state, source) ? source : null;
+        return source != null && uniqueHistorySource(state, source) ? source : null;
+    }
+
+    private static boolean uniqueHistorySource(State state, JsonObject source) {
+        int cid = integer(source, "id");
+        String url = text(source, "url");
+        return cid > 0 && integer(source, "type") == 0 && !state.ambiguousCids.contains(cid)
+                && number(source, "time") != ConfigDao.PC_CANDIDATE_TIME
+                && !WebDavPcSyncCodec.trim(url).isEmpty()
+                && state.byHistorySource.getOrDefault(sourceDigest(source), List.of()).size() == 1;
     }
 
     private static boolean uniqueSource(State state, JsonObject source) {
@@ -425,7 +573,7 @@ class WebDavPcDataAdapter {
         JsonObject found = null;
         for (JsonObject config : state.configs) {
             if (integer(config, "type") != 0 || !sites(state, config).contains(site)) continue;
-            if (found != null || !uniqueSource(state, config)) return null;
+            if (found != null || !uniqueHistorySource(state, config)) return null;
             found = config;
         }
         return found;
@@ -498,7 +646,7 @@ class WebDavPcDataAdapter {
         JsonObject source = null;
         for (JsonObject row : state.configs) {
             if (integer(row, "type") != 0 || !identity.equals(text(row, "syncIdentity"))) continue;
-            if (source != null || !uniqueSource(state, row)) return null;
+            if (source != null || !uniqueHistorySource(state, row)) return null;
             source = row;
         }
         return source;
@@ -522,7 +670,7 @@ class WebDavPcDataAdapter {
                 JsonObject bound = JsonParser.parseString(entry.getValue()).getAsJsonObject();
                 JsonObject source = state.byCid.get(integer(bound, "cid"));
                 String identity = text(bound, "identity");
-                if (source == null || !uniqueSource(state, source) || !state.generation.equals(text(bound, "generation"))
+                if (source == null || !uniqueHistorySource(state, source) || !state.generation.equals(text(bound, "generation"))
                         || !identity.equals(text(source, "syncIdentity")) || !sourceDigest(source).equals(text(bound, "source"))) continue;
                 for (WebDavJsonMaster.HistoryDeletion event : bySource.getOrDefault(identity, List.of())) {
                     if (number(bound, "updated") > event.deletedAt || !matchesEvent(bound, event)
@@ -564,6 +712,68 @@ class WebDavPcDataAdapter {
         return binding;
     }
 
+    private static JsonObject importedBinding(State state, JsonObject source, String rawRowKey, Route route, HistoryItem item) {
+        JsonObject binding = new JsonObject();
+        binding.addProperty("generation", state.generation);
+        binding.addProperty("cid", integer(source, "id"));
+        binding.addProperty("source", sourceDigest(source));
+        binding.addProperty("identity", text(source, "syncIdentity"));
+        binding.addProperty("updated", item.updatedAt());
+        binding.addProperty("row", digest(rawRowKey));
+        binding.addProperty("site", digest(route.site()));
+        binding.addProperty("vod", digest(route.vod()));
+        binding.addProperty("importedEpisodeId", item.episodeId());
+        binding.addProperty("importedFlag", item.flag());
+        binding.addProperty("importedEpisodeName", item.episodeName());
+        return binding;
+    }
+
+    private static Map<String, String> importedEpisodes(State state, Map<String, String> oldBindings) {
+        Map<String, String> out = new HashMap<>();
+        for (Map.Entry<String, String> entry : oldBindings.entrySet()) {
+            if (!entry.getKey().startsWith("h:")) continue;
+            try {
+                JsonObject bound = JsonParser.parseString(entry.getValue()).getAsJsonObject();
+                if (!bound.has("importedEpisodeId") || !state.generation.equals(text(bound, "generation"))) continue;
+                String lookup = integer(bound, "cid") + "|" + text(bound, "source") + "|" + text(bound, "identity")
+                        + "|" + text(bound, "row") + "|" + number(bound, "updated") + "|" + text(bound, "importedFlag")
+                        + "|" + text(bound, "importedEpisodeName");
+                out.put(lookup, text(bound, "importedEpisodeId"));
+            } catch (RuntimeException ignored) { }
+        }
+        return out;
+    }
+
+    private static String importedLookupKey(JsonObject source, JsonObject row) {
+        return integer(source, "id") + "|" + sourceDigest(source) + "|" + text(source, "syncIdentity")
+                + "|" + digest(text(row, "key")) + "|" + number(row, "createTime") + "|" + text(row, "vodFlag")
+                + "|" + text(row, "vodRemarks");
+    }
+
+    private static String workKey(String sourceDigest, String siteKey, String vodId) {
+        return WebDavPcSyncCodec.favoriteKey(sourceDigest, siteKey, vodId);
+    }
+
+    private static boolean isNewerHistory(HistoryItem candidate, HistoryItem existing) {
+        int order = Long.compare(candidate.updatedAt(), existing.updatedAt());
+        return order != 0 ? order > 0 : candidate.matchKey().compareTo(existing.matchKey()) > 0;
+    }
+
+    private static List<JsonObject> activeWorkRows(List<JsonObject> rows, Set<String> deletedRowKeys) {
+        if (rows.isEmpty() || deletedRowKeys.isEmpty()) return rows;
+        List<JsonObject> active = new ArrayList<>(rows.size());
+        for (JsonObject row : rows) if (!deletedRowKeys.contains(text(row, "key"))) active.add(row);
+        return active;
+    }
+
+    private static JsonObject blockProbe(String rawKey, int cid, long updatedAt) {
+        JsonObject probe = new JsonObject();
+        probe.addProperty("key", rawKey);
+        probe.addProperty("cid", cid);
+        probe.addProperty("createTime", updatedAt);
+        return probe;
+    }
+
     private static String sourceDigest(JsonObject source) { return WebDavPcSyncCodec.sourceDigest(text(source, "url")); }
     private static String safePicture(String url) { return WebDavPcSyncCodec.isSafeSubscriptionUrl(url) ? url : ""; }
     private static boolean playable(String value) {
@@ -599,7 +809,8 @@ class WebDavPcDataAdapter {
         final Map<String, Long> localFavoriteRemovals = new HashMap<>();
         final Map<Integer, JsonObject> byCid = new HashMap<>();
         final Set<Integer> ambiguousCids = new HashSet<>();
-        final Map<String, List<JsonObject>> bySource = new HashMap<>(), keepGroups = new HashMap<>();
+        final Map<String, List<JsonObject>> bySource = new HashMap<>(), byHistorySource = new HashMap<>(),
+                keepGroups = new HashMap<>(), historyByWork = new HashMap<>();
         final Map<String, JsonObject> historyRows = new HashMap<>();
         final Map<JsonObject, Set<String>> siteKeys = new HashMap<>();
     }
@@ -626,7 +837,8 @@ class WebDavPcDataAdapter {
             Map<String, Long> hDeleted = new LinkedHashMap<>(ack.historyTombstones), fDeleted = new LinkedHashMap<>(ack.favoriteTombstones);
             confirmItems(history, h, verified.document.history, "h:", verified.bindings,
                     (actual, wanted) -> actual.positionMs() == wanted.positionMs() && actual.durationMs() == wanted.durationMs()
-                            && actual.updatedAt() == wanted.updatedAt() && actual.episodeName().equals(wanted.episodeName()));
+                            && actual.updatedAt() == wanted.updatedAt() && actual.episodeName().equals(wanted.episodeName())
+                            && actual.flag().equals(wanted.flag()));
             confirmItems(favorites, f, verified.document.favorites, "f:", verified.bindings,
                     (actual, wanted) -> actual.title().equals(wanted.title()) && actual.updatedAt() == wanted.updatedAt()
                             && actual.subtitle().equals(Objects.toString(wanted.subtitle(), ""))
