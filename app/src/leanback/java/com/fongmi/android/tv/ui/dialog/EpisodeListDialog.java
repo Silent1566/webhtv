@@ -6,7 +6,9 @@ import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.view.Gravity;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
@@ -139,6 +141,12 @@ public class EpisodeListDialog extends BaseAlertDialog implements FlagAdapter.On
 
     private void setRecyclerView() {
         int spacing = ResUtil.dp2px(8);
+        // 全屏选集面板位置固定：屏蔽触摸/鼠标拖拽与滚轮平移，只允许遥控上下左右移动焦点并翻页。
+        // 只拦手动输入，不影响 setSelectedPosition/scrollToPosition 的焦点驱动滚动。
+        lockManualScroll(binding.flag);
+        lockManualScroll(binding.season);
+        lockManualScroll(binding.array);
+        lockManualScroll(binding.episode);
         binding.flag.setHorizontalSpacing(spacing);
         binding.flag.setRowHeight(ViewGroup.LayoutParams.WRAP_CONTENT);
         binding.flag.setAdapter(flagAdapter = new FlagAdapter(this));
@@ -174,7 +182,9 @@ public class EpisodeListDialog extends BaseAlertDialog implements FlagAdapter.On
         binding.season.setOnKeyListener((view, keyCode, event) -> onSeasonKey(event));
         binding.episode.setHorizontalSpacing(spacing);
         binding.episode.setVerticalSpacing(spacing);
-        binding.episode.setNestedScrollingEnabled(false);
+        // 面板顶部（线路/季度/分段）固定不滚动，只让集数列表自身滚动：
+        // 根布局已改为 LinearLayoutCompat，不能再关闭列表自身滚动把滚动交给父容器。
+        binding.episode.setNestedScrollingEnabled(true);
         if (tmdbCard) binding.episode.setFocusScrollStrategy(BaseGridView.FOCUS_SCROLL_ITEM);
         binding.episode.setAdapter(episodeAdapter = new EpisodeAdapter(this, getEpisodeContentWidth()));
         episodeAdapter.setUseTmdbCard(tmdbCard);
@@ -195,6 +205,54 @@ public class EpisodeListDialog extends BaseAlertDialog implements FlagAdapter.On
                 if (child != null) alignEpisodeScroll(position);
             }
         });
+    }
+
+    /**
+     * 全屏选集面板位置固定：拦手指/鼠标拖拽平移，但保留点击（点一下选中目标集、再点播放）。
+     * 只把"超过阈值的拖动"判定为拖拽并消费；DOWN 与轻微移动照常交给 RecyclerView，
+     * 点击才能落到卡片上触发选中/播放。鼠标滚轮、空中鼠标的通用运动事件仍全部拦截。
+     * 遥控按键走 dispatchKeyEvent、焦点滚动走 setSelectedPosition/scrollToPosition，均不受影响。
+     * 注意不能无条件 return true —— 那会在 RecyclerView.dispatchTouchEvent 之前消费 DOWN，
+     * 子 View 永远收不到点击，表现为"列表卡死、手指选集无反应"。
+     */
+    private void lockManualScroll(BaseGridView grid) {
+        // 用系统 touch slop（与 RecyclerView 判定滚动的阈值一致），保证拖动刚越阈值就被拦，
+        // 列表来不及平移；同时低于该阈值的手指抖动仍算点击，不误伤选集。
+        int slop = ViewConfiguration.get(requireContext()).getScaledTouchSlop();
+        grid.setOnTouchInterceptListener(new BaseGridView.OnTouchInterceptListener() {
+            private float downX;
+            private float downY;
+            private boolean dragging;
+
+            @Override
+            public boolean onInterceptTouchEvent(MotionEvent event) {
+                switch (event.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        downX = event.getX();
+                        downY = event.getY();
+                        dragging = false;
+                        return false;
+                    case MotionEvent.ACTION_MOVE:
+                        if (!dragging && Math.abs(event.getX() - downX) + Math.abs(event.getY() - downY) > slop) {
+                            dragging = true;
+                            clearPressed(grid);
+                        }
+                        return dragging;
+                    case MotionEvent.ACTION_UP:
+                    case MotionEvent.ACTION_CANCEL:
+                        boolean wasDragging = dragging;
+                        dragging = false;
+                        return wasDragging;
+                    default:
+                        return false;
+                }
+            }
+        });
+        grid.setOnMotionInterceptListener(event -> true);
+    }
+
+    private void clearPressed(BaseGridView grid) {
+        for (int i = 0; i < grid.getChildCount(); i++) grid.getChildAt(i).setPressed(false);
     }
 
     private int getPanelWidth() {
@@ -378,10 +436,10 @@ public class EpisodeListDialog extends BaseAlertDialog implements FlagAdapter.On
     }
 
     private void updateEpisodeContentHeight() {
-        ViewGroup.LayoutParams params = binding.episode.getLayoutParams();
-        if (params == null) return;
-        params.height = getEpisodeContentHeight();
-        binding.episode.setLayoutParams(params);
+        // 面板高度由布局的 layout_weight 决定：顶部线路/季度/分段固定，集数列表占据剩余空间。
+        // 早期这里按内容行数撑高列表、再滚根容器，会把顶部行挤出屏幕；现在只刷新布局，不改高度。
+        if (binding == null) return;
+        binding.episode.requestLayout();
     }
 
     private int getEpisodeContentHeight() {
@@ -402,17 +460,15 @@ public class EpisodeListDialog extends BaseAlertDialog implements FlagAdapter.On
 
     private void alignEpisodeScroll(int position) {
         if (position == RecyclerView.NO_POSITION || episodeAdapter == null) return;
+        // 焦点行由 VerticalGridView 自身滚动定位（配合 focusScrollStrategy），
+        // 不再滚动根容器——那会把顶部的线路/季度/分段行一起推出屏幕。
+        // 这里只做兜底：目标行不在可视区时把列表滚到该行首。
         int column = Math.max(1, episodeAdapter.getColumn());
         int rowStart = Math.max(0, position - position % column);
         binding.episode.post(() -> {
             if (binding == null) return;
-            if (rowStart == 0) {
-                binding.getRoot().scrollTo(0, 0);
-                return;
-            }
-            int rowIndex = rowStart / Math.max(1, episodeAdapter.getColumn());
-            int targetY = binding.episode.getTop() + rowIndex * (getEpisodeRowHeight() + ResUtil.dp2px(8)) - ResUtil.dp2px(8);
-            binding.getRoot().scrollTo(0, Math.max(0, targetY));
+            RecyclerView.ViewHolder holder = binding.episode.findViewHolderForAdapterPosition(position);
+            if (holder == null) binding.episode.scrollToPosition(rowStart);
         });
     }
 

@@ -2859,33 +2859,70 @@ public class VideoActivityLayoutTest {
     }
 
     @Test
-    public void leanbackEpisodeDialogLetsHeaderScrollWithEpisodes() throws Exception {
+    public void leanbackEpisodeDialogKeepsHeaderFixedWhileEpisodesScroll() throws Exception {
         Path layoutPath = findLeanbackResPath().resolve(Path.of("layout", "dialog_episode_list.xml"));
         String layout = new String(Files.readAllBytes(layoutPath), StandardCharsets.UTF_8);
         Path dialogPath = findLeanbackJavaPath().resolve(Path.of("com", "fongmi", "android", "tv", "ui", "dialog", "EpisodeListDialog.java"));
         String source = new String(Files.readAllBytes(dialogPath), StandardCharsets.UTF_8);
         int recycler = source.indexOf("private void setRecyclerView()");
-        int setSegmentEpisodes = source.indexOf("private void setSegmentEpisodes(int position)");
-        int height = source.indexOf("private void updateEpisodeContentHeight()");
         int align = source.indexOf("private void alignEpisodeScroll(int position)");
 
-        assertTrue("episode dialog must use a scroll root so line and segment controls move away with remote down",
-                layout.contains("<androidx.core.widget.NestedScrollView")
-                        && layout.contains("android:id=\"@+id/root\"")
-                        && layout.contains("android:fillViewport=\"true\""));
-        assertTrue("episode grid must expand inside the dialog scroll root instead of owning a fixed viewport",
+        assertTrue("episode dialog root must not scroll: line/segment header stays fixed while remote moves focus",
+                !layout.contains("<androidx.core.widget.NestedScrollView")
+                        && layout.contains("<androidx.appcompat.widget.LinearLayoutCompat")
+                        && layout.contains("android:id=\"@+id/root\""));
+        assertTrue("episode grid owns the remaining viewport so the header is never pushed off screen",
                 layout.contains("android:id=\"@+id/episode\"")
-                        && layout.contains("android:layout_height=\"wrap_content\"")
-                        && source.indexOf("binding.episode.setNestedScrollingEnabled(false);", recycler) > recycler);
-        assertTrue("episode dialog must set an explicit content height because Leanback grids otherwise keep an internal viewport",
-                height > setSegmentEpisodes
-                        && source.indexOf("updateEpisodeContentHeight();", setSegmentEpisodes) > setSegmentEpisodes
-                        && source.indexOf("params.height = getEpisodeContentHeight();", height) > height);
-        assertTrue("episode focus changes must scroll the outer dialog instead of letting the inner grid flash under the header",
+                        && layout.contains("android:layout_height=\"0dp\"")
+                        && layout.contains("android:layout_weight=\"1\"")
+                        && source.indexOf("binding.episode.setNestedScrollingEnabled(true);", recycler) > recycler);
+        assertTrue("episode grid height must stay weight-driven, not overwritten with full content height",
+                source.indexOf("params.height = getEpisodeContentHeight();") < 0);
+        assertTrue("episode focus changes must scroll only the inner grid, never the dialog root",
                 align > recycler
                         && source.indexOf("binding.episode.addOnChildViewHolderSelectedListener", recycler) > recycler
                         && source.indexOf("alignEpisodeScroll(position);", recycler) > recycler
-                        && source.indexOf("binding.getRoot().scrollTo(0, Math.max(0, targetY));", align) > align);
+                        && source.indexOf("binding.getRoot().scrollTo(") < 0
+                        && source.indexOf("binding.episode.scrollToPosition(rowStart);", align) > align);
+    }
+
+    @Test
+    public void leanbackEpisodeDialogLocksDragButKeepsTap() throws Exception {
+        Path dialogPath = findLeanbackJavaPath().resolve(Path.of("com", "fongmi", "android", "tv", "ui", "dialog", "EpisodeListDialog.java"));
+        String source = new String(Files.readAllBytes(dialogPath), StandardCharsets.UTF_8);
+        int setRecyclerView = source.indexOf("private void setRecyclerView()");
+        int lock = source.indexOf("private void lockManualScroll(BaseGridView grid)");
+        int panelWidth = source.indexOf("private int getPanelWidth()");
+
+        assertTrue("episode dialog must expose a manual-scroll lock", setRecyclerView >= 0 && lock > setRecyclerView && panelWidth > lock);
+        String setBody = source.substring(setRecyclerView, lock);
+        for (String grid : new String[]{"binding.flag", "binding.season", "binding.array", "binding.episode"}) {
+            assertTrue("all episode panel grids must lock manual input: " + grid,
+                    setBody.contains("lockManualScroll(" + grid + ");"));
+        }
+        String lockBody = source.substring(lock, panelWidth);
+        // 关键：不能无条件吞掉所有触摸，否则 DOWN 到不了子 View，点选集数失效。
+        assertTrue("lock must NOT consume every touch (tap would die)",
+                !lockBody.contains("setOnTouchInterceptListener(event -> true);")
+                        && !lockBody.contains("setOnTouchInterceptListener(e -> true);"));
+        assertTrue("lock must let ACTION_DOWN through so cards stay clickable",
+                lockBody.contains("case MotionEvent.ACTION_DOWN:") && lockBody.contains("return false;"));
+        assertTrue("lock must only swallow movement beyond touch slop (drag, not tap)",
+                lockBody.contains("case MotionEvent.ACTION_MOVE:")
+                        && lockBody.contains("> slop")
+                        && lockBody.contains("dragging = true;")
+                        && lockBody.contains("return dragging;"));
+        assertTrue("lock must consume UP/CANCEL of an ongoing drag (no accidental click)",
+                lockBody.contains("case MotionEvent.ACTION_UP:")
+                        && lockBody.contains("case MotionEvent.ACTION_CANCEL:")
+                        && lockBody.contains("return wasDragging;"));
+        assertTrue("lock must use system touch slop so drag is caught before RecyclerView pans",
+                lockBody.contains("getScaledTouchSlop()"));
+        assertTrue("lock must still block generic motion (wheel/air mouse)",
+                lockBody.contains("grid.setOnMotionInterceptListener(event -> true);"));
+        assertTrue("manual lock must not switch off scrolling or DPAD focus paging",
+                !lockBody.contains("setScrollEnabled(false)")
+                        && !lockBody.contains("setFocusSearchDisabled(true)"));
     }
 
     @Test

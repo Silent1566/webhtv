@@ -15,17 +15,23 @@ public final class GithubProxy {
     public static final String MODE_STRIP_SCHEME = "strip_scheme";
 
     /**
-     * 内置加速源白名单（2026-12-01 实测刷新）。
-     * 探测方式：代理 + https://raw.githubusercontent.com/AZHUZHITAN/webhtv/AZHUZHITAN-patch-1/gradle.properties，
-     * 按延迟排序。已移除实测失效的 99z.top（404）、proxy.v2gh.com（301 跳官网）、
-     * proxy.api.030101.xyz（连接失败）、gh.ddlc.top（429 限流）。
+     * 内置加速源白名单（2026-12-18 实测刷新）。
+     * 来源：https://gh-proxy.com/ 与 https://git.hiwiki.org/zh-CN/mirrors 的镜像列表，
+     * 逐个用「代理 + raw.githubusercontent.com/.../gradle.properties」实测两轮，按延迟排序。
+     * 本轮剔除失效/跳转源：ghfast.top（301 跳官网）、gh-proxy.net（302 跳官网）、
+     * cdn.akaere.online 与 ghp.keleyaa.com（第二轮超时）、gh.ddlc.top（此前 429）。
+     * 保留稳定源：gh-proxy.com（默认）、wget.la、slink.ltd，并新增多轮实测更快的节点。
      */
     private static final String[] BUILT_IN = {
             DEFAULT,
-            "https://ghfast.top/",
-            "https://gh-proxy.net/",
+            "https://slink.ltd/",
+            "https://fastgit.cc/",
+            "https://xsadwsd.kdns.fr/",
+            "https://gh.monlor.com/",
+            "https://gh.07150721.xyz/",
+            "https://github.ednovas.xyz/",
             "https://wget.la/",
-            "https://slink.ltd/"
+            "https://ghfile.geekertao.top/"
     };
 
     private GithubProxy() {

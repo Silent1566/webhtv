@@ -1,5 +1,53 @@
 # WebHTV 更新说明
 
+## v5.6.57（versionCode 617）
+
+发布日期：2026-12-18
+
+今日更新汇总（v5.6.55 → v5.6.57，均为 2026-12-18）：
+
+修复（TV 端 / 全屏选集弹层）：
+
+- 全屏选集恢复手指点选：上一版为固定列表位置把触摸事件全部拦截，导致手机触摸点选无效。现改为只拦截超过系统 touch slop 的拖拽平移，DOWN 与轻微移动照常放行，保留点击——点一下选中目标集数、再点播放；遥控上下左右翻页与顶部固定布局均不受影响。（v5.6.57）
+- 全屏选集列表位置固定：线路 / 季度 / 分段 / 集数四个网格屏蔽手指与鼠标拖拽、滚轮及空中鼠标平移，列表不再被手动左右拖动，只能遥控移动焦点与翻页。（v5.6.56）
+- 全屏选集顶部固定：面板布局由整体可滚动的 `NestedScrollView` 改为顶部固定的线性布局，「线路 / 季度 / 分段」行常驻，只有集数网格占据剩余高度并自身滚动，遥控移动焦点不再把顶部行推出屏幕；左右分段翻页、下键撞底追加分段、上键回退的焦点逻辑不变。（v5.6.55）
+
+替换（双端 / GitHub 加速源）：
+
+- 按 https://gh-proxy.com/ 与 https://git.hiwiki.org/zh-CN/mirrors 的镜像列表逐项实测两轮，剔除跳转或超时的 ghfast.top、gh-proxy.net、cdn.akaere.online、ghp.keleyaa.com，换入多轮稳定且更快的新节点（slink.ltd、fastgit.cc、xsadwsd.kdns.fr、gh.monlor.com、gh.07150721.xyz、github.ednovas.xyz、ghfile.geekertao.top），保留默认的 gh-proxy.com 与 wget.la。（v5.6.55）
+
+变更（双端 / 应用名称）：
+
+- 应用显示名统一改为 FongMi（简体 / 繁体 / 英文三语一致），桌面图标下的名称同步生效。（v5.6.55）
+
+## v5.6.56（versionCode 616）
+
+发布日期：2026-12-18
+
+修复（TV 端 / 全屏选集弹层）：
+
+- 全屏选集面板的位置保持固定：在「线路 / 季度 / 分段 / 集数」四个网格入口消费掉触摸拖动与滚轮 / 空中鼠标的通用运动事件，手指或鼠标不再能把整个列表左右平移。遥控上下左右移动焦点与分段翻页不受影响（按键走 `dispatchKeyEvent`，焦点滚动走 `setSelectedPosition` / `scrollToPosition`）。未使用 `setScrollEnabled(false)`，避免连带关闭焦点驱动滚动。
+
+版本：5.6.55/615 → 5.6.56/616。
+
+## v5.6.55（versionCode 615）
+
+发布日期：2026-12-18
+
+修复（TV 端 / 全屏选集弹层）：
+
+- 全屏菜单呼出的选集面板，遥控上下左右移动焦点时不再把顶部的「线路」「选集」和分页行推出屏幕：面板布局从整体可滚动的 `NestedScrollView` 改为顶部固定的线性布局，「线路 / 季度 / 分段」行常驻，只有集数网格占据剩余高度并自身滚动定位。左右键分段翻页、下键撞底追加下一段、上键回分段/线路行的焦点逻辑保持不变。
+
+替换（双端 / GitHub 加速源）：
+
+- 按 https://gh-proxy.com/ 与 https://git.hiwiki.org/zh-CN/mirrors 的镜像列表逐项实测两轮，剔除跳转或超时的 ghfast.top、gh-proxy.net、cdn.akaere.online、ghp.keleyaa.com，换入多轮稳定且更快的新节点（slink.ltd、fastgit.cc、xsadwsd.kdns.fr、gh.monlor.com、gh.07150721.xyz、github.ednovas.xyz、ghfile.geekertao.top），保留默认的 gh-proxy.com 与 wget.la。
+
+变更（双端 / 应用名称）：
+
+- 应用显示名统一改为 FongMi（简体 / 繁体 / 英文三语一致），桌面图标下的名称同步生效。
+
+版本：5.6.54/614 → 5.6.55/615。
+
 ## v5.6.54（versionCode 614）
 
 发布日期：2026-12-01
