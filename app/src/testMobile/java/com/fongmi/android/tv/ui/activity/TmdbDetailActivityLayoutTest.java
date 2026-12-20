@@ -125,24 +125,58 @@ public class TmdbDetailActivityLayoutTest {
         Path sourcePath = findMainJavaPath().resolve(Path.of("com", "fongmi", "android", "tv", "ui", "activity", "TmdbDetailActivity.java"));
         String source = new String(Files.readAllBytes(sourcePath), StandardCharsets.UTF_8);
         int load = source.indexOf("private TmdbLoadResult loadTmdbResult()");
-        int helper = source.indexOf("private AutoTmdbMatch searchResolvedTmdbMatch()");
+        int helper = source.indexOf("private AutoTmdbMatch searchResolvedTmdbMatch(String rawTitle,");
         int queryFilter = source.indexOf("private List<String> automaticTmdbQueries");
-        int exactTie = source.indexOf("private boolean shouldAcceptFirstExactTmdbCandidate");
+        String strict = javaBlockAt(source, "private TmdbItem chooseStrictTmdbMatch(");
 
         assertTrue(sourcePath + " is missing loadTmdbResult", load >= 0);
         assertTrue("automatic TMDB detail matching must use resolved title candidates before search",
-                source.indexOf("AutoTmdbMatch autoMatch = searchResolvedTmdbMatch();", load) > load);
+                source.indexOf("AutoTmdbMatch autoMatch = searchResolvedTmdbMatch(getTmdbRawTitle(), vod, requests);", load) > load);
         assertTrue("automatic TMDB detail matching must run MediaTitleResolver for ai-title diagnostics",
                 helper > load && source.indexOf("MediaTitleResolver resolver = new MediaTitleResolver();", helper) > helper);
         assertTrue("automatic TMDB detail matching must not fall back to obfuscated raw titles when parser cleaned them",
                 queryFilter > helper && source.indexOf("shouldSkipRawTmdbQuery(rawTitle, resolution)", queryFilter) > queryFilter);
-        int originalSearch = source.indexOf("AutoTmdbMatch match = searchResolvedTmdbMatch(rawTitle, resolution, attempted);", helper);
+        int originalSearch = source.indexOf("AutoTmdbMatch match = searchResolvedTmdbMatch(rawTitle, resolution, attempted, requests);", helper);
         int cleaned = source.indexOf("resolver.queryCleanedTitles(request, 4)", originalSearch);
         int aiFallback = source.indexOf("resolver.resolveWithAiFallback(aiRequest)", originalSearch);
         assertTrue("automatic TMDB detail matching must try code-cleaned title candidates before AI fallback",
                 originalSearch > helper && cleaned > originalSearch && aiFallback > cleaned);
-        assertTrue("automatic TMDB detail matching must accept exact same-title ties from TMDB search order",
-                exactTie > 0 && source.indexOf("shouldAcceptFirstExactTmdbCandidate(best, second, keyword, sourceVod)", load) > load);
+        assertTrue("equal scores must wait for source evidence, not take the first search hit",
+                strict.contains("gap >= 50") && !strict.contains("shouldAcceptFirstExactTmdbCandidate"));
+    }
+
+    @Test
+    public void sourceSearchRespectsResolvedTitleAndRawFallback() {
+        String raw = "站源原名 (2025) 4K";
+        assertEquals("手选片名", TmdbDetailActivity.sourceSearchKeyword(raw, " 手选片名 ", "TMDB 片名"));
+        assertEquals("TMDB 片名", TmdbDetailActivity.sourceSearchKeyword(raw, "  ", "TMDB 片名"));
+        assertEquals(raw, TmdbDetailActivity.sourceSearchKeyword(raw, null, " "));
+        assertEquals(raw, TmdbDetailActivity.sourceSearchKeyword(raw, "", null));
+    }
+
+    @Test
+    public void sourceSearchUsesActiveMetadataWithoutChangingTheBindingKey() throws Exception {
+        String source = readJava("com", "fongmi", "android", "tv", "ui", "activity", "TmdbDetailActivity.java");
+        String body = javaBlockAt(source, "private String getSourceSearchKeyword()");
+        assertTrue(body.contains("MetadataPreferences.isEnabled()") && body.contains("metadataOverlay.title()"));
+        assertTrue(body.contains("metadataOverlayRevision == MetadataPreferences.policyRevision()"));
+        assertTrue(body.contains("isTmdbAllowedForCurrentSite()") && body.contains("matchedTmdbTitle()"));
+        assertTrue(body.contains("getTmdbRawTitle()") && !body.contains("vod.setName("));
+        for (String action : List.of("private void changeSource()", "private void tryAutoChangeSource()",
+                "private void openInlineSourceSearch()", "private boolean openGlobalSourceSearch()")) {
+            assertTrue(action, javaBlockAt(source, action).contains("getSourceSearchKeyword()"));
+        }
+    }
+
+    @Test
+    public void manualChoiceInvalidatesAutomaticPublicationBeforeStateChanges() throws Exception {
+        String source = readJava("com", "fongmi", "android", "tv", "ui", "activity", "TmdbDetailActivity.java");
+        String complete = javaBlockAt(source, "private void completeTmdbLoad(");
+        int guard = complete.indexOf("autoTmdbApplyGeneration != tmdbApplyGeneration", complete.indexOf("runOnAliveUi("));
+        assertTrue(guard >= 0 && guard < complete.indexOf("applyTmdbResult(finalResult)"));
+        assertTrue(javaBlockAt(source, "private void loadContent(").contains("autoTmdbApplyGeneration = tmdbApplyGeneration;"));
+        assertTrue(javaBlockAt(source, "private void applyManualTmdb(").contains("++tmdbApplyGeneration"));
+        assertTrue(complete.contains("isSupersededByManualMatch("));
     }
 
     @Test
@@ -174,8 +208,8 @@ public class TmdbDetailActivityLayoutTest {
     public void independentTmdbDetailUsesSearchKeywordAfterCardNameAndBeforeCleanedAiFallback() throws Exception {
         String source = readJava("com", "fongmi", "android", "tv", "ui", "activity", "TmdbDetailActivity.java");
         int getter = source.indexOf("private String getTmdbSearchKeyword()");
-        int match = source.indexOf("private AutoTmdbMatch searchResolvedTmdbMatch(String rawTitle, @Nullable Vod sourceVod)");
-        int card = source.indexOf("searchResolvedTmdbMatch(rawTitle, resolution, attempted)", match);
+        int match = source.indexOf("private AutoTmdbMatch searchResolvedTmdbMatch(String rawTitle, @Nullable Vod sourceVod, MatchDetailRequests requests)");
+        int card = source.indexOf("searchResolvedTmdbMatch(rawTitle, resolution, attempted, requests)", match);
         int keyword = source.indexOf("searchResolvedTmdbMatch(rawTitle, searchKeyword,", card);
         int cleaned = source.indexOf("resolver.queryCleanedTitles(request, 4)", keyword);
         int ai = source.indexOf("resolver.resolveWithAiFallback(aiRequest)", cleaned);
@@ -3332,8 +3366,16 @@ public class TmdbDetailActivityLayoutTest {
                 startBody.contains("setInlineSpeed(getInlinePlaybackSpeed());"));
         assertTrue("native enhanced prepare must reapply the resolved playback speed",
                 prepareBody.contains("setInlineSpeed(getInlinePlaybackSpeed());"));
-        assertTrue("native enhanced long-press release must restore the resolved playback speed",
-                speedEndBody.contains("history == null ? inlineGestureSpeed : getInlinePlaybackSpeed()"));
+        String speedUp = javaBlockAt(source, "public void onSpeedUp()");
+        assertTrue(speedUp.contains("beginTemporarySpeed(") && !speedUp.contains("setInlineSpeed("));
+        assertTrue("only the manager that issued the token may end this hold",
+                speedEndBody.contains("owner.endTemporarySpeed(token)") && !speedEndBody.contains("setInlineSpeed("));
+        assertTrue(javaBlockAt(source, "protected void onPause()").contains("onSpeedEnd();"));
+        assertTrue(javaBlockAt(source, "public void onWindowFocusChanged(").contains("onSpeedEnd();"));
+        String dispatch = javaBlockAt(source, "public boolean dispatchKeyEvent(KeyEvent event)");
+        int release = dispatch.indexOf("if (event.getDownTime() == inlineKeySpeedDownTime) onSpeedEnd();");
+        assertTrue("key release must stay paired even if controls took focus during the hold",
+                release >= 0 && release < dispatch.indexOf("handleDetailEpisodeNavigationKey(event)"));
         assertTrue("native enhanced speed cycle must save a per-show override",
                 changeSpeedBody.contains("history.setUserSpeed(player().getSpeed())"));
         assertTrue("native enhanced speed toggle must save a per-show override",

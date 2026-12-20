@@ -27,6 +27,7 @@ import com.fongmi.android.tv.metadata.MetadataComments.Page;
 import java.util.function.Predicate;
 import java.util.function.LongSupplier;
 import java.util.regex.Pattern;
+import java.util.regex.Matcher;
 
 public final class MetadataRepository {
     private static final long SEARCH_TTL = Duration.ofHours(1).toMillis();
@@ -34,6 +35,9 @@ public final class MetadataRepository {
     private static final int CACHE_CAP = 128;
     private static final int MAX_RESULTS = 30;
     private static final Pattern SPACING = Pattern.compile("[\\p{Z}\\s]+");
+    private static final Pattern YEAR_TOKEN = Pattern.compile("(?<![0-9])[0-9]{4}(?![0-9])");
+    private static final Pattern TRAILING_YEAR = Pattern.compile(
+            "^(.*?)(?:[\\p{Z}\\s]+([0-9]{4})|\\(([0-9]{4})\\)|\\[([0-9]{4})\\]|【([0-9]{4})】)$");
     private final Supplier<MetadataFieldRules> fieldRules;
     private final LongSupplier policyRevision;
 
@@ -278,7 +282,7 @@ public final class MetadataRepository {
         Query photoQuery = query;
         if (pin != null) {
             DetailMetadata selected = getFresh(selectedSnapshots, new PinnedKey(resource, pin), DETAIL_TTL);
-            photoQuery = selected != null && !selected.title().isEmpty() && selected.year() > 0
+            photoQuery = selected != null && !selected.title().isEmpty()
                     ? new Query(selected.title(), selected.year(), pin.type(), query.language()) : null;
         }
         java.util.LinkedHashSet<String> merged = new java.util.LinkedHashSet<>();
@@ -336,38 +340,11 @@ public final class MetadataRepository {
         } else {
             Query trusted = query;
             if (state.pin != null) {
-                if (state.selected == null || state.selected.title().isEmpty() || state.selected.year() == 0
+                if (state.selected == null || state.selected.title().isEmpty()
                         || state.pin.type() == MediaType.UNKNOWN) return null;
                 trusted = new Query(state.selected.title(), state.selected.year(), state.pin.type(), query.language());
             }
-            if (trusted.year() == 0 || normalizedTitle(trusted.title()).isEmpty()) return null;
-            List<Candidate> candidates;
-            try {
-                synchronized (this) { if (!peopleStateCurrent(state)) return null; }
-                candidates = providers.get(source).searchPeople(resource, trusted);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                return null;
-            } catch (Exception e) {
-                synchronized (this) { if (!peopleStateCurrent(state)) return null; }
-                throw e;
-            }
-            synchronized (this) { if (!peopleStateCurrent(state)) return null; }
-            if (candidates == null) throw new IllegalArgumentException("Null people candidates");
-            Identity match = null;
-            boolean ambiguous = false;
-            for (Candidate candidate : candidates) {
-                if (candidate == null || candidate.identity().source() != source || candidate.title().isEmpty())
-                    throw new IllegalArgumentException("Invalid people candidate");
-                Identity candidateId = candidate.identity();
-                if (candidateId.type() == MediaType.UNKNOWN
-                        || (trusted.type() != MediaType.UNKNOWN && candidateId.type() != trusted.type())
-                        || candidate.year() != trusted.year()
-                        || !normalizedTitle(candidate.title()).equals(normalizedTitle(trusted.title()))) continue;
-                if (match != null && !match.equals(candidateId)) ambiguous = true;
-                match = candidateId;
-            }
-            identity = ambiguous ? null : match;
+            identity = matchPeople(state, trusted);
         }
         synchronized (this) {
             if (identity == null || !peopleStateCurrent(state)) return null;
@@ -408,6 +385,30 @@ public final class MetadataRepository {
             state.refs = java.util.Set.copyOf(refs);
             return result;
         }
+    }
+
+    private Identity matchPeople(PeopleState state, Query query) throws Exception {
+        Query retry = yearRetry(state.source, query);
+        Query expected = withMatchingYear(query, retry);
+        if (expected.year() == 0 || normalizedTitle(expected.title()).isEmpty()) return null;
+        for (int attempt = 0; attempt < 2; attempt++) {
+            List<Candidate> candidates;
+            try {
+                synchronized (this) { if (!peopleStateCurrent(state)) return null; }
+                candidates = providers.get(state.source).searchPeople(state.resource, attempt == 0 ? query : retry);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return null;
+            } catch (Exception e) {
+                synchronized (this) { if (!peopleStateCurrent(state)) return null; }
+                throw e;
+            }
+            synchronized (this) { if (!peopleStateCurrent(state)) return null; }
+            CandidateMatch match = exactMatch(candidates, state.source, expected, true, true);
+            if (match.identity() != null || match.ambiguous() || retry == null || attempt == 1) return match.identity();
+            expected = retry;
+        }
+        return null;
     }
 
     public MetadataPeople.Person person(MetadataPeople.Scope scope, MetadataPeople.Ref ref, String language) throws Exception {
@@ -528,7 +529,7 @@ public final class MetadataRepository {
         CommentsMatchKey matchKey = commentsMatchKey(resource, query, pin, policy, revision);
         Identity identity = knownCommentsIdentity(pin, matchKey);
         boolean searched = identity == null && matchKey != null;
-        if (searched) identity = matchComments(resource, matchKey.query());
+        if (searched) identity = matchComments(resource, matchKey.query(), pin, policy, revision, generation, request);
         synchronized (this) {
             if (identity == null || stopped() || revision != policyRevision.getAsLong() || generation != commentsGeneration
                     || !Objects.equals(request, getFresh(commentsRequests, resource, SEARCH_TTL))
@@ -604,7 +605,7 @@ public final class MetadataRepository {
                 && Objects.equals(request, getFresh(commentsRequests, resource, SEARCH_TTL))
                 && Objects.equals(pin, pinned(resource)) && policy.equals(commentsPolicy())
                 && commentsAllowed(resource, policy)
-                && availability(resource, pin.source()) == Availability.AVAILABLE;
+                && (pin == null || availability(resource, pin.source()) == Availability.AVAILABLE);
     }
 
     private CommentsMatchKey commentsMatchKey(Resource resource, Query query, Identity pin, MetadataFieldRules policy, long revision) {
@@ -615,7 +616,7 @@ public final class MetadataRepository {
             if (selected == null) return null;
             query = new Query(selected.title(), selected.year(), pin.type(), query.language());
         }
-        return query.title().isEmpty() || query.year() == 0
+        return query.title().isEmpty() || (query.year() == 0 && yearRetry(Source.DOUBAN, query) == null)
                 ? null : new CommentsMatchKey(resource, query, revision, policy);
     }
 
@@ -682,29 +683,30 @@ public final class MetadataRepository {
                 && scope.policy().equals(commentsPolicy()) && commentsAllowed(resource, scope.policy());
     }
 
-    private Identity matchComments(Resource resource, Query query) throws Exception {
-        if (query.year() == 0) return null;
-        String title = normalizedTitle(query.title());
-        if (title.isEmpty()) return null;
-        List<Candidate> candidates;
-        try {
-            candidates = providers.get(Source.DOUBAN).searchComments(resource, query);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw e;
+    private Identity matchComments(Resource resource, Query query, Identity pin, MetadataFieldRules policy,
+                                   long revision, long generation, long request) throws Exception {
+        Query retry = yearRetry(Source.DOUBAN, query);
+        Query expected = withMatchingYear(query, retry);
+        if (expected.year() == 0 || normalizedTitle(expected.title()).isEmpty()) return null;
+        for (int attempt = 0; attempt < 2; attempt++) {
+            synchronized (this) {
+                if (!commentsResolutionCurrent(resource, pin, policy, revision, generation, request)) return null;
+            }
+            List<Candidate> candidates;
+            try {
+                candidates = providers.get(Source.DOUBAN).searchComments(resource, attempt == 0 ? query : retry);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw e;
+            }
+            synchronized (this) {
+                if (!commentsResolutionCurrent(resource, pin, policy, revision, generation, request)) return null;
+            }
+            CandidateMatch match = exactMatch(candidates, Source.DOUBAN, expected, false, true);
+            if (match.identity() != null || match.ambiguous() || retry == null || attempt == 1) return match.identity();
+            expected = retry;
         }
-        Identity match = null;
-        if (candidates == null) return null;
-        for (Candidate candidate : candidates) {
-            if (candidate == null) continue;
-            Identity identity = candidate.identity();
-            if (identity.source() != Source.DOUBAN || identity.type() == MediaType.UNKNOWN
-                    || (query.type() != MediaType.UNKNOWN && identity.type() != query.type())
-                    || candidate.year() != query.year() || !normalizedTitle(candidate.title()).equals(title)) continue;
-            if (match != null && !match.equals(identity)) return null;
-            match = identity;
-        }
-        return match;
+        return null;
     }
 
     private List<String> loadPhotos(Resource resource, Identity identity, String language) {
@@ -730,19 +732,24 @@ public final class MetadataRepository {
     }
 
     private Identity autoMatch(Resource resource, Source source, Query query) {
-        if (query.year() == 0) return null;
-        String title = normalizedTitle(query.title());
-        if (title.isEmpty()) return null;
+        Query retry = yearRetry(source, query);
+        Query expected = withMatchingYear(query, retry);
+        if (expected.year() == 0 || normalizedTitle(expected.title()).isEmpty()) return null;
+        Identity pin = pinned(resource);
+        MetadataFieldRules policy = commentsPolicy();
+        long revision = policyRevision.getAsLong();
+        long generation;
+        synchronized (this) { generation = commentsGeneration; }
         try {
-            Identity match = null;
-            for (Candidate candidate : search(resource, source, query)) {
-                Identity identity = candidate.identity();
-                if (candidate.year() != query.year() || !normalizedTitle(candidate.title()).equals(title)) continue;
-                if (query.type() != MediaType.UNKNOWN && identity.type() != query.type()) continue;
-                if (match != null) return null;
-                match = identity;
+            for (int attempt = 0; attempt < 2; attempt++) {
+                if (!autoMatchCurrent(resource, source, pin, policy, revision, generation)) return null;
+                List<Candidate> candidates = search(resource, source, attempt == 0 ? query : retry);
+                if (!autoMatchCurrent(resource, source, pin, policy, revision, generation)) return null;
+                CandidateMatch match = exactMatch(candidates, source, expected, false, false);
+                if (match.identity() != null || match.ambiguous() || retry == null || attempt == 1) return match.identity();
+                expected = retry;
             }
-            return match;
+            return null;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return null;
@@ -750,6 +757,66 @@ public final class MetadataRepository {
             return null;
         }
     }
+
+    private synchronized boolean autoMatchCurrent(Resource resource, Source source, Identity pin, MetadataFieldRules policy,
+                                                  long revision, long generation) {
+        return !stopped() && revision == policyRevision.getAsLong() && generation == commentsGeneration
+                && Objects.equals(pin, pinned(resource)) && policy.equals(commentsPolicy())
+                && availability(resource, source) == Availability.AVAILABLE;
+    }
+
+    // Keep the original request intact. An embedded year is evidence for matching, not a manual search rewrite.
+    private static Query withMatchingYear(Query original, Query retry) {
+        return original.year() != 0 || retry == null ? original
+                : new Query(original.title(), retry.year(), original.type(), original.language());
+    }
+
+    private static Query yearRetry(Source source, Query query) {
+        if (source != Source.DOUBAN && source != Source.BANGUMI) return null;
+        String title = Normalizer.normalize(query.title(), Normalizer.Form.NFKC).trim();
+        Matcher suffix = TRAILING_YEAR.matcher(title);
+        if (!suffix.matches()) return null;
+        String base = suffix.group(1).trim();
+        if (!base.codePoints().anyMatch(Character::isLetter)) return null;
+        Matcher years = YEAR_TOKEN.matcher(title);
+        int year = 0;
+        while (years.find()) {
+            int found = Integer.parseInt(years.group());
+            if (found < 1800 || found > 2200) continue;
+            if (year != 0) return null;
+            year = found;
+        }
+        String suffixYear = suffix.group(2);
+        for (int group = 3; suffixYear == null && group <= 5; group++) suffixYear = suffix.group(group);
+        if (year == 0 || year != Integer.parseInt(suffixYear) || (query.year() != 0 && query.year() != year)) return null;
+        return new Query(base, year, query.type(), query.language());
+    }
+
+    private static CandidateMatch exactMatch(List<Candidate> candidates, Source source, Query query,
+                                             boolean validatePeople, boolean requireType) {
+        if (candidates == null) {
+            if (validatePeople) throw new IllegalArgumentException("Null people candidates");
+            return new CandidateMatch(null, false);
+        }
+        String title = normalizedTitle(query.title());
+        Identity match = null;
+        boolean ambiguous = false;
+        for (Candidate candidate : candidates) {
+            if (candidate == null || candidate.identity().source() != source || candidate.title().isEmpty()) {
+                if (validatePeople) throw new IllegalArgumentException("Invalid people candidate");
+                continue;
+            }
+            Identity identity = candidate.identity();
+            if ((requireType && identity.type() == MediaType.UNKNOWN)
+                    || (query.type() != MediaType.UNKNOWN && identity.type() != query.type())
+                    || candidate.year() != query.year() || !normalizedTitle(candidate.title()).equals(title)) continue;
+            if (match != null && !match.equals(identity)) ambiguous = true;
+            match = identity;
+        }
+        return new CandidateMatch(ambiguous ? null : match, ambiguous);
+    }
+
+    private record CandidateMatch(Identity identity, boolean ambiguous) {}
 
     private DetailMetadata load(Resource resource, Identity identity, String language) {
         Source source = identity.source();

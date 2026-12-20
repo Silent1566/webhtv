@@ -468,6 +468,8 @@ private int mAudioBackgroundRandomNonce;
     private androidx.appcompat.app.AlertDialog mIntroSkipConfirmDialog;
     private ValueAnimator mAnimator;
     private CustomKeyDown mKeyDown;
+    private PlayerManager mTemporarySpeedManager;
+    private long mTemporarySpeedToken;
     private VerticalPageSwitcher mPageSwitcher;
     private View mNightModeOverlay;
     private int mNightModeLevel = PlayerSetting.NIGHT_MODE_OFF;
@@ -9792,6 +9794,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     }
 
     private void onPaused() {
+        onSpeedEnd();
         controller().pause();
     }
 
@@ -11116,16 +11119,32 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
 
     @Override
     public void onSpeedUp() {
-        if (!player().isPlaying()) return;
+        onSpeedEnd();
+        if (!isServiceReady() || !isOwner() || isPlaybackExiting() || isFinishing() || isDestroyed()
+                || player().isReleased() || player().isEmpty() || !player().isPlaying()) return;
+        PlayerManager manager = player();
+        long token = manager.beginTemporarySpeed(PlayerSetting.getSpeed());
+        if (token == 0) return;
+        mTemporarySpeedManager = manager;
+        mTemporarySpeedToken = token;
         mBinding.widget.speed.setVisibility(View.VISIBLE);
         mBinding.widget.speed.startAnimation(ResUtil.getAnim(R.anim.forward));
-        mBinding.control.action.speed.setText(player().setSpeed(PlayerSetting.getSpeed()));
+        mBinding.control.action.speed.setText(manager.getSpeedText());
     }
 
     @Override
     public void onSpeedEnd() {
+        PlayerManager manager = mTemporarySpeedManager;
+        long token = mTemporarySpeedToken;
+        mTemporarySpeedManager = null;
+        mTemporarySpeedToken = 0;
+        if (manager != null) manager.endTemporarySpeed(token);
+        if (mBinding == null) return;
         mBinding.widget.speed.clearAnimation();
-        mBinding.control.action.speed.setText(player().setSpeed(getPlaybackSpeed()));
+        mBinding.widget.speed.setVisibility(View.GONE);
+        if (manager != null && service() != null && player() == manager && isOwner()) {
+            mBinding.control.action.speed.setText(manager.getSpeedText());
+        }
     }
 
     @Override
@@ -11193,6 +11212,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
 
     @Override
     public void onTouchEnd() {
+        onSpeedEnd();
         mBinding.widget.seek.setVisibility(View.GONE);
         mBinding.widget.speed.setVisibility(View.GONE);
         mBinding.widget.bright.setVisibility(View.GONE);
@@ -11355,6 +11375,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
+        if (!hasFocus) onSpeedEnd();
         if (isFullscreen() && hasFocus) Util.hideSystemUI(this);
         updateDiscMenuTools();
     }
@@ -11376,6 +11397,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
 
     @Override
     protected void onStop() {
+        onSpeedEnd();
         mNextEpisodePreloadForeground = false;
         resetNextEpisodePreload();
         if (mAudioMiniMode) setAudioOnly(true);
@@ -11422,12 +11444,14 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     }
     @Override
     protected void onPause() {
+        onSpeedEnd();
         if (isFinishing() && !isChangingConfigurations()) persistOriginProgress(true);
         super.onPause();
     }
 
     @Override
     protected void onDestroy() {
+        onSpeedEnd();
         if (mMetadataContentHeader != null) mMetadataContentHeader.onDestroy();
         if (mMetadataSession != null) mMetadataSession.close();
         AudioMiniSession.INSTANCE.clear(this);
@@ -11856,6 +11880,7 @@ private void applyAudioBackgroundActionInsets() {
 
 @Override
     public boolean dispatchTouchEvent(MotionEvent event) {
+        if (event.getActionMasked() == MotionEvent.ACTION_UP || event.getActionMasked() == MotionEvent.ACTION_CANCEL) onSpeedEnd();
         if (mAudioStageVisible && isSystemNavigationTouch(event)) return false;
         if (dispatchAudioStageTouch(event)) return true;
         return super.dispatchTouchEvent(event);

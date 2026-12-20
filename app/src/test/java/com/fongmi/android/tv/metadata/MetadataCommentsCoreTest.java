@@ -477,6 +477,110 @@ public class MetadataCommentsCoreTest {
                 repository.comments(RESOURCE, matched, Kind.REVIEW, 0, QUERY.language()));
     }
 
+    @Test public void yearBearingCommentsUseOriginalThenOneFreshStrictRetry() throws Exception {
+        Query original = new Query("评论电影【2023】", 0, MediaType.UNKNOWN, "zh-CN");
+        Identity expected = new Identity(Source.DOUBAN, MediaType.MOVIE, "301");
+        douban.candidatesByTitle.put(original.title(), List.of());
+        douban.candidatesByTitle.put(QUERY.title(), List.of(new Candidate(expected, QUERY.title(), 2023, "")));
+        assertEquals(expected, repository.resolveCommentsIdentity(RESOURCE, original));
+        assertEquals(List.of(original, new Query(QUERY.title(), 2023, MediaType.UNKNOWN, "zh-CN")), douban.queries);
+        assertEquals(expected, repository.resolveCommentsIdentity(RESOURCE, original));
+        assertEquals(2, douban.searchCalls);
+        assertNotNull(repository.comments(RESOURCE, expected, Kind.SHORT, 0, "zh-CN"));
+        assertEquals(0, bangumi.searchCalls);
+    }
+
+    @Test public void commentsOriginalSuccessAndAmbiguityDoNotUseSplit() throws Exception {
+        Query original = new Query("评论电影 (2023)", 2023, MediaType.MOVIE, "zh-CN");
+        Identity expected = new Identity(Source.DOUBAN, MediaType.MOVIE, "301");
+        Candidate first = new Candidate(expected, original.title(), 2023, "");
+        douban.candidatesByTitle.put(original.title(), List.of(first, first));
+        assertEquals(expected, repository.resolveCommentsIdentity(RESOURCE, original));
+        assertEquals(List.of(original), douban.queries);
+        repository.clearCache();
+        douban.queries.clear();
+        douban.candidatesByTitle.put(original.title(), List.of(first,
+                new Candidate(new Identity(Source.DOUBAN, MediaType.MOVIE, "302"), original.title(), 2023, "")));
+        assertNull(repository.resolveCommentsIdentity(RESOURCE, original));
+        assertEquals(List.of(original), douban.queries);
+    }
+
+    @Test public void commentsSplitRejectsBadResultsAndNeverTriesThirdSearch() throws Exception {
+        Query original = new Query("评论电影 2023", 0, MediaType.MOVIE, "zh-CN");
+        Identity first = new Identity(Source.DOUBAN, MediaType.MOVIE, "301");
+        List<List<Candidate>> results = List.of(List.of(),
+                List.of(new Candidate(first, QUERY.title(), 2022, "")),
+                List.of(new Candidate(first, QUERY.title() + "续", 2023, "")),
+                List.of(new Candidate(new Identity(Source.DOUBAN, MediaType.TV, "301"), QUERY.title(), 2023, "")),
+                List.of(new Candidate(new Identity(Source.BANGUMI, MediaType.MOVIE, "301"), QUERY.title(), 2023, "")),
+                List.of(new Candidate(new Identity(Source.DOUBAN, MediaType.UNKNOWN, "301"), QUERY.title(), 2023, "")),
+                List.of(new Candidate(first, QUERY.title(), 2023, ""),
+                        new Candidate(new Identity(Source.DOUBAN, MediaType.MOVIE, "302"), QUERY.title(), 2023, "")));
+        for (List<Candidate> candidates : results) {
+            repository.clearCache();
+            douban.queries.clear();
+            douban.candidatesByTitle.put(original.title(), List.of());
+            douban.candidatesByTitle.put(QUERY.title(), candidates);
+            assertNull(repository.resolveCommentsIdentity(RESOURCE, original));
+            assertEquals(List.of(original, QUERY), douban.queries);
+        }
+    }
+
+    @Test public void commentsRetryCannotOutliveInterruptPolicyBindingGenerationOrNewRequest() throws Exception {
+        Query original = new Query("评论电影 2023", 0, MediaType.MOVIE, "zh-CN");
+        Identity expected = new Identity(Source.DOUBAN, MediaType.MOVIE, "301");
+        for (int action = 0; action < 6; action++) {
+            repository.clearCache();
+            pin = null; enabled = true; rules = MetadataFieldRules.defaults();
+            douban.queries.clear();
+            douban.candidatesByTitle.put(original.title(), List.of());
+            douban.candidatesByTitle.put(QUERY.title(), List.of(new Candidate(expected, QUERY.title(), 2023, "")));
+            final int current = action;
+            douban.afterSearch = () -> {
+                switch (current) {
+                    case 0 -> Thread.currentThread().interrupt();
+                    case 1 -> revision.addAndGet(2);
+                    case 2 -> repository.clearCache();
+                    case 3 -> { repository.pin(RESOURCE, expected); repository.clear(RESOURCE); }
+                    case 4 -> enabled = false;
+                    default -> {
+                        douban.afterSearch = () -> {};
+                        try { assertEquals(expected, repository.resolveCommentsIdentity(RESOURCE, QUERY)); }
+                        catch (Exception e) { throw new AssertionError(e); }
+                    }
+                }
+            };
+            try {
+                assertNull(repository.resolveCommentsIdentity(RESOURCE, original));
+                assertEquals(current == 5 ? List.of(original, QUERY) : List.of(original), douban.queries);
+            } finally { Thread.interrupted(); }
+        }
+    }
+
+    @Test public void commentsNoYearConflictOrMultipleYearsNeverBroadens() throws Exception {
+        douban.candidates = List.of();
+        for (Query query : List.of(new Query("评论电影", 0, MediaType.MOVIE, "zh-CN"),
+                new Query("2023", 0, MediaType.MOVIE, "zh-CN"),
+                new Query("评论电影 2023", 2022, MediaType.MOVIE, "zh-CN"),
+                new Query("评论电影 2022 2023", 0, MediaType.MOVIE, "zh-CN"))) {
+            repository.clearCache(); douban.queries.clear();
+            assertNull(repository.resolveCommentsIdentity(RESOURCE, query));
+            assertTrue(douban.queries.size() <= 1);
+        }
+    }
+
+    @Test public void commentsRetryUsesOnlyCurrentPinnedSnapshotEmbeddedYear() throws Exception {
+        pin = new Identity(Source.BANGUMI, MediaType.TV, "92");
+        bangumi.metadata = new DetailMetadata("Chosen show [2023]", "", "", "", 0, "", "", "", "", null);
+        Identity expected = new Identity(Source.DOUBAN, MediaType.TV, "301");
+        douban.candidatesByTitle.put("Chosen show [2023]", List.of());
+        douban.candidatesByTitle.put("Chosen show", List.of(new Candidate(expected, "Chosen show", 2023, "")));
+        assertEquals(expected, repository.resolveCommentsIdentity(RESOURCE, new Query("Untrusted raw 2020", 0, MediaType.UNKNOWN, "zh-CN")));
+        assertEquals(List.of(new Query("Chosen show [2023]", 0, MediaType.TV, "zh-CN"),
+                new Query("Chosen show", 2023, MediaType.TV, "zh-CN")), douban.queries);
+        assertEquals(Source.BANGUMI, pin.source());
+    }
+
     private static Page page(List<Entry> entries,int total,int offset,int rawCount) {
         return new Page(Kind.SHORT,entries,total,offset,rawCount);
     }
@@ -492,10 +596,19 @@ public class MetadataCommentsCoreTest {
         Availability available=Availability.AVAILABLE;
         DetailMetadata metadata=DetailMetadata.EMPTY;
         Runnable afterComments=()->{},afterSearch=()->{},onDetail=()->{};
+        final List<Query> queries = new ArrayList<>();
+        final Map<String, List<Candidate>> candidatesByTitle = new HashMap<>();
         CommentFixture(Source source){this.source=source;}
         public Source source(){return source;}
         public Availability availability(Resource r){return available;}
-        public List<Candidate> search(Resource r,Query q) throws Exception {searchCalls++;if(searchFailure!=null)throw searchFailure;lastQuery=q;result=new Identity(source,MediaType.MOVIE,"301");afterSearch.run();return candidates==null?List.of(new Candidate(result,q.title(),q.year(),"")):candidates;}
+        public List<Candidate> search(Resource r,Query q) throws Exception {
+            searchCalls++; queries.add(q);
+            if(searchFailure!=null)throw searchFailure;
+            lastQuery=q; result=new Identity(source,MediaType.MOVIE,"301");
+            List<Candidate> found = candidatesByTitle.getOrDefault(q.title(),
+                    candidates==null?List.of(new Candidate(result,q.title(),q.year(),"")):candidates);
+            afterSearch.run(); return found;
+        }
         public DetailMetadata detail(Resource r,Identity i,String l){detailCalls++;onDetail.run();return metadata;}
         public Page comments(Resource r,Identity i,Kind k,int offset,String lang) throws Exception {commentCalls++;afterComments.run();if(failure!=null)throw failure;return page==null?new Page(k,List.of(new Entry(Source.DOUBAN,k,"11","","body","",0,5,"",0,0,"")),offset+1,offset,1):page;}
     }

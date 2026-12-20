@@ -10,18 +10,26 @@ import androidx.media3.common.C;
 import androidx.media3.common.Format;
 import androidx.media3.common.MimeTypes;
 import androidx.media3.common.PlaybackException;
+import androidx.media3.common.PlaybackParameters;
+import androidx.media3.common.Player;
 import androidx.media3.common.TrackGroup;
 import androidx.media3.common.Tracks;
 
 import com.fongmi.android.tv.bean.Result;
 import com.fongmi.android.tv.bean.Sub;
 import com.fongmi.android.tv.bean.Track;
+import com.fongmi.android.tv.App;
+import com.github.catvod.Init;
 import com.fongmi.android.tv.player.engine.PlayerEngine;
+import com.fongmi.android.tv.player.engine.ExoPlayerEngine;
 import com.fongmi.android.tv.player.engine.PlaySpec;
 import com.fongmi.android.tv.setting.PlayerSetting;
 import com.google.gson.Gson;
 
 import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.annotation.Config;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -30,7 +38,287 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 28, application = PlayerManagerTest.TestApp.class)
 public class PlayerManagerTest {
+
+    public static class TestApp extends App {
+        @Override public void onCreate() { Init.set(this); }
+    }
+
+    @Test
+    public void temporarySpeed_preservesRegularSpeedAndRestoresExactBaseline() throws Exception {
+        try (SpeedFixture fixture = new SpeedFixture()) {
+            fixture.manager.setSpeed(1.5f);
+            long token = beginTemporarySpeed(fixture.manager, 3f);
+            assertTrue(token != 0);
+            assertEquals(1.5f, fixture.manager.getSpeed(), 0.001f);
+            assertEquals(3f, fixture.manager.getEffectiveSpeed(), 0.001f);
+            assertEquals("3x", fixture.manager.getSpeedText());
+            endTemporarySpeed(fixture.manager, token);
+            endTemporarySpeed(fixture.manager, token);
+            assertEquals(1.5f, fixture.manager.getSpeed(), 0.001f);
+            assertEquals(1.5f, fixture.manager.getEffectiveSpeed(), 0.001f);
+            assertEquals("1.5x", fixture.manager.getSpeedText());
+        }
+    }
+
+    @Test
+    public void temporarySpeed_rejectsForeignStaleAndUnownedRelease() throws Exception {
+        try (SpeedFixture first = new SpeedFixture(); SpeedFixture second = new SpeedFixture()) {
+            first.manager.setSpeed(1.25f);
+            long old = beginTemporarySpeed(first.manager, 2f);
+            long current = beginTemporarySpeed(first.manager, 3f);
+            long foreign = beginTemporarySpeed(second.manager, 4f);
+            endTemporarySpeed(first.manager, 0);
+            endTemporarySpeed(first.manager, old);
+            endTemporarySpeed(first.manager, foreign);
+            assertEquals(3f, first.manager.getEffectiveSpeed(), 0.001f);
+            endTemporarySpeed(first.manager, current);
+            assertEquals(1.25f, first.manager.getEffectiveSpeed(), 0.001f);
+            assertEquals(4f, second.manager.getEffectiveSpeed(), 0.001f);
+        }
+    }
+
+    @Test
+    public void temporarySpeed_manualSelectionWinsOverHeldGesture() throws Exception {
+        try (SpeedFixture fixture = new SpeedFixture()) {
+            fixture.manager.setSpeed(1.5f);
+            long token = beginTemporarySpeed(fixture.manager, 3f);
+            fixture.manager.addSpeed(0.25f);
+            endTemporarySpeed(fixture.manager, token);
+            assertEquals(1.75f, fixture.manager.getSpeed(), 0.001f);
+            assertEquals(1.75f, fixture.manager.getEffectiveSpeed(), 0.001f);
+            assertEquals("1.75x", fixture.manager.getSpeedText());
+        }
+    }
+
+    @Test
+    public void temporarySpeed_doesNotOverwritePersistentToggleRestorePoint() throws Exception {
+        try (SpeedFixture fixture = new SpeedFixture()) {
+            fixture.manager.setSpeed(1.5f);
+            fixture.manager.toggleSpeed(1.5f);
+            float persistent = fixture.manager.getSpeed();
+            long token = beginTemporarySpeed(fixture.manager, 4f);
+            endTemporarySpeed(fixture.manager, token);
+            assertEquals(persistent, fixture.manager.getSpeed(), 0.001f);
+            fixture.manager.toggleSpeed(persistent);
+            assertEquals(1.5f, fixture.manager.getSpeed(), 0.001f);
+        }
+    }
+
+    @Test
+    public void temporarySpeed_pauseStopClearAndForegroundLossInvalidateTokens() throws Exception {
+        try (SpeedFixture fixture = new SpeedFixture()) {
+            fixture.manager.setSpeed(1.25f);
+            List<Runnable> interruptions = List.of(fixture.manager::pause, fixture.manager::stop,
+                    fixture.manager::clearMediaItems, fixture.manager::clear,
+                    () -> fixture.manager.setPlaybackForeground(false));
+            for (Runnable interrupt : interruptions) {
+                fixture.playing = true;
+                long old = beginTemporarySpeed(fixture.manager, 3f);
+                interrupt.run();
+                assertEquals(1.25f, fixture.manager.getEffectiveSpeed(), 0.001f);
+                fixture.playing = true;
+                fixture.manager.setPlaybackForeground(true);
+                long current = beginTemporarySpeed(fixture.manager, 4f);
+                endTemporarySpeed(fixture.manager, old);
+                assertEquals(4f, fixture.manager.getEffectiveSpeed(), 0.001f);
+                endTemporarySpeed(fixture.manager, current);
+            }
+        }
+    }
+
+    @Test
+    public void temporarySpeed_rejectsInvalidUnsupportedPausedAndReleasedStarts() throws Exception {
+        try (SpeedFixture fixture = new SpeedFixture()) {
+            fixture.manager.setSpeed(1.5f);
+            for (float invalid : new float[]{0f, -1f, Float.NaN, Float.POSITIVE_INFINITY}) {
+                assertEquals(0L, beginTemporarySpeed(fixture.manager, invalid));
+            }
+            fixture.speedSupported = false;
+            assertEquals(0L, beginTemporarySpeed(fixture.manager, 3f));
+            fixture.speedSupported = true;
+            fixture.playing = false;
+            assertEquals(0L, beginTemporarySpeed(fixture.manager, 3f));
+            setField(fixture.manager, "player", null);
+            assertEquals(0L, beginTemporarySpeed(fixture.manager, 3f));
+            endTemporarySpeed(fixture.manager, 42L);
+            assertEquals(1.5f, fixture.manager.getSpeed(), 0.001f);
+        }
+    }
+
+    private static long beginTemporarySpeed(PlayerManager manager, float speed) throws Exception {
+        return (Long) PlayerManager.class.getMethod("beginTemporarySpeed", float.class).invoke(manager, speed);
+    }
+
+    @Test
+    public void temporarySpeed_exoRejectedRestoreNeverPromotesActualGestureToRegularSpeed() throws Exception {
+        try (SpeedFixture fixture = new SpeedFixture()) {
+            fixture.manager.setSpeed(1.5f);
+            RejectingSpeedExo exo = fixture.useRejectingExo();
+            long token = beginTemporarySpeed(fixture.manager, 3f);
+            fixture.parameters = fixture.parameters.withSpeed(3f);
+            endTemporarySpeed(fixture.manager, token);
+            exo.rejections.get(1).run();
+            assertEquals(1.5f, fixture.manager.getSpeed(), 0.001f);
+            assertEquals(1.5f, fixture.manager.getEffectiveSpeed(), 0.001f);
+            assertEquals("1.5x", fixture.manager.getSpeedText());
+        }
+    }
+
+    @Test
+    public void temporarySpeed_exoOldRejectionsCannotOverwriteNewGestureOrManualSelection() throws Exception {
+        try (SpeedFixture fixture = new SpeedFixture()) {
+            fixture.manager.setSpeed(1.25f);
+            RejectingSpeedExo exo = fixture.useRejectingExo();
+            long old = beginTemporarySpeed(fixture.manager, 3f);
+            fixture.parameters = fixture.parameters.withSpeed(3f);
+            endTemporarySpeed(fixture.manager, old);
+            long current = beginTemporarySpeed(fixture.manager, 4f);
+            exo.rejections.get(0).run();
+            exo.rejections.get(1).run();
+            assertEquals("4x", fixture.manager.getSpeedText());
+            fixture.manager.setSpeed(1.75f);
+            exo.rejections.get(2).run();
+            endTemporarySpeed(fixture.manager, current);
+            assertEquals(1.75f, fixture.manager.getSpeed(), 0.001f);
+            assertEquals("1.75x", fixture.manager.getSpeedText());
+        }
+    }
+
+    @Test
+    public void temporarySpeed_matchingExoRejectionRestoresRegularAndMediaGenerationRejectsOldCallback() throws Exception {
+        try (SpeedFixture fixture = new SpeedFixture()) {
+            fixture.manager.setSpeed(1.5f);
+            RejectingSpeedExo exo = fixture.useRejectingExo();
+            long token = beginTemporarySpeed(fixture.manager, 3f);
+            exo.rejections.get(0).run();
+            assertEquals(1.5f, fixture.manager.getSpeed(), 0.001f);
+            assertEquals("1.5x", fixture.manager.getSpeedText());
+            endTemporarySpeed(fixture.manager, token);
+            beginTemporarySpeed(fixture.manager, 4f);
+            setField(fixture.manager, "prepareSeq", 50);
+            exo.rejections.get(1).run();
+            assertEquals("4x", fixture.manager.getSpeedText());
+        }
+    }
+
+    private static final class RejectingSpeedExo extends ExoPlayerEngine {
+
+        List<Runnable> rejections;
+        RejectingSpeedExo() { super(0, null); }
+        @Override public boolean applyPlaybackParametersForSpeed(PlaybackParameters parameters, Runnable rejected) {
+            rejections.add(rejected);
+            return true;
+        }
+        @Override public AudioPlaybackDiagnostics.Snapshot getAudioPlaybackDiagnostics() {
+            return AudioPlaybackDiagnostics.Snapshot.empty();
+        }
+    }
+
+    @Test
+    public void temporarySpeed_exoReadyRestoresOnlyCurrentDeferredTarget() throws Exception {
+        try (SpeedFixture fixture = new SpeedFixture()) {
+            fixture.manager.setSpeed(1.5f);
+            fixture.useRejectingExo();
+            long token = beginTemporarySpeed(fixture.manager, 3f);
+            java.lang.reflect.Method prepare = PlayerManager.class.getDeclaredMethod("prepareExoSpeedForMediaItem", int.class);
+            java.lang.reflect.Method ready = PlayerManager.class.getDeclaredMethod("restoreExoSpeedAfterPrepare", int.class);
+            prepare.setAccessible(true);
+            ready.setAccessible(true);
+            prepare.invoke(fixture.manager, 11);
+            assertEquals(1f, fixture.manager.getEffectiveSpeed(), 0.001f);
+            endTemporarySpeed(fixture.manager, token);
+            assertEquals(1.5f, fixture.manager.getSpeed(), 0.001f);
+            assertEquals("1.5x", fixture.manager.getSpeedText());
+            ready.invoke(fixture.manager, 10);
+            assertEquals(1f, fixture.manager.getEffectiveSpeed(), 0.001f);
+            ready.invoke(fixture.manager, 11);
+            assertEquals(1.5f, fixture.manager.getEffectiveSpeed(), 0.001f);
+        }
+    }
+
+    @Test
+    public void temporarySpeed_internalAudioRebuildHistoryRestoreDoesNotCancelGesture() throws Exception {
+        try (SpeedFixture fixture = new SpeedFixture()) {
+            fixture.manager.setSpeed(1.5f);
+            long token = beginTemporarySpeed(fixture.manager, 3f);
+            setField(fixture.manager, "speedChangeAudioRebuildInProgress", true);
+            fixture.manager.setSpeed(1.5f);
+            assertEquals("3x", fixture.manager.getSpeedText());
+            assertEquals(3f, fixture.manager.getEffectiveSpeed(), 0.001f);
+            setField(fixture.manager, "speedChangeAudioRebuildInProgress", false);
+            endTemporarySpeed(fixture.manager, token);
+            assertEquals(1.5f, fixture.manager.getEffectiveSpeed(), 0.001f);
+        }
+    }
+
+    private static void endTemporarySpeed(PlayerManager manager, long token) throws Exception {
+        PlayerManager.class.getMethod("endTemporarySpeed", long.class).invoke(manager, token);
+    }
+
+    private static final class SpeedFixture implements AutoCloseable {
+        final PlayerManager manager = new PlayerManager(null);
+        final Object originalEngine;
+        final Object originalPlayer;
+        PlaybackParameters parameters = PlaybackParameters.DEFAULT;
+        boolean playing = true;
+        boolean speedSupported = true;
+
+        SpeedFixture() throws Exception {
+            originalEngine = getField(manager, "engine");
+            originalPlayer = getField(manager, "player");
+            Player raw = (Player) java.lang.reflect.Proxy.newProxyInstance(Player.class.getClassLoader(),
+                    new Class<?>[]{Player.class}, (proxy, method, args) -> {
+                        switch (method.getName()) {
+                            case "getPlaybackParameters": return parameters;
+                            case "setPlaybackParameters": parameters = (PlaybackParameters) args[0]; return null;
+                            case "isCommandAvailable": return speedSupported;
+                            case "getPlaybackState": return Player.STATE_READY;
+                            case "isPlaying", "getPlayWhenReady": return playing;
+                            case "pause": playing = false; return null;
+                            default: return defaultValue(method.getReturnType());
+                        }
+                    });
+            PlayerEngine fakeEngine = (PlayerEngine) java.lang.reflect.Proxy.newProxyInstance(
+                    PlayerEngine.class.getClassLoader(), new Class<?>[]{PlayerEngine.class}, (proxy, method, args) -> {
+                        if (method.getName().equals("getPlayer")) return raw;
+                        if (method.getName().equals("getAudioPlaybackDiagnostics")) return AudioPlaybackDiagnostics.Snapshot.empty();
+                        return defaultValue(method.getReturnType());
+                    });
+            setField(manager, "player", raw);
+            setField(manager, "engine", fakeEngine);
+            setField(manager, "playerType", PlayerSetting.SYSTEM);
+        }
+
+        private static Object defaultValue(Class<?> type) {
+            if (type == boolean.class) return false;
+            if (type == int.class) return 0;
+            if (type == long.class) return 0L;
+            if (type == float.class) return 0f;
+            return null;
+        }
+
+        RejectingSpeedExo useRejectingExo() throws Exception {
+            Class<?> type = Class.forName("sun.misc.Unsafe");
+            java.lang.reflect.Field singleton = type.getDeclaredField("theUnsafe");
+            singleton.setAccessible(true);
+            Object unsafe = singleton.get(null);
+            RejectingSpeedExo exo = (RejectingSpeedExo) type.getMethod("allocateInstance", Class.class)
+                    .invoke(unsafe, RejectingSpeedExo.class);
+            exo.rejections = new ArrayList<>();
+            setField(manager, "engine", exo);
+            setField(manager, "playerType", PlayerSetting.EXO);
+            return exo;
+        }
+
+        @Override public void close() throws Exception {
+            setField(manager, "engine", originalEngine);
+            setField(manager, "player", originalPlayer);
+            manager.release();
+        }
+    }
 
     @Test
     public void speedToggle_restoresOriginalShowSpeedAfterFastToggle() {
@@ -613,6 +901,7 @@ public class PlayerManagerTest {
         singleton.setAccessible(true);
         Object unsafe = singleton.get(null);
         PlayerManager manager = (PlayerManager) type.getMethod("allocateInstance", Class.class).invoke(unsafe, PlayerManager.class);
+        setField(manager, "timeshift", new TimeshiftPlayback(manager));
         PlayerEngine engine = (PlayerEngine) java.lang.reflect.Proxy.newProxyInstance(
                 PlayerEngine.class.getClassLoader(), new Class<?>[]{PlayerEngine.class},
                 (proxy, method, args) -> {
