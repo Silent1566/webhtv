@@ -830,7 +830,7 @@ public class VideoActivityLayoutTest {
         assertTrue("mobile in-player speed changes must be saved only for the current show", mobileSaveUserSpeed.contains("mHistory.setUserSpeed(player().getSpeed())") && !mobileSaveUserSpeed.contains("PlayerSetting.putDefaultSpeed"));
         assertTrue("mobile persistent speed toggle must use the current show's effective speed", mobileSpeedLong.contains("player().toggleSpeed(getPlaybackSpeed())"));
         assertTrue("mobile speed dialog must be a per-show override", mobileApplySpeed.contains("history.setUserSpeed(player.getSpeed())") && !mobileApplySpeed.contains("PlayerSetting.putDefaultSpeed"));
-        assertTrue("mobile hold release must restore the current show's effective speed", mobileSpeedEnd.contains("player().setSpeed(getPlaybackSpeed())"));
+        assertTrue("mobile hold release must end only its gesture", mobileSpeedEnd.contains("manager.endTemporarySpeed(token)") && !mobileSpeedEnd.contains("setSpeed("));
         assertTrue("leanback fast TMDB playback must use the default-aware helper", leanbackFastHistory.contains("float speed = getPlaybackSpeed();"));
         assertFalse("leanback fast startup must not create a per-show speed override", leanbackFastHistory.contains("mHistory.setSpeed(player().getSpeed())"));
         assertTrue("leanback history speed fallback must use the default-aware helper", leanbackCheckHistory.contains("float speed = getPlaybackSpeed();"));
@@ -841,7 +841,7 @@ public class VideoActivityLayoutTest {
         assertTrue("leanback in-player speed changes must be saved only for the current show", leanbackSaveUserSpeed.contains("mHistory.setUserSpeed(player().getSpeed())") && !leanbackSaveUserSpeed.contains("PlayerSetting.putDefaultSpeed"));
         assertTrue("leanback persistent speed toggle must use the current show's effective speed", leanbackSpeedLong.contains("player().toggleSpeed(getPlaybackSpeed())"));
         assertTrue("leanback speed dialog must be a per-show override", leanbackApplySpeed.contains("history.setUserSpeed(player.getSpeed())") && !leanbackApplySpeed.contains("PlayerSetting.putDefaultSpeed"));
-        assertTrue("leanback hold release must restore the current show's effective speed", leanbackSpeedEnd.contains("player().setSpeed(getPlaybackSpeed())"));
+        assertTrue("leanback hold release must end only its gesture", leanbackSpeedEnd.contains("manager.endTemporarySpeed(token)") && !leanbackSpeedEnd.contains("setSpeed("));
         assertTrue("shared speed toggle must preserve the normal 1.0x baseline for live and cast playback", defaultToggleSpeed.contains("return toggleSpeed(1.0f, 1.0f);"));
         assertTrue("VOD speed toggle must use the personal default when a restored player has no session baseline", toggleSpeed.contains("toggleSpeed(normalSpeed, PlayerSetting.getDefaultSpeed())"));
         assertTrue("speed toggle must resolve the target through the stable session state", toggleSpeed.contains("speedToggleState.next(getSpeed(), normalSpeed, PlayerSetting.getSpeed(), fallbackSpeed)"));
@@ -868,6 +868,36 @@ public class VideoActivityLayoutTest {
         assertTrue("a released speed boost must not fall through to the menu-opening key-up path", boostRelease.trim().endsWith("return true;"));
         assertFalse("the boost state must not be mirrored into a second owner", leanback.contains("mSpeedBoostEngaged"));
         assertTrue("a plain up key press must still open the menu", methodBody(leanback, "public void onKeyUp()", "public void onKeyDown()").contains("showControl(getFocus2());"));
+    }
+
+    @Test
+    public void allPlayerGesturesOwnOnlyTheirTemporarySpeedToken() throws Exception {
+        for (String flavor : Arrays.asList("mobile", "leanback")) {
+            Path root = flavor.equals("mobile") ? findMobileJavaPath() : findLeanbackJavaPath();
+            for (String page : Arrays.asList("VideoActivity.java", flavor.equals("mobile") ? "LiveActivity.java" : "CastActivity.java")) {
+                Path path = root.resolve(Path.of("com", "fongmi", "android", "tv", "ui", "activity", page));
+                String source = new String(Files.readAllBytes(path), StandardCharsets.UTF_8);
+                String start = methodBody(source, "public void onSpeedUp()", "public void onSpeedEnd()");
+                String end = methodBody(source, "public void onSpeedEnd()", flavor.equals("mobile") ? "public void onBright(int progress)" : "public void onKeyUp()");
+                assertTrue(path + " must require an owned active binding", start.contains("!isServiceReady()") && start.contains("!isOwner()") && start.contains("player().isReleased()"));
+                assertTrue(path + " must capture its own manager and token", start.contains("manager.beginTemporarySpeed(PlayerSetting.getSpeed())") && start.contains("mTemporarySpeedManager = manager") && start.contains("mTemporarySpeedToken = token"));
+                assertFalse(path + " must not persist a hold speed", start.contains("setSpeed("));
+                assertTrue(path + " must release its manager before view/binding checks", end.indexOf("manager.endTemporarySpeed(token)") >= 0 && end.indexOf("manager.endTemporarySpeed(token)") < end.indexOf("if (mBinding == null)"));
+                assertTrue(path + " must clear its captured token", end.contains("mTemporarySpeedToken = 0"));
+                assertFalse(path + " must not overwrite later manual choices", end.contains("setSpeed("));
+                assertTrue(path + " must release at pause", methodBody(source, "protected void onPause()", "super.onPause();").contains("onSpeedEnd()"));
+                String focus = source.substring(source.indexOf("public void onWindowFocusChanged(boolean hasFocus)"));
+                assertTrue(path + " must release at focus loss", focus.substring(0, focus.indexOf("\n    }")).contains("onSpeedEnd()"));
+                if (flavor.equals("leanback")) {
+                    String dispatch = methodBody(source, "public boolean dispatchKeyEvent(KeyEvent event)", page.equals("CastActivity.java") ? "public void onSeeking(long time)" : "private boolean dispatchLutQuickKey(KeyEvent event)");
+                    int release = dispatch.indexOf("mKeyDown.releaseSpeed()");
+                    assertTrue(path + " must release before control overlay interception", release >= 0 && release < dispatch.indexOf("isVisible(mBinding.control.getRoot())"));
+                    assertTrue(path + " must release canceled keys", dispatch.contains("event.isCanceled()"));
+                } else if (page.equals("LiveActivity.java")) {
+                    assertTrue("time-shift replay remains eligible", start.contains("!player().getTimeshift().isReplaying()"));
+                }
+            }
+        }
     }
 
     @Test

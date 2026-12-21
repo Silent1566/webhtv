@@ -214,6 +214,8 @@ public class PlayerManager implements ParseCallback {
     private static final long LUT_PREVIEW_FRAME_INTERVAL_MS = 16L;
     private static final float[] SPEED_PRESETS = new float[]{0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f, 5f};
     private static final DecimalFormat SPEED_FORMAT = new DecimalFormat("0.##x");
+    private static final java.util.concurrent.atomic.AtomicLong TEMPORARY_SPEED_TOKENS =
+            new java.util.concurrent.atomic.AtomicLong();
     private static final Pattern HTTP_STATUS = Pattern.compile("(?i)(?:response code|http status|http error)\\D+(\\d{3})");
 
     private final Runnable runnable;
@@ -399,6 +401,10 @@ public class PlayerManager implements ParseCallback {
     private int mpvOutputEvaluationSeq;
     private int mpvAutoOutputProbeAttempts;
     private float userPlaybackSpeed = 1f;
+    private long temporarySpeedToken;
+    private float temporaryPlaybackSpeed = Float.NaN;
+    private long speedRequestGeneration;
+    private float previousUserPlaybackSpeed = 1f;
     /** Guards the one speed-change audio rebuild; {@link #rebuildAudioPipeline()} re-applies speed. */
     private boolean speedChangeAudioRebuildInProgress;
     private float networkProtectionSpeed = 1f;
@@ -484,6 +490,7 @@ public class PlayerManager implements ParseCallback {
     }
 
     public void release() {
+        clearTemporarySpeed();
         resetKnownDuration();
         mediaSession.beforeRelease();
         PlayerSetting.clearActivePlayer();
@@ -1236,12 +1243,16 @@ public class PlayerManager implements ParseCallback {
     }
 
     public float getEffectiveSpeed() {
-        return player == null ? userPlaybackSpeed : player.getPlaybackParameters().speed;
+        return player == null ? getRequestedSpeed() : player.getPlaybackParameters().speed;
+    }
+
+    private float getRequestedSpeed() {
+        return temporarySpeedToken == 0 ? userPlaybackSpeed : temporaryPlaybackSpeed;
     }
 
     public String getNetworkProtectionText() {
         if (!isExo() || !ExoPerformanceSetting.isNetworkProtectionEnabled()) return "";
-        if (Math.abs(userPlaybackSpeed - 1f) > 0.001f) return "手动倍速时停用";
+        if (temporarySpeedToken != 0 || Math.abs(userPlaybackSpeed - 1f) > 0.001f) return "手动倍速时停用";
         if (!isVod()) return "仅支持点播";
         ExoNetworkGuardEligibility.Decision eligibility = getNetworkProtectionEligibility();
         if (!eligibility.eligible()) return networkProtectionEligibilityText(eligibility.reason());
@@ -1541,7 +1552,7 @@ public class PlayerManager implements ParseCallback {
     }
 
     public String getSpeedText() {
-        return SPEED_FORMAT.format(getSpeed());
+        return SPEED_FORMAT.format(getRequestedSpeed());
     }
 
     /**
@@ -2370,6 +2381,7 @@ public class PlayerManager implements ParseCallback {
 
     public void setPlaybackForeground(boolean foreground) {
         playbackForeground = foreground;
+        if (!foreground) cancelTemporarySpeed("background");
         if (!foreground || pendingExoDecoderResourceRecovery == null) return;
         ExoDecoderResourceRecovery recovery = pendingExoDecoderResourceRecovery;
         pendingExoDecoderResourceRecovery = null;
@@ -2381,25 +2393,73 @@ public class PlayerManager implements ParseCallback {
     }
 
     public String setSpeed(float speed) {
+        // onPrepare synchronously restores history during the gesture's own audio rebuild.
+        if (speedChangeAudioRebuildInProgress && temporarySpeedToken != 0
+                && Math.abs(speed - userPlaybackSpeed) < 0.001f) return getSpeedText();
         speedToggleState.clear();
         return applySpeed(speed);
     }
 
+    /** Starts a gesture-only override. The opaque token belongs only to this manager. */
+    public long beginTemporarySpeed(float speed) {
+        if (!canSetSpeed(speed) || !player.isPlaying()) return 0;
+        long token;
+        do { token = TEMPORARY_SPEED_TOKENS.incrementAndGet(); } while (token == 0);
+        temporarySpeedToken = token;
+        temporaryPlaybackSpeed = speed;
+        speedRequestGeneration++;
+        disableRealtimeSubtitleForSpeed(speed);
+        resetNetworkProtectionSession("temporary-speed");
+        return temporarySpeedToken == token ? token : 0;
+    }
+
+    /** Releasing an absent, foreign, superseded or already released gesture is a no-op. */
+    public void endTemporarySpeed(long token) {
+        if (token == 0 || token != temporarySpeedToken) return;
+        cancelTemporarySpeed("temporary-speed-end");
+    }
+
+    private boolean clearTemporarySpeed() {
+        boolean active = temporarySpeedToken != 0;
+        temporarySpeedToken = 0;
+        temporaryPlaybackSpeed = Float.NaN;
+        if (active) exoSpeedRestoreState.deferSpeed(userPlaybackSpeed);
+        speedRequestGeneration++;
+        return active;
+    }
+
+    private void cancelTemporarySpeed(String reason) {
+        if (!clearTemporarySpeed()) return;
+        resetNetworkProtectionSession(reason);
+        if (Math.abs(userPlaybackSpeed - 1f) < 0.001f) scheduleNetworkProtection(0);
+    }
+
+    private boolean canSetSpeed(float speed) {
+        return speed > 0 && !Float.isInfinite(speed) && !Float.isNaN(speed)
+                && player != null && player.isCommandAvailable(Player.COMMAND_SET_SPEED_AND_PITCH);
+    }
+
     private String applySpeed(float speed) {
-        if (!player.isCommandAvailable(Player.COMMAND_SET_SPEED_AND_PITCH)) return getSpeedText();
+        if (!canSetSpeed(speed)) return getSpeedText();
+        clearTemporarySpeed();
+        disableRealtimeSubtitleForSpeed(speed);
+        if (Math.abs(speed - userPlaybackSpeed) >= 0.001f) {
+            invalidatePlaybackProfileAssessments(
+                    PlaybackProfileAbCoordinator.InvalidationReason.USER_SPEED);
+        }
+        previousUserPlaybackSpeed = userPlaybackSpeed;
+        userPlaybackSpeed = speed;
+        resetNetworkProtectionSession("user-speed");
+        if (Math.abs(speed - 1f) < 0.001f) scheduleNetworkProtection(0);
+        return getSpeedText();
+    }
+
+    private void disableRealtimeSubtitleForSpeed(float speed) {
         RealtimeSubtitleController realtime = RealtimeSubtitleController.get();
         if (Math.abs(speed - 1f) > 0.001f && (realtime.isEnabled() || realtime.isPreparing())) {
             realtime.disable();
             Notify.show(R.string.subtitle_realtime_speed_disabled);
         }
-        if (Math.abs(speed - userPlaybackSpeed) >= 0.001f) {
-            invalidatePlaybackProfileAssessments(
-                    PlaybackProfileAbCoordinator.InvalidationReason.USER_SPEED);
-        }
-        userPlaybackSpeed = speed;
-        resetNetworkProtectionSession("user-speed");
-        if (Math.abs(speed - 1f) < 0.001f) scheduleNetworkProtection(0);
-        return getSpeedText();
     }
 
     private void applyEffectiveSpeed(float speed, String reason) {
@@ -2428,9 +2488,22 @@ public class PlayerManager implements ParseCallback {
     private boolean prepareExoAudioForSpeed(float speed, float current, String reason) {
         if (!(engine instanceof ExoPlayerEngine exo)) return false;
         Player expectedPlayer = player;
+        int expectedPrepare = prepareSeq;
+        long expectedRequest = ++speedRequestGeneration;
+        boolean temporary = temporarySpeedToken != 0;
+        float rejectedRegularSpeed = "user-speed".equals(reason) ? previousUserPlaybackSpeed : userPlaybackSpeed;
         if (exo.applyPlaybackParametersForSpeed(player.getPlaybackParameters().withSpeed(speed), () -> {
-            if (player != expectedPlayer || engine != exo) return;
-            userPlaybackSpeed = player.getPlaybackParameters().speed;
+            if (player != expectedPlayer || engine != exo || prepareSeq != expectedPrepare
+                    || speedRequestGeneration != expectedRequest) return;
+            if (temporary) {
+                cancelTemporarySpeed("temporary-speed-rejected");
+            } else {
+                // Actual parameters can still contain the just-ended gesture's speed.
+                userPlaybackSpeed = rejectedRegularSpeed;
+                if (Math.abs(player.getPlaybackParameters().speed - rejectedRegularSpeed) >= 0.001f) {
+                    setActualPlaybackSpeed(rejectedRegularSpeed);
+                }
+            }
             networkProtectionSpeed = 1f;
             Notify.show(R.string.error_play_stage_audio_output);
         })) return true;
@@ -2466,10 +2539,11 @@ public class PlayerManager implements ParseCallback {
         networkProtectionSupportedSpeed = 1f;
         networkProtectionMediaBitrate = 0;
         networkProtectionExperimentToken = null;
-        if (isExo() && exoSpeedRestoreState.deferSpeed(userPlaybackSpeed)) {
-            if (SpiderDebug.isEnabled()) SpiderDebug.log("player", "exo speed deferred target=%.2f reason=%s", userPlaybackSpeed, reason);
+        float targetSpeed = getRequestedSpeed();
+        if (isExo() && exoSpeedRestoreState.deferSpeed(targetSpeed)) {
+            if (SpiderDebug.isEnabled()) SpiderDebug.log("player", "exo speed deferred target=%.2f reason=%s", targetSpeed, reason);
         } else {
-            applyEffectiveSpeed(userPlaybackSpeed, reason);
+            applyEffectiveSpeed(targetSpeed, reason);
         }
     }
 
@@ -2482,7 +2556,7 @@ public class PlayerManager implements ParseCallback {
                         PlaybackExperimentPolicy.Action.EXO_NETWORK_SPEED),
                 player != null && isExo(),
                 isVod(),
-                Math.abs(userPlaybackSpeed - 1f) < 0.001f,
+                temporarySpeedToken == 0 && Math.abs(userPlaybackSpeed - 1f) < 0.001f,
                 player != null && player.isCommandAvailable(Player.COMMAND_SET_SPEED_AND_PITCH),
                 PlayerSetting.isTunnel(),
                 audioOutputMode));
@@ -2655,7 +2729,7 @@ public class PlayerManager implements ParseCallback {
     }
 
     private String toggleSpeed(float normalSpeed, float fallbackSpeed) {
-        if (!player.isCommandAvailable(Player.COMMAND_SET_SPEED_AND_PITCH)) return getSpeedText();
+        if (player == null || !player.isCommandAvailable(Player.COMMAND_SET_SPEED_AND_PITCH)) return getSpeedText();
         return applySpeed(speedToggleState.next(getSpeed(), normalSpeed, PlayerSetting.getSpeed(), fallbackSpeed));
     }
 
@@ -2804,6 +2878,7 @@ public class PlayerManager implements ParseCallback {
     }
 
     public void pause() {
+        cancelTemporarySpeed("pause");
         invalidatePlaybackProfileAssessments(
                 PlaybackProfileAbCoordinator.InvalidationReason.PAUSED);
         player.pause();
@@ -2812,6 +2887,7 @@ public class PlayerManager implements ParseCallback {
     }
 
     public void stop() {
+        cancelTemporarySpeed("stop");
         timeshift.clear();
         stopSubtitlePlayback();
         stopNativeAudioSession();
@@ -2821,6 +2897,7 @@ public class PlayerManager implements ParseCallback {
     }
 
     public void clearMediaItems() {
+        cancelTemporarySpeed("clear-media-items");
         timeshift.clear();
         stopSubtitlePlayback();
         engine.cancelPendingPrepare();
@@ -2922,6 +2999,7 @@ public class PlayerManager implements ParseCallback {
     }
 
     public void clear() {
+        cancelTemporarySpeed("clear");
         resetKnownDuration();
         timeshift.clear();
         stopSubtitlePlayback();
@@ -3003,7 +3081,8 @@ public void resetTrack(int type) {
         waitingLutBeforePlay = false;
         applySubtitleStyle();
         startWithProxy(target, position, wasPlayWhenReady);
-        if (speed != 1f) setSpeed(speed);
+        if (speedChangeAudioRebuildInProgress) resetNetworkProtectionSession("speed-audio-rebuild");
+        else if (speed != 1f) setSpeed(speed);
         setRepeatOne(repeat);
         App.post(runnable, Constant.TIMEOUT_PLAY);
         callback.onPrepare();
@@ -3369,6 +3448,7 @@ public void resetTrack(int type) {
     }
 
     private void rebuildPlayer(boolean resetVideoSurface) {
+        if (!speedChangeAudioRebuildInProgress) clearTemporarySpeed();
         stopSubtitleTranslation();
         stopNativeAudioSession();
         player = engine.rebuild(listener);
@@ -7192,6 +7272,7 @@ public void resetTrack(int type) {
     }
 
     private PlayerEngine buildEngine(int type, int decode) {
+        if (!speedChangeAudioRebuildInProgress) clearTemporarySpeed();
         if (type != PlayerSetting.EXO) {
             exoSpeedRestoreState.clear();
             mediaSignals.detachPipeline();
@@ -7221,6 +7302,7 @@ public void resetTrack(int type) {
     }
 
     public void start(PlaySpec spec, long timeout, boolean playWhenReady, long positionMs) {
+        cancelTemporarySpeed("replace-start");
         mediaSession.begin(0L);
         timeshift.clear();
         playWhenReady = consumeManualEpisodeStart(playWhenReady);
@@ -7259,6 +7341,7 @@ public void resetTrack(int type) {
 
     public void parse(String key, Result result, boolean useParse, MediaMetadata metadata,
                       boolean playWhenReady, long positionMs) {
+        cancelTemporarySpeed("replace-parse");
         mediaSession.begin(0L);
         timeshift.clear();
         playWhenReady = consumeManualEpisodeStart(playWhenReady);
@@ -7532,7 +7615,7 @@ public void resetTrack(int type) {
             return;
         }
         float actualSpeed = player.getPlaybackParameters().speed;
-        float targetSpeed = getSpeed();
+        float targetSpeed = getRequestedSpeed();
         // Avoid configuring MediaCodec with an accelerated operating rate on affected Android TV decoders.
         setActualPlaybackSpeed(exoSpeedRestoreState.beginPrepare(generation, targetSpeed));
         if (SpiderDebug.isEnabled()) SpiderDebug.log("player", "exo speed prepare generation=%d target=%.2f previous=%.2f", generation, targetSpeed, actualSpeed);
@@ -7634,6 +7717,7 @@ public void resetTrack(int type) {
     }
 
     private void runWithProxy(PlaySpec source, ProxyPlaybackAction action) {
+        if (!speedChangeAudioRebuildInProgress) cancelTemporarySpeed("media-prepare");
         ProxyStreamRegistration previousProxyRegistration = multiThreadProxyRegistration;
         PreparedProxyPlayback prepared = prepareProxyPlayback(source);
         try {
@@ -8741,6 +8825,7 @@ public void resetTrack(int type) {
     }
 
     private void beginPlaybackTrace(String reason, boolean finishCurrentSession) {
+        cancelTemporarySpeed("replace-" + reason);
         resetSubtitleTranslation();
         if (finishCurrentSession) {
             endPlaybackTelemetrySession("replace-" + reason);
@@ -10110,6 +10195,7 @@ public void resetTrack(int type) {
 
         @Override
         public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) {
+            if (!playWhenReady && !speedChangeAudioRebuildInProgress) cancelTemporarySpeed("play-when-ready");
             timeshift.onPlaybackPlayStateChanged(playWhenReady, player != null && player.isPlaying());
         }
 
@@ -10174,6 +10260,8 @@ public void resetTrack(int type) {
                 networkProtectionReason = "buffering-hold";
             } else {
                 cancelBufferingStallWatchdog();
+                if (!speedChangeAudioRebuildInProgress
+                        && (state == Player.STATE_IDLE || state == Player.STATE_ENDED)) clearTemporarySpeed();
                 resetNetworkProtectionSession(state == Player.STATE_ENDED ? "ended" : "inactive");
             }
             recordBufferingState(state);

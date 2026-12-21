@@ -16,12 +16,40 @@ public class TmdbDetailSameTitleDisambiguationWiringTest {
             Paths.get("src/main/java/com/fongmi/android/tv/ui/activity/TmdbDetailActivity.java");
 
     @Test
-    public void preVodExactTieDefersLiveActionVsAnimationAndTvConflicts() throws Exception {
+    public void preVodDefersAllExactTiesIncludingAnimationAndTvConflicts() throws Exception {
         String source = Files.readString(SOURCE, StandardCharsets.UTF_8);
-        String body = methodBody(source, "private boolean shouldAcceptFirstExactTmdbCandidate(");
+        String body = methodBody(source, "private TmdbItem chooseStrictTmdbMatch(");
 
         assertFalse(body.isEmpty());
-        assertTrue(body.contains("TmdbMatchPolicy.shouldDeferPreVodExactTie(best.item, second.item)"));
+        assertFalse(body.contains("shouldAcceptFirstExactTmdbCandidate"));
+        assertTrue(body.contains("gap >= 50"));
+    }
+
+    @Test
+    public void incompleteDetailsMustNotPromoteAnotherCandidate() throws Exception {
+        String source = Files.readString(SOURCE, StandardCharsets.UTF_8);
+        for (String method : java.util.List.of("chooseTmdbBundle", "chooseSmartTmdbBundle")) {
+            String body = methodBody(source, "private TmdbBundle " + method + "(");
+            assertFalse(method, body.contains("if (detail == null) continue;"));
+            assertTrue(method, body.contains("completeDetails ? detail : null"));
+            assertTrue(method, body.contains("isTmdbAnimation(candidate.item, detail)"));
+            assertTrue(method, body.contains("isTmdbAnimation(candidate.item, scoringDetail)"));
+            assertTrue(method, body.contains("episodeCountScore(episodeEvidence, candidate.item, scoringDetail)"));
+        }
+    }
+
+    @Test
+    public void unresolvedSeasonYearMustBlockBothAutomaticAcceptancePaths() throws Exception {
+        String source = Files.readString(SOURCE, StandardCharsets.UTF_8);
+        for (String signature : java.util.List.of("private TmdbItem chooseStrictTmdbMatch(",
+                "private TmdbBundle chooseTmdbBundle(")) {
+            String body = methodBody(source, signature);
+            int guard = body.indexOf("if (pool.unresolvedSeasonYear()) return null;");
+            assertTrue(signature, guard >= 0 && guard < body.indexOf("candidates.isEmpty()"));
+        }
+        String score = methodBody(source, "private TmdbCandidatePool scoreTmdbCandidates(");
+        assertTrue(score.contains("Arrays.stream(seasonDetails).anyMatch(Objects::isNull)"));
+        assertTrue(score.contains("new TmdbCandidatePool(candidates, unresolvedSeasonYear)"));
     }
 
     @Test
@@ -40,6 +68,7 @@ public class TmdbDetailSameTitleDisambiguationWiringTest {
         assertTrue(smart.contains("TmdbMatchPolicy.animationKindScore("));
         assertTrue(smart.contains("TmdbMatchPolicy.episodeCountScore("));
         assertTrue(smart.contains("!hasAnimationConflict && isUniqueNewest(best, scored, sourceYear)"));
+        assertTrue(smart.contains("gap > 0 && completeDetails"));
         assertTrue(smart.contains("TmdbMatchPolicy.activeBroadcastYearBonus("));
 
         String complete = methodBody(source, "private void completeTmdbLoad(");
