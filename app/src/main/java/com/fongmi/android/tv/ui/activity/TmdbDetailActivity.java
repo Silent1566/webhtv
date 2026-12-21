@@ -2730,6 +2730,20 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
                     if (loadedVod != null && loadedVod.getSite() == null) {
                         loadedVod.setSite(VodConfig.get().getSite(key));
                     }
+                    if (loadedVod != null && getIntent().getBooleanExtra(EXTRA_RESUME_FROM_HISTORY, false)
+                            && !com.fongmi.android.tv.history.HistoryShareDetailPolicy.matchesWork(loadedVod, title, "", initialTmdbItem)) {
+                        Vod recovered = recoverMismatchedHistoryVod(key, title, initialTmdbItem);
+                        if (recovered != null) {
+                            loadedVod = recovered;
+                            getIntent().removeExtra(EXTRA_RESUME_FROM_HISTORY);
+                            SpiderDebug.log("history-share-recover", "recovered key=%s id=%s name=%s", key, recovered.getId(), recovered.getName());
+                        }
+                    }
+                    if (loadedVod != null && com.fongmi.android.tv.ui.helper.ShareChapterPolicy.isMultiChapterFlags(loadedVod.getFlags(), false)) {
+                        List<Flag> sortedFlags = com.fongmi.android.tv.ui.helper.ShareChapterPolicy.sortDisplayChapters(loadedVod.getFlags());
+                        loadedVod.getFlags().clear();
+                        loadedVod.getFlags().addAll(sortedFlags);
+                    }
                 }
             } catch (Throwable e) {
                 error = e.getMessage();
@@ -13213,9 +13227,51 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
     private void onInlineSearchItemClick(Vod item) {
         if (item == null) return;
         closeInlineSearch();
+        if (item.isFolder()) {
+            openInlineSearchFolder(item);
+            return;
+        }
         Site site = VodConfig.get().getSite(item.getSiteKey());
         if (site == null || site.isEmpty()) return;
         switchSourceDetail(site, item, matchedTmdbItem);
+    }
+
+    private void openInlineSearchFolder(Vod item) {
+        if (item == null || TextUtils.isEmpty(item.getSiteKey())) return;
+        String className = Util.isMobile()
+                ? "com.fongmi.android.tv.ui.activity.FolderActivity"
+                : "com.fongmi.android.tv.ui.activity.VodActivity";
+        try {
+            Class<?> target = Class.forName(className);
+            target.getMethod("start", Activity.class, String.class, Result.class)
+                    .invoke(null, this, item.getSiteKey(), Result.folder(item));
+        } catch (Throwable e) {
+            SpiderDebug.log("tmdb-inline", "open folder failed class=%s err=%s", className, e.getClass().getSimpleName());
+        }
+    }
+
+    @Nullable
+    private Vod recoverMismatchedHistoryVod(String siteKey, String expectedTitle, @Nullable TmdbItem expected) {
+        if (TextUtils.isEmpty(siteKey) || TextUtils.isEmpty(expectedTitle)) return null;
+        Site site = VodConfig.get().getSite(siteKey);
+        if (site == null || site.isEmpty() || !site.isSearchable()) return null;
+        try {
+            Result searchResult = SiteApi.searchContent(site, expectedTitle, false, "1");
+            if (searchResult == null || searchResult.getList().isEmpty()) return null;
+            Vod uniqueVod = com.fongmi.android.tv.history.HistoryShareDetailPolicy.findUniqueVod(
+                    searchResult.getList(), expectedTitle, "", expected);
+            if (uniqueVod == null || TextUtils.isEmpty(uniqueVod.getId())) return null;
+            Result detailResult = SiteApi.detailContent(siteKey, uniqueVod.getId());
+            if (detailResult == null || detailResult.getList().isEmpty()) return null;
+            Vod detailVod = detailResult.getVod();
+            if (detailVod == null || !com.fongmi.android.tv.history.HistoryShareDetailPolicy.matchesWork(detailVod, expectedTitle, "", expected)) {
+                return null;
+            }
+            if (detailVod.getSite() == null) detailVod.setSite(site);
+            return detailVod;
+        } catch (Throwable ignored) {
+            return null;
+        }
     }
 
     private void closeInlineSearch() {
