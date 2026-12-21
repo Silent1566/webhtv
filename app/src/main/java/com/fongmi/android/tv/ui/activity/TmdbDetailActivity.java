@@ -7207,7 +7207,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
             } catch (Throwable e) {
                 SpiderDebug.log("tmdb-video", "standalone related failed media=%s id=%d season=%d episode=%d error=%s", item.getMediaType(), item.getTmdbId(), requestSeasonNumber, requestEpisodeNumber, e.getMessage());
             }
-            List<TmdbVideo> result = loaded;
+            List<TmdbVideo> result = deduplicateRelatedVideos(loaded);
             runOnUiThread(() -> {
                 if (generation != loadGeneration || videoGeneration != relatedVideoGeneration || !contextKey.equals(relatedVideoContextKey) || !isSameTmdbItem(item, matchedTmdbItem)) return;
                 relatedVideoLoading = false;
@@ -7216,6 +7216,30 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
                 bindTmdbSection();
             });
         });
+    }
+
+    private List<TmdbVideo> deduplicateRelatedVideos(List<TmdbVideo> videos) {
+        List<TmdbVideo> dedup = new ArrayList<>();
+        if (videos == null || videos.isEmpty()) return dedup;
+        java.util.Set<String> seen = new java.util.LinkedHashSet<>();
+        for (TmdbVideo video : videos) {
+            if (video == null) continue;
+            String id = com.fongmi.android.tv.metadata.RelatedVideoPolicy.normalizeIdentity(video.getId(), video.getKey(), video.getName());
+            if (!id.isEmpty() && seen.add(id)) dedup.add(video);
+        }
+        return dedup;
+    }
+
+    List<com.fongmi.android.tv.ui.helper.MediaSpecBadgePolicy.Badge> resolveCurrentSourceMediaSpecs() {
+        List<String> sources = new ArrayList<>();
+        if (selectedFlag != null && !TextUtils.isEmpty(selectedFlag.getFlag())) sources.add(selectedFlag.getFlag());
+        if (selectedEpisode != null) {
+            if (!TextUtils.isEmpty(selectedEpisode.getName())) sources.add(selectedEpisode.getName());
+            String filename = com.fongmi.android.tv.ui.helper.MediaSpecBadgePolicy.mediaSpecFilename(selectedEpisode.getUrl());
+            if (!TextUtils.isEmpty(filename)) sources.add(filename);
+        }
+        if (vod != null && !TextUtils.isEmpty(vod.getRemarks())) sources.add(vod.getRemarks());
+        return com.fongmi.android.tv.ui.helper.MediaSpecBadgePolicy.parseSourceMediaSpecs(sources);
     }
 
     private void bindTmdbSection() {

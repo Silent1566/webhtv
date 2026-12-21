@@ -38,5 +38,5 @@
 
 ## 未覆盖与回滚
 
-- 本次交付纯策略层与完整单测，真实 MPV 滤镜/着色器挂载与 UI 徽章渲染留待后续统一设备接入验证。
+- `pc-borrow-b4-wiring` 已完成四项策略接线：`MpvPlayerEngine.applyAudioEnhancement`（读取 `audio-out-params/format` 直通跳过并写入 `af`）、`MpvPlayerEngine.applyAnime4kShaders`（白名单校验并写入 `glsl-shaders` 且异常清空）、`TmdbDetailActivity.deduplicateRelatedVideos`（相关视频规范化去重）与 `TmdbDetailActivity.resolveCurrentSourceMediaSpecs`（线路/选集/文件名/备注解析来源规格）；`PcBorrowB4WiringTest` 双端通过。
 - 无数据迁移。出现异常时整笔 `git revert` 本任务提交，并使用 `recovery/pc-borrow-b3/...` 本地注释标签定位。
