@@ -14,6 +14,7 @@ import com.github.catvod.crawler.diagnostics.DiagnosticReport;
 import com.github.catvod.crawler.diagnostics.DiagnosticAccess;
 import com.github.catvod.crawler.diagnostics.DiagnosticCapture;
 import com.fongmi.android.tv.player.DiagnosticControls;
+import com.fongmi.android.tv.ui.debug.DebugLogShareAccess;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonObject;
 
@@ -38,6 +39,14 @@ public class DebugLogs implements Process {
 
     @Override
     public Response doResponse(IHTTPSession session, String url, Map<String, String> files) {
+        boolean sharePage = "/debug/logs".equals(url) && session.getMethod() == NanoHTTPD.Method.GET
+                && DebugLogShareAccess.tokenValid(session.getParms().get(DebugLogShareAccess.QUERY_PARAMETER), System.currentTimeMillis());
+        if (isShareProtected(url) && !DebugLogStore.isCrashSession()
+                && !DebugLogShareAccess.isLoopbackAddress(session.getRemoteIpAddress())
+                && !sharePage && !DebugLogShareAccess.authorize(session)) {
+            return noCache(NanoHTTPD.newFixedLengthResponse(Response.Status.FORBIDDEN, NanoHTTPD.MIME_PLAINTEXT,
+                    "局域网日志访问已关闭或已过期，请在应用内重新授权 15 分钟"), null);
+        }
         if (url.startsWith("/debug/diagnose")) return diagnose();
         if (url.startsWith("/debug/diag/")) return diagnosticAction(session, url, files);
         if (url.startsWith("/debug/enable") || url.startsWith("/debug/disable") || url.startsWith("/debug/clear")) {
@@ -60,7 +69,7 @@ public class DebugLogs implements Process {
         if (url.startsWith("/debug/stream")) return stream(session);
         if (url.startsWith("/debug/mpd")) return mpd();
         if (url.startsWith("/debug/logs.txt")) return download();
-        return page();
+        return sharePage ? pageWithShareCookie() : page();
     }
 
     private Response mpd() {
@@ -75,6 +84,19 @@ public class DebugLogs implements Process {
     private Response page() {
         Response response = NanoHTTPD.newFixedLengthResponse(Response.Status.OK, "text/html; charset=utf-8", html());
         return noCache(response, null);
+    }
+
+    private Response pageWithShareCookie() {
+        Response response = NanoHTTPD.newFixedLengthResponse(Response.Status.OK, "text/html; charset=utf-8", html());
+        response.addHeader("Set-Cookie", DebugLogShareAccess.setCookieHeader());
+        return noCache(response, null);
+    }
+
+    private boolean isShareProtected(String url) {
+        return url.startsWith("/debug/diagnose") || url.startsWith("/debug/diag/") || url.startsWith("/debug/logs")
+                || url.startsWith("/debug/mpd") || url.startsWith("/debug/stream")
+                || url.startsWith("/debug/clear") || url.startsWith("/debug/enable")
+                || url.startsWith("/debug/disable");
     }
 
     private Response download() {
@@ -316,7 +338,7 @@ public class DebugLogs implements Process {
                 + "if(r.tag==='webview'||r.tag==='webview-parse'||r.tag==='webhome-webview'){e.kind='webview';e.state=(low.includes('error')||low.includes('gone')||low.includes('crash'))?'err':'ok';e.badge='WebView';e.title=r.msg.includes('provider')?'当前 WebView 内核':r.msg.includes('resource error')?'网页资源加载失败':r.msg.includes('page finished')?'网页加载完成':r.msg.includes('page started')?'网页开始加载':'WebView 事件';e.detail=r.msg;return e}"
                 + "if(r.tag&&r.tag.startsWith('webhome')){e.kind='webhome';e.state=r.msg.includes('-> 200')||r.msg.includes('invoke')?'ok':'raw';e.badge='WebHome';e.title=r.tag==='webhome-net'?(r.msg.includes('->')?'WebHome 网络响应':'WebHome 网络请求'):'WebHome 开放能力调用';e.detail=r.msg;return e}"
                 + "if(['home','homeVideo','category','detail','search','action'].includes(r.tag)){e.kind='api';e.state='raw';e.badge='站源';e.title=r.tag==='search'?'站源搜索':r.tag==='detail'?'站源详情':r.tag==='category'?'站源分类':r.tag==='action'?'站源动作':'站源首页';e.detail=r.msg;return e}"
-                + "if(r.tag==='SpiderDebug'){e.kind='api';e.state=low.includes('成功')||low.includes('通过')?'ok':'raw';e.badge='接口';e.title=low.includes('代理程序')?'接口代理程序':'接口插件日志';e.detail=r.msg;return e}"
+                + "if(r.tag==='SpiderDebug'){e.kind='api';const m=/^\\[(DEBUG|INFO|WARN|WARNING|ERROR|FATAL|STDERR)\\] ?/.exec(r.msg);const lv=m?m[1]:'';e.state=lv==='ERROR'||lv==='FATAL'?'err':lv==='WARN'||lv==='WARNING'?'warn':lv==='STDERR'?'raw':lv?'ok':(low.includes('成功')||low.includes('通过')?'ok':'raw');e.badge='接口';e.title=(low.includes('代理程序')?'接口代理程序':'接口插件日志')+(lv==='STDERR'?' 标准错误流':lv?' · '+lv:'');e.detail=m?r.msg.slice(m[0].length):r.msg;return e}"
                 + "if(r.tag==='proxy'&&r.msg.includes('app proxy enabled')){e.kind='proxy';e.state='ok';e.badge='代理';e.title='壳代理已启用';e.detail='已加载 '+part(r.msg,'rules=')+' 条规则，默认代理 '+part(r.msg,'defaultUrl=');return e}"
                 + "if(r.tag==='proxy'&&r.msg.includes('app proxy disabled')){e.kind='proxy';e.state='warn';e.badge='代理';e.title='壳代理已关闭';e.detail='配置仍可保留，但当前不会代理请求';return e}"
                 + "if(r.tag==='proxy'&&r.msg.includes('select hit')){e.kind='proxy';e.state='ok';e.badge='代理命中';e.title='请求命中壳代理';e.detail=(part(r.msg,'host=')||part(r.msg,'uri='))+' 命中规则 '+(part(r.msg,'rule=')||'-')+'，使用 '+proxyName(r.msg);return e}"

@@ -5,6 +5,7 @@ import com.fongmi.android.tv.service.IntroSkipService.Segment;
 
 import org.junit.Test;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
@@ -106,6 +107,62 @@ public class IntroSkipPlaybackStateTest {
 
         assertTrue(playback.isSegmentHandled(theIntroDb));
         assertFalse("另一家 provider 的片尾不能被连带标记为已处理", playback.isSegmentHandled(introDb));
+    }
+
+    /**
+     * 片中段（片内广告）永远是有界 seek：它就算贴着文件结尾，跳过也不等于「本集看完」。
+     */
+    @Test
+    public void midRollAdvertisementNeverCountsAsEndingTheEpisode() {
+        Segment ad = IntroSkipService.parseTodb(
+                "{\"items\":[{\"version_id\":1,\"version_runtime\":1500,\"marker\":["
+                        + "{\"marker_id\":2,\"marker_type\":\"advertisement\",\"time_start\":1300,\"time_end\":1499}]}]}",
+                1_500_000)
+                .getMiddles().get(0);
+
+        assertFalse(IntroSkipPlayback.endsWithFile(ad, 1_500_000));
+    }
+
+    @Test
+    public void postCreditsReachingFileEndCountsAsEndingTheEpisode() {
+        Segment post = IntroSkipService.parseIntroDb(
+                "{\"post_credits\":{\"start_ms\":1380000,\"end_ms\":1499000}}", 1_500_000)
+                .getEndings().get(0);
+
+        assertTrue(IntroSkipPlayback.endsWithFile(post, 1_500_000));
+    }
+
+    @Test
+    public void preloadEndingUsesOnlyEndingSegmentsThatEndWithFile() {
+        var openOutro = IntroSkipService.parseTodb(
+                "{\"items\":[{\"version_id\":1,\"version_runtime\":2985,\"marker\":["
+                        + "{\"marker_id\":1,\"marker_type\":\"outro\",\"time_start\":2832,\"time_end\":2985}]}]}",
+                2_985_600);
+        assertEquals(153_600L, IntroSkipPlayback.preloadEndingMsForPlan(openOutro, 2_985_600L, 0L, seg -> true, seg -> false));
+        assertEquals(0L, IntroSkipPlayback.preloadEndingMsForPlan(openOutro, 2_985_600L, 0L, seg -> true, seg -> true));
+        var boundedOutro = IntroSkipService.parseTheIntroDb(
+                "{\"tmdb_id\":1,\"type\":\"tv\",\"credits\":[{\"start_ms\":2500000,\"end_ms\":2600000}]}",
+                2_900_000);
+        assertEquals(0L, IntroSkipPlayback.preloadEndingMsForPlan(boundedOutro, 2_900_000L, 0L, seg -> true, seg -> false));
+    }
+
+    @Test
+    public void cachedOpeningLookupReturnsStartPointOnlyForStartAnchoredIntro() {
+        var introAtStart = IntroSkipService.parseTodb(
+                "{\"items\":[{\"version_id\":1,\"version_runtime\":2756,\"marker\":["
+                        + "{\"marker_id\":1,\"marker_type\":\"intro\",\"time_start\":0,\"time_end\":133}]}]}",
+                0);
+        assertEquals(133_000L, IntroSkipPlayback.openingOffsetMsForPlan(introAtStart, seg -> true));
+        var coldOpenIntro = IntroSkipService.parseIntroDb(
+                "{\"intro\":{\"start_sec\":300,\"end_sec\":390}}", 0);
+        assertEquals(0L, IntroSkipPlayback.openingOffsetMsForPlan(coldOpenIntro, seg -> true));
+    }
+
+    @Test
+    public void durationAwareCacheCheckOnlyAllowsPreloadRefreshWhenDurationIsMissing() {
+        assertFalse(IntroSkipService.hasDurationAwareCache(0L, 2_835_400L));
+        assertTrue(IntroSkipService.hasDurationAwareCache(2_835_400L, 2_835_400L));
+        assertTrue(IntroSkipService.hasDurationAwareCache(0L, 0L));
     }
 
     private static Segment segment() {

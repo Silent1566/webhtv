@@ -7,28 +7,33 @@ import com.github.catvod.crawler.Spider;
 import com.github.catvod.crawler.SpiderDebug;
 
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 public class JsLoader {
 
-    private final ConcurrentHashMap<String, Spider> spiders;
+    private final SpiderRegistry spiders;
     private final Loader loader;
+    private final Module module;
+    private final JarLoader jars;
     private volatile String recent;
 
     public JsLoader() {
-        spiders = new ConcurrentHashMap<>();
-        loader = new Loader();
+        this(null, null);
     }
 
-    public void clear() {
-        try {
-            SpiderCleanup.destroy("js-loader", spiders);
-            Module.get().clear();
-        } finally {
-            spiders.clear();
-            recent = null;
-        }
+    JsLoader(JarLoader jars, JsLoader previous) {
+        this.jars = jars;
+        spiders = new SpiderRegistry();
+        loader = previous == null ? new Loader() : previous.loader;
+        module = new Module();
     }
+
+    Runnable retire() {
+        Runnable cleanup = spiders.retire();
+        recent = null;
+        return () -> { try { cleanup.run(); } finally { module.clear(); } };
+    }
+
+    public void clear() { retire().run(); }
 
     public void setRecent(String recent) {
         setRecent("", recent);
@@ -41,12 +46,14 @@ public class JsLoader {
      * 要么命中激活配置里同名站源的实例。空命名空间等于改动前的裸 key。
      */
     public void setRecent(String namespace, String key) {
-        this.recent = BaseLoader.slot(namespace, key);
+        synchronized (spiders) {
+            if (!spiders.isClosed()) this.recent = BaseLoader.slot(namespace, key);
+        }
     }
 
     /** 缓存键可能带命名空间前缀；对外的"活动插件"仍按脚本自己的 key 报告。 */
     public java.util.Set<String> activeKeys() {
-        return com.fongmi.android.tv.api.loader.BaseLoader.baseKeys(spiders.keySet());
+        return BaseLoader.baseKeys(spiders.activeKeys());
     }
 
     public Spider getSpider(String key, String api, String ext, String jar) {
@@ -58,20 +65,22 @@ public class JsLoader {
      * 否则 A、B 两个配置的同名站点会互相串源。空命名空间等于原来的行为。
      */
     public Spider getSpider(String namespace, String key, String api, String ext, String jar) {
-        return SpiderInit.load(spiders, BaseLoader.slot(namespace, key),
-                () -> loader.spider(api, BaseLoader.get().dex(jar)), spider -> {
-                spider.siteKey = key;
-                spider.init(App.get(), ext);
+        String slot = BaseLoader.slot(namespace, key);
+        return spiders.get(slot,
+                () -> loader.spider(api, jars != null ? jars.dex(jar) : BaseLoader.get().dex(jar), module), spider -> {
+                    spider.siteKey = key;
+                    spider.init(App.get(), ext);
                 }, e -> {
-                SpiderDebug.log("JsLoader", "JS spider init failed: key=%s api=%s", key, api);
-                SpiderDebug.log("JsLoader", e);
-                e.printStackTrace();
+                    SpiderDebug.log("JsLoader", "JS spider init failed: key=%s api=%s", key, api);
+                    SpiderDebug.log("JsLoader", e);
+                    e.printStackTrace();
                 });
     }
 
     public Object[] proxy(Map<String, String> params) throws Exception {
-        if (recent == null) return null;
-        Spider spider = spiders.get(recent);
+        String key = recent;
+        if (key == null) return null;
+        Spider spider = spiders.getIfPresent(key);
         return spider != null ? spider.proxy(params) : null;
     }
 }

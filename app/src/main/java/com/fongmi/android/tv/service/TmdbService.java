@@ -26,6 +26,9 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.time.Clock;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Collections;
@@ -57,6 +60,35 @@ public class TmdbService {
     private static final long CN_ON_AIR_SEASON_CACHE_TTL = DAY;
     private static final long AUTH_FAILURE_COOLDOWN = TimeUnit.MINUTES.toMillis(5);
     private static final Map<String, Long> AUTH_FAILURE_BLOCKS = new ConcurrentHashMap<>();
+
+    private final File calendarCacheRoot;
+    private final Clock calendarClock;
+
+    public TmdbService() { this(null, Clock.systemUTC()); }
+
+    TmdbService(File cacheRoot, Clock clock) {
+        calendarCacheRoot = cacheRoot; calendarClock = clock;
+    }
+
+    public enum CalendarOrigin { NETWORK, FRESH_CACHE, STALE_CACHE }
+
+    public static final class CalendarSeasonResult {
+        public final JsonObject body;
+        public final CalendarOrigin origin;
+        public final long cachedAtMillis, retryAtMillis;
+        public final String sanitizedError;
+        public CalendarSeasonResult(JsonObject body, CalendarOrigin origin, long cachedAtMillis, String sanitizedError, long retryAtMillis) {
+            this.body = body; this.origin = origin; this.cachedAtMillis = cachedAtMillis;
+            this.sanitizedError = sanitizedError == null ? "" : sanitizedError; this.retryAtMillis = retryAtMillis;
+        }
+    }
+
+    public static final class RateLimitException extends IOException {
+        public final long retryAtMillis;
+        public RateLimitException(long retryAtMillis) {
+            super("TMDB season request failed: HTTP 429"); this.retryAtMillis = retryAtMillis;
+        }
+    }
 
     public static final class AuthException extends IllegalStateException {
 
@@ -115,6 +147,110 @@ public class TmdbService {
             items.add(new TmdbItem(object.get("id").getAsInt(), mediaType, title, subtitle, string(object, "overview"), image(config.getImageBase(), posterPath), image(config.getBackdropBase(), backdropPath), "", voteAverage, language, country, genreIds));
         }
         return items;
+    }
+
+    /** Strict, uncached subject search for the generic people feature. */
+    public JsonObject peopleSearch(String keyword, @NonNull TmdbConfig config) throws Exception {
+        ensureReady(config);
+        if (keyword == null || keyword.trim().isEmpty()) throw new IllegalArgumentException("Missing TMDB query");
+        JsonObject object = requestPeopleJson(apiBuilder(config.getApiBase() + "/search/multi", config)
+                .addQueryParameter("language", requestLanguage(config))
+                .addQueryParameter("query", keyword.trim())
+                .addQueryParameter("include_adult", "false").build().toString(), config);
+        requirePeopleArray(object, "results");
+        return object;
+    }
+
+    public JsonObject peopleCredits(String id, String mediaType, @NonNull TmdbConfig config, String language) throws Exception {
+        requirePeopleId(id);
+        if (!"movie".equals(mediaType) && !"tv".equals(mediaType)) throw new IllegalArgumentException("Invalid TMDB media type");
+        ensureReady(config);
+        String endpoint = mediaType + "/" + id + ("tv".equals(mediaType) ? "/aggregate_credits" : "/credits");
+        JsonObject object = requestPeopleJson(apiBuilder(config.getApiBase() + "/" + endpoint, config).setQueryParameter("language", peopleLanguage(language)).build().toString(), config);
+        requirePeopleResponseId(object, id);
+        requirePeopleArray(object, "cast");
+        requirePeopleArray(object, "crew");
+        return object;
+    }
+
+    public JsonObject peoplePerson(String id, @NonNull TmdbConfig config, String language) throws Exception {
+        requirePeopleId(id);
+        ensureReady(config);
+        JsonObject object = requestPeopleJson(apiBuilder(config.getApiBase() + "/person/" + id, config)
+                .setQueryParameter("language", peopleLanguage(language)).build().toString(), config);
+        requirePeopleResponseId(object, id);
+        if (!object.has("name") || !object.get("name").isJsonPrimitive() || !object.get("name").getAsJsonPrimitive().isString() || object.get("name").getAsString().trim().isEmpty())
+            throw new IllegalStateException("Invalid TMDB person");
+        return object;
+    }
+
+    public JsonObject peoplePersonPhotos(String id, @NonNull TmdbConfig config, String language) throws Exception {
+        requirePeopleId(id);
+        ensureReady(config);
+        JsonObject object = requestPeopleJson(apiBuilder(config.getApiBase() + "/person/" + id + "/images", config).build().toString(), config);
+        requirePeopleResponseId(object, id);
+        requirePeopleArray(object, "profiles");
+        return object;
+    }
+
+    public JsonObject peoplePersonWorks(String id, @NonNull TmdbConfig config, String language) throws Exception {
+        requirePeopleId(id);
+        ensureReady(config);
+        JsonObject object = requestPeopleJson(apiBuilder(config.getApiBase() + "/person/" + id + "/combined_credits", config)
+                .setQueryParameter("language", peopleLanguage(language)).build().toString(), config);
+        requirePeopleResponseId(object, id);
+        requirePeopleArray(object, "cast");
+        requirePeopleArray(object, "crew");
+        return object;
+    }
+
+    protected Response executePeople(String url, TmdbConfig config) throws Exception {
+        return execute(url, config);
+    }
+
+    private JsonObject requestPeopleJson(String url, TmdbConfig config) throws Exception {
+        throwIfAuthBlocked(config);
+        try (Response response = executePeople(url, config)) {
+            if (Thread.currentThread().isInterrupted()) throw new CancellationException("TMDB request cancelled");
+            if (response == null) throw new IllegalStateException("Missing TMDB people response");
+            if (!response.isSuccessful()) throw httpFailure(config, response.code(), "TMDB people HTTP " + response.code());
+            if (response.body() == null) throw new IllegalStateException("Missing TMDB people response body");
+            String payload = response.body().string();
+            if (Thread.currentThread().isInterrupted()) throw new CancellationException("TMDB request cancelled");
+            JsonObject object;
+            try { object = requirePeopleObject(JsonParser.parseString(payload)); }
+            catch (RuntimeException e) { throw new IllegalStateException("Invalid TMDB people response"); }
+            return object;
+        }
+    }
+
+    private static String peopleLanguage(String language) {
+        return language == null || language.trim().isEmpty() ? "zh-CN" : language.trim();
+    }
+
+    private static void requirePeopleId(String id) {
+        if (id == null || !id.matches("[1-9][0-9]{0,17}")) throw new IllegalArgumentException("Invalid TMDB id");
+    }
+
+    private static void requirePeopleResponseId(JsonObject object, String id) {
+        JsonElement value = object.get("id");
+        if (value == null || !value.isJsonPrimitive() || !id.equals(value.getAsString()))
+            throw new IllegalStateException("Mismatched TMDB people identity");
+    }
+
+    private static JsonObject requirePeopleObject(JsonElement value) {
+        if (value == null || !value.isJsonObject()) throw new IllegalStateException("Invalid TMDB people object");
+        JsonObject object = value.getAsJsonObject();
+        for (String key : new String[]{"success", "status_code", "status_message", "error", "errors", "challenge"})
+            if (object.has(key)) throw new IllegalStateException("Rejected TMDB people response");
+        return object;
+    }
+
+    private static JsonArray requirePeopleArray(JsonObject object, String key) {
+        JsonElement value = object.get(key);
+        if (value == null || !value.isJsonArray()) throw new IllegalStateException("Invalid TMDB people array: " + key);
+        for (JsonElement element : value.getAsJsonArray()) requirePeopleObject(element);
+        return value.getAsJsonArray();
     }
 
     public JsonObject detail(@NonNull TmdbItem item, @NonNull TmdbConfig config) throws Exception {
@@ -218,6 +354,80 @@ public class TmdbService {
         return requestJson(url.toString(), config, "season", seasonCacheKey(item, seasonNumber, config), seasonCacheTtl(detail), "TMDB 分季返回为空", "TMDB 分季失败: HTTP ", refresh);
     }
 
+    public CalendarSeasonResult seasonForCalendar(@NonNull TmdbItem item, int seasonNumber, @NonNull TmdbConfig config, boolean refresh) throws Exception {
+        ensureReady(config);
+        if (item.getTmdbId() <= 0 || !"tv".equalsIgnoreCase(item.getMediaType()) || seasonNumber < 0)
+            throw new IllegalArgumentException("Invalid calendar season identity");
+        HttpUrl url = apiBuilder(config.getApiBase() + "/tv/" + item.getTmdbId() + "/season/" + seasonNumber, config)
+                .addQueryParameter("language", requestLanguage(config))
+                .addQueryParameter("append_to_response", "images,credits,aggregate_credits,translations")
+                .addQueryParameter("include_image_language", requestLanguage(config) + ",null").build();
+        File file = cacheFile("season", seasonCacheKey(item, seasonNumber, config));
+        List<File> files = cacheFiles("season", seasonCacheKey(item, seasonNumber, config), Collections.emptyList(), url.toString());
+        CalendarSeasonResult cached = refresh ? null : calendarCache(files, SEASON_CACHE_TTL, CalendarOrigin.FRESH_CACHE, "", 0);
+        if (cached != null) return cached;
+        try (Response response = execute(url.toString(), config, true)) {
+            if (response.code() == 429) throw new RateLimitException(calendarRetryAt(response.header("Retry-After")));
+            if (!response.isSuccessful()) throw httpFailure(config, response.code(), "TMDB season request failed: HTTP " + response.code());
+            if (response.body() == null) throw new IOException("TMDB season response empty");
+            String body = response.body().string();
+            JsonElement parsed = JsonParser.parseString(body);
+            if (!parsed.isJsonObject()) throw new IOException("TMDB season response invalid");
+            JsonObject object = parsed.getAsJsonObject();
+            if (!object.has("episodes") || !object.get("episodes").isJsonArray()) throw new IOException("TMDB season episodes missing");
+            if (Thread.currentThread().isInterrupted()) throw new CancellationException("TMDB calendar cancelled");
+            writeCache(file, body);
+            long fetchedAt = calendarClock.millis();
+            if (file != null && file.exists()) file.setLastModified(fetchedAt);
+            return new CalendarSeasonResult(object, CalendarOrigin.NETWORK, fetchedAt, "", 0);
+        } catch (CancellationException e) {
+            throw e;
+        } catch (Exception error) {
+            if (Thread.currentThread().isInterrupted()) throw new CancellationException("TMDB calendar cancelled");
+            long retry = error instanceof RateLimitException ? ((RateLimitException) error).retryAtMillis : 0;
+            String sanitized = calendarError(error.getMessage(), config);
+            cached = calendarCache(files, DAY * 30, CalendarOrigin.STALE_CACHE, sanitized, retry);
+            if (cached != null) return cached;
+            if (error instanceof RateLimitException) throw error;
+            throw new IOException(sanitized);
+        }
+    }
+
+    private CalendarSeasonResult calendarCache(List<File> files, long ttl, CalendarOrigin origin, String error, long retry) {
+        for (File file : files) {
+            if (file == null || !file.exists()) continue;
+            long fetchedAt = file.lastModified();
+            long age = calendarClock.millis() - fetchedAt;
+            if (fetchedAt <= 0 || age < 0 || age > ttl) continue;
+            JsonObject object = readCache(file, Long.MAX_VALUE);
+            if (object == null || !object.has("episodes") || !object.get("episodes").isJsonArray()) continue;
+            return new CalendarSeasonResult(object, origin, fetchedAt, error, retry);
+        }
+        return null;
+    }
+
+    private long calendarRetryAt(String header) {
+        long now = calendarClock.millis();
+        if (header != null) {
+            try {
+                long seconds = Long.parseLong(header.trim());
+                if (seconds >= 0) return Math.addExact(now, Math.multiplyExact(Math.max(1, seconds), 1000));
+            } catch (RuntimeException ignored) { }
+            try {
+                long date = ZonedDateTime.parse(header, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli();
+                if (date > now) return date;
+            } catch (RuntimeException ignored) { }
+        }
+        return now + TimeUnit.SECONDS.toMillis(60);
+    }
+
+    private String calendarError(String error, TmdbConfig config) {
+        String safe = redactMessage(error);
+        for (String secret : new String[]{config.getApiKey(), config.getAccessToken()})
+            if (secret != null && !secret.isEmpty()) safe = safe.replace(secret, "<redacted>");
+        return safe;
+    }
+
     public JsonObject episode(@NonNull TmdbItem item, int seasonNumber, int episodeNumber, @NonNull TmdbConfig config, JsonObject detail) throws Exception {
         ensureReady(config);
         HttpUrl url = apiBuilder(config.getApiBase() + "/tv/" + item.getTmdbId() + "/season/" + seasonNumber + "/episode/" + episodeNumber, config)
@@ -226,6 +436,27 @@ public class TmdbService {
                 .addQueryParameter("include_image_language", requestLanguage(config) + ",null")
                 .build();
         return requestJson(url.toString(), config, "episode", episodeCacheKey(item, seasonNumber, episodeNumber, config), seasonCacheTtl(detail), "TMDB 单集返回为空", "TMDB 单集失败: HTTP ");
+    }
+
+    public CalendarSeasonResult discoverAiringDay(@NonNull String date, int page, @NonNull TmdbConfig config) throws Exception {
+        ensureReady(config);
+        HttpUrl url = apiBuilder(config.getApiBase() + "/discover/tv", config)
+                .addQueryParameter("language", requestLanguage(config))
+                .addQueryParameter("sort_by", "popularity.desc")
+                .addQueryParameter("include_adult", "false")
+                .addQueryParameter("air_date.gte", date)
+                .addQueryParameter("air_date.lte", date)
+                .addQueryParameter("page", String.valueOf(Math.max(1, page)))
+                .build();
+        try (Response response = execute(url.toString(), config, true)) {
+            if (response.code() == 429) throw new RateLimitException(calendarRetryAt(response.header("Retry-After")));
+            if (!response.isSuccessful()) throw httpFailure(config, response.code(), "TMDB discover failed: HTTP " + response.code());
+            if (response.body() == null) throw new IOException("TMDB discover response empty");
+            String body = response.body().string();
+            JsonElement parsed = JsonParser.parseString(body);
+            if (!parsed.isJsonObject()) throw new IOException("TMDB discover response invalid");
+            return new CalendarSeasonResult(parsed.getAsJsonObject(), CalendarOrigin.NETWORK, calendarClock.millis(), "", 0);
+        }
     }
 
     public JsonObject episode(int tmdbId, int seasonNumber, int episodeNumber, @NonNull TmdbConfig config) throws Exception {
@@ -748,6 +979,10 @@ public class TmdbService {
     }
 
     private Response execute(String url, TmdbConfig config) throws Exception {
+        return execute(url, config, false);
+    }
+
+    private Response execute(String url, TmdbConfig config, boolean stopOnRateLimit) throws Exception {
         throwIfAuthBlocked(config);
         String currentBase = config.getApiBase();
         List<String> candidates = config.getApiCandidates();
@@ -762,7 +997,7 @@ public class TmdbService {
                 Request.Builder builder = new Request.Builder().url(requestUrl);
                 if (!TextUtils.isEmpty(config.getAccessToken())) builder.header("Authorization", "Bearer " + config.getAccessToken());
                 Response response = com.github.catvod.net.OkHttp.client().newCall(builder.build()).execute();
-                if (response.isSuccessful() || !config.isApiAuto() || response.code() == 401 || response.code() == 403 || candidate.equals(candidates.get(candidates.size() - 1))) {
+                if (response.isSuccessful() || stopOnRateLimit && response.code() == 429 || !config.isApiAuto() || response.code() == 401 || response.code() == 403 || candidate.equals(candidates.get(candidates.size() - 1))) {
                     if (response.isSuccessful() && config.isApiAuto()) {
                         TmdbProxy.RouteSelector.success(TmdbProxy.RouteSelector.Kind.API, candidate,
                                 TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
@@ -906,7 +1141,7 @@ public class TmdbService {
 
     private File cacheFile(String type, String key) {
         try {
-            File root = Path.cache();
+            File root = calendarCacheRoot == null ? Path.cache() : calendarCacheRoot;
             if (root == null) return null;
             File dir = new File(root, "tmdb");
             if (!dir.exists()) dir.mkdirs();

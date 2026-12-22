@@ -25,6 +25,8 @@ public class Episode implements Parcelable, Diffable<Episode> {
     private int index;
     private int number;
     private boolean selected;
+    private boolean generatedLabel;
+    private transient com.fongmi.android.tv.playback.vod.EpisodeLabel label;
     private TmdbEpisode tmdbEpisode;
     private transient boolean tmdbEpisodeMapped;
 
@@ -44,6 +46,7 @@ public class Episode implements Parcelable, Diffable<Episode> {
         this.url = in.readString();
         this.number = in.readInt();
         this.selected = in.readByte() != 0;
+        this.generatedLabel = in.readByte() != 0;
     }
 
     public static Episode create(String name, String url) {
@@ -60,6 +63,20 @@ public class Episode implements Parcelable, Diffable<Episode> {
 
     public void setName(String name) {
         this.name = name;
+        this.label = null;
+    }
+
+    public boolean isGeneratedLabel() {
+        return generatedLabel;
+    }
+
+    public void setGeneratedLabel(boolean generatedLabel) {
+        this.generatedLabel = generatedLabel;
+    }
+
+    public com.fongmi.android.tv.playback.vod.EpisodeLabel getLabel() {
+        if (label == null) label = com.fongmi.android.tv.playback.vod.EpisodeLabelParser.parse(getName());
+        return label;
     }
 
     public String getDesc() {
@@ -71,6 +88,8 @@ public class Episode implements Parcelable, Diffable<Episode> {
     }
 
     public String getDisplayName() {
+        if (manualTmdbEpisode != null) return isEmpty(manualTmdbDisplayName)
+                ? com.fongmi.android.tv.utils.EpisodeTitleFormatter.formatTmdbTitle(manualTmdbEpisode.getNumber(), manualTmdbEpisode.getTitle()) : manualTmdbDisplayName;
         return isEmpty(displayName) ? getRawDisplayName() : displayName;
     }
 
@@ -106,8 +125,21 @@ public class Episode implements Parcelable, Diffable<Episode> {
         setSelected(false);
     }
 
+    private transient TmdbEpisode manualTmdbEpisode;
+    private transient boolean manualTmdbDuplicate;
+    private transient String manualTmdbDisplayName;
+    public void setManualTmdbDisplayName(String title) { manualTmdbDisplayName = title; }
+
     public TmdbEpisode getTmdbEpisode() {
-        return tmdbEpisode;
+        return manualTmdbEpisode != null ? manualTmdbEpisode : tmdbEpisode;
+    }
+
+    public boolean isManualTmdbEpisode() { return manualTmdbEpisode != null; }
+    public boolean isManualTmdbDuplicate() { return manualTmdbDuplicate; }
+    public void setManualTmdbEpisode(TmdbEpisode episode, boolean duplicate) {
+        if (manualTmdbEpisode != episode) manualTmdbDisplayName = null;
+        manualTmdbEpisode = episode;
+        manualTmdbDuplicate = episode != null && duplicate;
     }
 
     public void setTmdbEpisode(TmdbEpisode tmdbEpisode) {
@@ -144,8 +176,8 @@ public class Episode implements Parcelable, Diffable<Episode> {
      */
     public boolean matchesNumber(Episode other) {
         if (other == null) return false;
-        TmdbEpisode mineTmdb = getTmdbEpisode();
-        TmdbEpisode theirsTmdb = other.getTmdbEpisode();
+        TmdbEpisode mineTmdb = getAutomaticTmdbEpisode();
+        TmdbEpisode theirsTmdb = other.getAutomaticTmdbEpisode();
         if (mineTmdb != null && theirsTmdb != null
                 && mineTmdb.getNumber() > 0 && theirsTmdb.getNumber() > 0
                 && mineTmdb.getSeasonNumber() >= 0 && theirsTmdb.getSeasonNumber() >= 0
@@ -156,7 +188,7 @@ public class Episode implements Parcelable, Diffable<Episode> {
     }
 
     private int getMatchNumber() {
-        if (getTmdbEpisode() != null && getTmdbEpisode().getNumber() > 0) return getTmdbEpisode().getNumber();
+        if (getAutomaticTmdbEpisode() != null && getAutomaticTmdbEpisode().getNumber() > 0) return getAutomaticTmdbEpisode().getNumber();
         return getNumber() > 0 ? getNumber() : Util.getEpisodeNumber(getName());
     }
 
@@ -215,8 +247,8 @@ public class Episode implements Parcelable, Diffable<Episode> {
      * TMDB 集号相同既可能是同集的不同版本，也可能是跨源续播的同一集，无法断言。
      */
     private boolean sameConfirmedTmdbSeason(Episode other) {
-        int mine = getTmdbEpisode().getSeasonNumber();
-        int theirs = other.getTmdbEpisode().getSeasonNumber();
+        int mine = getAutomaticTmdbEpisode().getSeasonNumber();
+        int theirs = other.getAutomaticTmdbEpisode().getSeasonNumber();
         return mine >= 0 && theirs >= 0 && mine == theirs;
     }
 
@@ -242,7 +274,16 @@ public class Episode implements Parcelable, Diffable<Episode> {
     }
 
     private boolean hasTmdbEpisodeNumber() {
-        return getTmdbEpisode() != null && getTmdbEpisode().getNumber() > 0;
+        return getAutomaticTmdbEpisode() != null && getAutomaticTmdbEpisode().getNumber() > 0;
+    }
+
+    public TmdbEpisode getAutomaticTmdbEpisode() { return tmdbEpisode; }
+    public Episode playbackIdentity() {
+        if(!isManualTmdbEpisode())return this;
+        Episode copy=new Episode(); copy.name=name; copy.desc=desc; copy.url=url;
+        copy.number=number; copy.index=index; copy.selected=selected; copy.displayName=displayName;
+        copy.tmdbEpisode=tmdbEpisode; copy.tmdbEpisodeMapped=tmdbEpisodeMapped;
+        return copy;
     }
 
     private boolean isEmpty(String value) {
@@ -253,6 +294,7 @@ public class Episode implements Parcelable, Diffable<Episode> {
         if (Trans.pass()) return this;
         this.name = Trans.s2t(name);
         this.desc = Trans.s2t(desc);
+        this.label = null;
         return this;
     }
 
@@ -280,6 +322,7 @@ public class Episode implements Parcelable, Diffable<Episode> {
         dest.writeString(this.url);
         dest.writeInt(this.number);
         dest.writeByte(this.selected ? (byte) 1 : (byte) 0);
+        dest.writeByte(this.generatedLabel ? (byte) 1 : (byte) 0);
     }
 
     @Override

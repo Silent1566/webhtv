@@ -95,6 +95,23 @@ public class TmdbUIAdapterTest {
                 "same#1", "target-url", "same"));
     }
 
+    @Test
+    public void cachedAutoMatchStillChecksGenreWhenDetailFailsAndRechecksManualBeforePublishing() throws Exception {
+        Path path = findMainJavaPath().resolve(Path.of("com", "fongmi", "android", "tv", "ui", "helper", "TmdbUIAdapter.java"));
+        String source = Files.readString(path);
+        String mismatch = source.substring(source.indexOf("private boolean isCachedSplitSeasonMismatch("),
+                source.indexOf("private String matchSourceText("));
+        assertTrue(mismatch.contains("isAutoMatchIncompatible(videoName, vod, item, null)"));
+        String auto = source.substring(source.indexOf("public void autoMatch(String videoName, Vod vod, String searchKeyword)"),
+                source.indexOf("private TmdbItem searchResolvedMatch("));
+        int guard = auto.indexOf("isSupersededByManualMatch(");
+        assertTrue(guard > auto.indexOf("searchResolvedMatch(") && guard < auto.indexOf("loadDetailSync(vod, matched, generation)"));
+        assertFalse(auto.contains("tmdbItem = matched;"));
+        int normalize = source.indexOf("item = normalizeLoadedItem(item, detail);");
+        int recheck = source.indexOf("isSupersededByManualMatch(vod, item)", normalize);
+        assertTrue(recheck > normalize && recheck < source.indexOf("tmdbItem = item;", normalize));
+    }
+
     /**
      * 稳定键命中了真实线路，但那一集的 URL 已换（源站刷新、换源、带时效签名都可能发生）。
      * 线路名对得上就必须复用这条线路：早期实现这里直接返回 null，调用方会把 null 当成
@@ -362,7 +379,7 @@ public class TmdbUIAdapterTest {
         String source = new String(Files.readAllBytes(sourcePath), StandardCharsets.UTF_8);
         int cacheHit = source.indexOf("auto match cache hit");
         int skipCheck = source.indexOf("isCachedSplitSeasonMismatch(videoName, vod, matched)", cacheHit);
-        int search = source.indexOf("tmdbMatcher.searchAndMatch(title, vod)", cacheHit);
+        int search = source.indexOf("tmdbMatcher.searchAndMatch(title, vod, detailCache)", cacheHit);
 
         assertTrue("TMDB UI adapter must check cached matches for split-season duplicates", skipCheck > cacheHit);
         assertTrue("split-season cache check must run before falling back to TMDB search", search > skipCheck);
@@ -375,7 +392,7 @@ public class TmdbUIAdapterTest {
         Path sourcePath = findMainJavaPath().resolve(Path.of("com", "fongmi", "android", "tv", "ui", "helper", "TmdbUIAdapter.java"));
         String source = new String(Files.readAllBytes(sourcePath), StandardCharsets.UTF_8);
         int helper = source.indexOf("private TmdbItem searchResolvedMatch(String videoName, Vod vod, String searchKeyword)");
-        int originalSearch = source.indexOf("tmdbMatcher.searchAndMatch(title, vod)", helper);
+        int originalSearch = source.indexOf("tmdbMatcher.searchAndMatch(title, vod, detailCache)", helper);
         int cleaned = source.indexOf("resolver.queryCleanedTitles(request, 4)", originalSearch);
         int aiFallback = source.indexOf("resolver.resolveWithAiFallback(aiRequest)", originalSearch);
 
@@ -392,7 +409,10 @@ public class TmdbUIAdapterTest {
         String source = new String(Files.readAllBytes(sourcePath), StandardCharsets.UTF_8);
         int helper = source.indexOf("private TmdbItem searchResolvedMatch(String videoName, Vod vod, String searchKeyword)");
         int cardName = source.indexOf("for (String title : resolution.queryTitles())", helper);
-        int keyword = source.indexOf("searchKeywordMatch(searchKeyword, vod, attempted)", cardName);
+        int keyword = source.indexOf("searchKeywordMatch(searchKeyword, vod, attempted, detailCache)", cardName);
+        int cache = source.indexOf("Map<String, JsonObject> detailCache = new HashMap<>();", helper);
+        assertTrue(cache > helper && cache < cardName);
+        assertTrue(source.contains("tmdbMatcher.searchAndMatch(searchKeyword, vod, detailCache)"));
         int cleaned = source.indexOf("resolver.queryCleanedTitles(request, 4)", keyword);
         int aiFallback = source.indexOf("resolver.resolveWithAiFallback(aiRequest)", cleaned);
 

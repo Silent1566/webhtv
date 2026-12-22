@@ -52,9 +52,22 @@
             android:value="2.5" />
 
         <activity
+            android:name=".ui.activity.SmbBrowserActivity"
+            android:exported="false"
+            android:label="@string/smb_browser_title"
+            android:theme="@style/Theme.App" />
+
+        <activity
             android:name=".ui.activity.FollowingActivity"
             android:exported="false"
             android:launchMode="singleTop" />
+
+        <!-- 只读追剧日历：由追更页以 Activity Result 打开，身份交回原页定位。 -->
+        <activity
+            android:name=".ui.activity.FollowingCalendarActivity"
+            android:exported="false"
+            android:label="@string/following_calendar_entry"
+            android:theme="@style/Theme.App" />
 
         <provider
             android:name="androidx.core.content.FileProvider"
@@ -158,6 +171,11 @@
         </receiver>
 
         <service
+            android:name=".playback.vod.isolation.VodResolveService"
+            android:exported="false"
+            android:process=":vod_preload" />
+
+        <service
             android:name=".service.PlaybackService"
             android:exported="true"
             android:foregroundServiceType="mediaPlayback">
@@ -210,6 +228,20 @@
             android:process=":origin_node"
             android:foregroundServiceType="mediaPlayback"
             android:stopWithTask="false" />
+
+        <service
+            android:name=".lanmesh.LanMeshService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync|connectedDevice"
+            android:stopWithTask="false" />
+
+        <receiver
+            android:name=".lanmesh.LanMeshBootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
 
         <service
             android:name=".cache.CacheCleanupJobService"

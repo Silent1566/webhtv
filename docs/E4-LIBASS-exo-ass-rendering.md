@@ -797,3 +797,92 @@ USB 再次短暂重连后，改为手机本地 shell 连续测量，保留原已
 | `app/build/outputs/apk/mobileArm64_v8a/release/mobile-arm64_v8a.apk` | 150060204 | `495157f6c45a515278bf5f74ad4dc9f09edd30522025887981e85e8162c05b50` |
 | `app/build/outputs/apk/mobileArm64_v8a/debug/app-mobile-arm64_v8a-debug.apk` | 181893921 | `ce9d02c97edcbd595f40db5ae9fa8f28fa9b4dce750ef0b1cddd0471e35183a0` |
 | `app/build/outputs/apk/androidTest/mobileArm64_v8a/debug/app-mobile-arm64_v8a-debug-androidTest.apk` | 1370334 | `05073818d8e0edbeb02dc86388d88c5e70ef2a69ec000481303681eecba0ae28` |
+
+
+## Exo 外挂字幕列表容错（2026-11-27）
+
+- 授权与范围：用户确认窄适配；基线及回滚锚点 Silent1566/webhtv dev2@5d5f7008ba16920c8c42531bc63129f2772e603a，初始工作树干净。变更限 Exo 外挂配置入口、相关测试及 E4-LIBASS 文档；不改变 MPV/IJK、SubtitleFlags、下载、MIME 推断、Media3/原生库或发布配置。
+- 决策问题：无效外挂条目是否可在 Exo 配置边界丢弃，同时保住有效字幕顺序、URI、MIME、语言、默认/强制标记和本地 ASS 标识格式？只要真实 MediaItem 能保留这些字段，无需重写工厂和选轨策略。
+
+| 证据（2026-11-27） | 等级 | 决策影响与限制 |
+| --- | --- | --- |
+| [FongMi/TV 753b66fc0e390b27e7a49c7553d4dda5e3831054](https://github.com/FongMi/TV/commit/753b66fc0e390b27e7a49c7553d4dda5e3831054)，父 a767cb510e73f4263a4f8248c3e82e6bb6b652f6；四文件 diff | A | 工厂在创建配置和计算 flags 前过滤 null/空 URL；上游同时修改 PlayerManager 和 MPV，属于本轮不移植部分。精确提交未关联 PR；[后续 MediaItemFactory 历史](https://github.com/FongMi/TV/commits/fongmi/app/src/main/java/com/fongmi/android/tv/player/media/MediaItemFactory.java) 的 125468f0ec3f448c93626b4a7ef27a03cad21790 是配置身份重整，不作为本阶段输入。 |
+| [AndroidX Media3 MediaItem.SubtitleConfiguration.Builder](https://developer.android.com/reference/androidx/media3/common/MediaItem.SubtitleConfiguration.Builder) 对应 [androidx/media release 源码](https://github.com/androidx/media/blob/release/libraries/common/src/main/java/androidx/media3/common/MediaItem.java)，源码 blob 6be88f395a3c421271e881570a7912341f1d2348 | A | URI、MIME、flags、id 分别由调用方提供；不依赖 builder 过滤业务列表。不改本地使用的 API 或版本。 |
+| WebHTV 基线 ExoUtil.java:349–364、1094–1105，Sub.java:44–61、AssInput.java:12–32 | A | 条目直接解引用并配置；Sub 将缺失地址归一为空字符串；本地 ASS 需要 webhtv-ass-external:数字，不能复制上游后续身份策略。 |
+
+- 其他证据类别：没有新规范、算法、设备兼容、性能或 native 供应链主张，论文、第三方性能报告、播放器二进制/ABI 研究与此 Java 输入护栏的决策无关。以精确上游差异、Media3 平台 API 和本仓回归替代轶闻；不声称有现场崩溃数量或性能收益。
+- 方案：不变更会保留配置失败风险；照搬上游会扩至 MPV/公共投递入口及不同 flag 计算；选择 Exo Java 入口跳过 null/空 URL，按过滤后原顺序交给既有 builder，保留 URL 转换、有效轨道 flags 与 ASS ID 结构，不推断新 MIME。不新增网络请求或依赖，空间复杂度、ABI/包体边界不变；只对无效数据产生行为差异。
+- 验收及回滚：先证明混合有效 ASS / null / 空地址 / 有效 SRT 失败，另验全空地址降为无外挂字幕；修复后两项均通过，Mobile/Leanback 定向编译及 ASS 标识回归，复用现有双字幕播放用例做设备冒烟（不覆盖已有安装）。版本库只变化本阶段路径，可原子 revert，恢复上述基线行为。
+- 已验证（代码未改 → 仅过滤无效项）：精确回归由 2 个预期失败转为 2/2 通过。红灯混合列表在 ExoUtil.buildSubConfig 对 null 解引用，仅空地址列表保留了无效配置；第 1 次初始化失败源于 Windows 无 Conscrypt JNI，夹具按现有约定关闭 Conscrypt，并禁用不相关的去广设置后才记录有效红灯。
+- 绿灯：Leanback ARM64 Debug 的外挂配置 2/2 与 AssInput 6/6、Mobile ARM64 Debug 的 AssInput 6/6，共 14/14 无失败、错误或跳过；两端 Java 生产／测试编译均成功，标准 Gradle 命令不使用 init 脚本。日志 F:/temp/webhtv-e4-external-subtitle-red-contract-91000.log、F:/temp/webhtv-e4-external-subtitle-green-87440.log。
+- Android 设备冒烟：emulator-5558 / API 28，隔离 Mobile ARM64 APK 与测试 APK 构建、安装成功。真实 Exo 的 DualSubtitlePlaybackTest#testExternalAssAndSecondaryTextLifecycle 混入 null 和空地址，实际提取并切换有效字幕轨、运行 ASS/SRT 双轨生命周期，1/1 通过（9.69s）。临时包 com.silent.android.webhtv.e4verify 与 .test 均已卸载，未覆盖已安装应用；临时构建配置不入库。日志 F:/temp/webhtv-e4-subtitle-isolated-6386ae7f/dual-subtitle-device.log。
+- 收口：没有改变二进制、依赖、播放选轨策略或包体配置；本轮不是其他 ABI、真实站源表现或性能专项测量。按 Task-Guard: E4-LIBASS-EXTERNAL-SUBTITLE-GUARD 定位原子提交及恢复标签，必要时 revert 此提交；未授权推送或发布。
+
+## Exo 外挂字幕缺失格式补全（2026-11-27）
+
+- 授权与范围：用户批准 E4-LIBASS 的格式推断窄适配；基线 dev2@95d391fcde138e385132942ec36c0129a7f79f48，工作树干净。只修改 Exo Java 外挂配置入口、已有主机／设备回归及本任务文档和索引。
+- 决策问题：对缺失 format 的外接字幕，能否用地址路径补齐 Media3 选择解析器所需的 MIME，同时保留显式格式以及本仓 ASS 轨道身份？
+
+| 证据（2026-11-27） | 等级 | 决策影响 |
+| --- | --- | --- |
+| [FongMi/TV@125468f0ec3f448c93626b4a7ef27a03cad21790](https://github.com/FongMi/TV/commit/125468f0ec3f448c93626b4a7ef27a03cad21790)，父 2112cb48cf6570818ac578df011925a0a3494369 | A | 单文件 MediaItemFactory 差异在显式格式为空时按 URI 路径推断，同时为轨道设置 UUID。精确提交无关联 PR；后续工厂改动是播放器编排、直播鉴权与卡片，不随本补丁移入。 |
+| [Media3 SubtitleConfiguration.Builder#setMimeType](https://developer.android.com/reference/androidx/media3/common/MediaItem.SubtitleConfiguration.Builder#setMimeType(java.lang.String))；本仓锁定 Media3 1.11.0-alpha01-fongmi，源 e3e922d5c01bc0b564849940fe589daf37360d15，已打包 media3-exoplayer / media3-extractor AAR 的字节码 | A | DefaultMediaSourceFactory 读取配置 MIME 构造 Format，DefaultSubtitleParserFactory 按 sampleMimeType 匹配支持的解析器；URL 后缀不会在这一步补成 MIME。 |
+| WebHTV ExoUtil.java:1094–1109、AssInput.java:12–32、PlayerHelper.java:43–48 | A | 前一阶段只移除无效地址；当前 builder 与 ASS 标识分支均读取原 format。ASS 接受现有数字 ID；共用 helper 对未知类型默认 SubRip，不能直接用于本阶段保守推断。 |
+
+- 备选方案：保持不变会让无格式的有效外挂字幕仍不可识别；照搬上游会更改轨道身份；选择只在 format 为空时以原 URL 的 URI path（不使用查询参数／片段）识别 .ass/.ssa/.srt/.vtt，大小写不敏感。显式格式、未知类型行为、URL 转换、顺序、语言与标记不变；推断得到的 ASS 也使用原有数字标识。其他格式、MPV/IJK、字幕下载、依赖、原生库均不动。没有新请求、权限、算法、ABI 或性能主张；原生制品／供应链、论文和设备基准不改变本决策。成熟参考为 FongMi 与 Media3 的实际实现。
+- 验收与回滚：用现有公开 MediaItem 入口验证缺失/空格式、四种后缀、签名查询参数、显式格式优先、未知或无后缀保留原行为，并运行双端定向回归与真实 ASS/SRT 生命周期。单提交可 revert，基线不变更依赖或二进制。已完成实施及针对性验证，结果如下。
+- 回归记录：生产代码未改时，五项配置测试仅缺失格式的已知后缀用例失败（F:/temp/webhtv-e4-mime-red-90960.log）。窄适配后 Leanback ARM64 Debug 的配置 5/5、AssInput 6/6，Mobile ARM64 Debug 的 AssInput 6/6，共 17/17；两端生产与测试 Java 编译通过（F:/temp/webhtv-e4-mime-green-90796.log）。配置回归覆盖混合大小写、签名参数与片段、显式类型优先、未知／无后缀不猜测及有效轨道字段。
+- Android API 28（emulator-5558）专项验收：隔离 Mobile ARM64 Debug APK 与测试 APK 构建成功。真实 Exo 的 DualSubtitlePlaybackTest#testMissingExternalMimeProducesAssAndSrtCues 在兼容字幕路径上验证缺失格式的 ASS/SRT 都被解析、选中并输出预期字幕，1/1 通过（3.146s）。日志 F:/temp/webhtv-e4-mime-device-4f4b6fb3/compatibility-smoke/dual-subtitle-device.log。临时包均已卸载，未覆盖现有安装。
+- 原生渲染边界：原有完整双字幕生命周期用例未通过；改前、改后隔离包均 2/2 在同一模拟器触发原有 ASS render-time-budget 回退，降低分辨率也未解决，显示设置已恢复。两 APK 的 lib/arm64-v8a/libexo_ass.so SHA-256 一致（31e04a1d26c606dd2f5df0b0b81f2916ed0b29c13b3415515a77cff540e83cc2），原有用例与原生渲染预算保持不变；不宣称完成原生 ASS 渲染或性能验证。若后续需覆盖这条路径，用合适实体设备运行原有生命周期用例。
+- 收口：通过 Task-Guard: E4-LIBASS-EXTERNAL-SUBTITLE-MIME 定位原子提交和恢复标签；需要回滚时单独 revert。未授权推送或发布。
+
+
+## Exo 同名外挂 ASS 反查（2026-11-27）
+
+- 授权和基线：用户批准窄适配。dev2@2ef5aea4bfbb3f7f35186ff34a40977f723b14c0，工作树干净。仅修复「选中轨道 → 原外挂字幕文件」反查；不改选轨策略、轨道 ID 生成、持久化、MPV/IJK、依赖或渲染制品。
+- 决策：保持现状会令同名同格式文件无法区分；照搬上游基于 URL 的 UUID 会改变现有原生 ASS 准入标识；借鉴独立身份原则，沿用当前播放项的数字 ID，并从这一 MediaItem 的字幕配置取真实 URI，再回查本次 PlaySpec。不用可变列表下标、显示名或旧播放项索引来猜。内嵌 ASS 与已无法归属的轨道不回退到同名外挂；未进入选中 ASS 的其他路径保持现状。
+
+| 来源（2026-11-27） | 等级 | 本仓适配取舍 |
+| --- | --- | --- |
+| [FongMi/TV@125468f0ec3f448c93626b4a7ef27a03cad21790](https://github.com/FongMi/TV/commit/125468f0ec3f448c93626b4a7ef27a03cad21790)，父 2112cb48cf6570818ac578df011925a0a3494369 | A | 以 URL 派生 UUID 区分外挂身份，不以标签归属。精确提交无关联 PR；复用上一阶段的相邻提交审查，未发现该提交之外需要合并的媒体依赖。 |
+| [AndroidX Media3 MergingMediaPeriod](https://github.com/androidx/media/blob/release/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/source/MergingMediaPeriod.java)，源码 blob 26e729bdb92a5591e253f732bd7067ed9e159376；本仓 1.11.0-alpha01-fongmi e3e922d5c01bc0b564849940fe589daf37360d15 的 exoplayer AAR 字节码 | A | DefaultMediaSourceFactory 把 SubtitleConfiguration.id 写入轨道 Format，合并时可以加数字前缀。应比较去掉合并前缀后的完整 ID，不用字符串包含关系判断。 |
+| WebHTV PlayerManager.java:632、1122–1139，ExoUtil.java:1095–1113，AssInput.java:18–33，TrackDialog.java:687–689 | A | 标签首条命中会把同名 ASS 反查错，界面再取错文件。保留本仓 ASS 准入规则、当前 MediaItem 字幕配置和既有 URL 转换；不占用用于播放诊断的 MediaItem tag。 |
+
+- 验收：双端定向 JVM／Java 编译；用真实 Exo MediaItem 和选中轨道快照复现同名文件、跳过无效条目、可变列表重排、切集及同名内嵌轨，检查无匹配不猜测以及普通字幕反查不变。此处是应用归属映射，不修改渲染、网络、存储合同或二进制；论文、性能样本和二进制对照不改变决定，不声称新设备兼容或提速。使用任务 guard 原子提交，必要时单独 revert。
+- 已验证红灯：公开 getSelectedSubtitleSub() 使用真实 Exo MediaItem 与选中轨道快照，新增五项中四项失败，分别暴露同名字幕返回首条（甚至空地址）、列表重排后错配、切集错配、内嵌同名误认。最初 JUnit 打印 Sub 时调用未初始化的 App.gson，改为比较实际 URL 后得到预期差异；产品代码没有为夹具让步。有效红灯日志 F:/temp/webhtv-e4-ass-identity-red-url-84844.log。
+- 最终实现：复用 AssInput 数字前缀校验并返回完整外部 ID 起点；从当前媒体字幕配置查 URI，再匹配本次 PlaySpec 中唯一有效项。当前媒体的 requestMetadata.mediaUri 必须与当前 PlaySpec 资源相符；短剧队列自定义 mediaId 不参与这个比较。缺失、畸形、无法归属或重复 URI 均不猜测。原生 ASS 的 ID 准入范围不变。
+- 复审发现并处理：拼接源的 ConcatenatingMediaSource2 默认暴露空的合成 MediaItem，故在拼接源保留既有反查，避免丢掉原行为，并加入专门用例。本阶段不声称解决拼接源同名歧义。此边界来自本仓 MediaSourceFactory.java:335–349 和已打包 Media3 Builder 的默认 Uri.EMPTY；没有改拼接工厂或媒体合同。
+- 最终验证：Leanback ARM64 Debug 的外挂配置与公开反查 11/11、AssInput 6/6、PlayerManager 39/39，Mobile ARM64 Debug 的 AssInput 6/6、PlayerManager 39/39，共 101/101，无失败、错误或跳过，两端生产／测试 Java 编译通过。最终日志 F:/temp/webhtv-e4-ass-identity-final-94388.log；此前 100/100 的检查因新增拼接兼容分支而重跑，不视为最终末态。
+- 验证范围：本阶段为真实媒体配置与受控选中轨道快照的应用映射检查；未重新安装或执行设备视频播放，也不宣称原生 ASS 性能／画面、双字幕角色选择或其他渲染边界完成验收。
+- 收口与回滚：本单元以 Task-Guard: E4-LIBASS-EXTERNAL-SUBTITLE-IDENTITY 定位原子提交和恢复标签；需要回滚时单独 revert，未授权推送或发布。已完成代码、回归与记录，下一动作仅为本地原子提交。
+
+## C137：Silent1566 来源记录（2026-12-06 整合）
+
+下列为来源分支既有实施与验收证据，不代表本机重复执行；本次冲突适配和本地验证以 [C137](C137-upstream-sync-silent1566-merge.md) 为准。保留上方本地同名 ASS 反查等后续修复。
+
+## 2026-12-05：外挂字幕缺失 MIME 的有限补全
+
+- 批准与边界：用户在只读建议后回复「开始吧」。继续 E4-LIBASS，允许 ExoUtil、ExternalSubtitleInputTest、本文件和两份评估索引；基线 `58b6327c586b2ccf0d6ffe2e8c34430cf7da2ded` 干净。只在格式未填写时按 URI 路径的已知字幕后缀补全，支持后缀大小写和查询参数；保留显式格式，未知路径不猜测。拒绝 UUID、更改选轨策略、内容嗅探、网络下载和原生/依赖升级。
+- 精确上游来源（2026-12-05 CST，A级源码）：FongMi/TV [`125468f0ec3f448c93626b4a7ef27a03cad21790`](https://github.com/FongMi/TV/commit/125468f0ec3f448c93626b4a7ef27a03cad21790) 的 `MediaItemFactory.buildSubConfig`；其中 MIME fallback 窄适配，UUID 身份不采用。冻结树 `e296b5905ddb2ba34914f55c205b8cfb92279bc6` 的 97–101 行仍保留该逻辑，相关文件后续提交未移除此逻辑；不声称检查实时新增提交或所有线上 PR/issue。
+- 官方及成熟项目交叉证据（2026-12-05 CST，A级源码）：AndroidX Media3 [`DefaultSubtitleParserFactory.java`（1.11.0-alpha01）](https://raw.githubusercontent.com/androidx/media/1.11.0-alpha01/libraries/extractor/src/main/java/androidx/media3/extractor/text/DefaultSubtitleParserFactory.java) 54–64 行按 MIME 支持格式，空 MIME 不匹配；此前官方 `MediaItem.java` Builder 检查证实配置由调用方提供。论文/性能基准不适用于这一小范围格式元数据纠正，无需新增网络或容器解析策略；issue/maintainer 以精确提交与冻结历史为准，未将无讨论当作全局无问题。
+- 本地数据流：`PlaySpec` 已去掉无效输入，`ExoUtil.getMediaItem/buildSubConfig` 为当前与预载的 Exo/MPV 共用构造；`PlayerHelper.getSubtitleMimeType` 已识别常见后缀，但未知后缀默认为 SRT，不能不加限制复用。`ExoAssSession.isExternal` 同时检查 `TEXT_SSA` 和 `AssInput` 数字身份，因此配置 MIME 与生成 ASS ID 必须使用同一个补全结果。
+- 比较：不改保留站源漏格式的缺口；原样采用上游会改变身份协议且误将未知路径判作 SRT；选择已知后缀白名单、显式 MIME 优先的本地补强，保持标记、顺序、标签、语言、URI 和字幕对象不变。兼容范围限定为既有格式，无新依赖/ABI/制品/许可变化；每字幕最多一次路径判断，无额外 I/O，不宣称实测性能或包体收益。
+- 验收：先在原代码复现 MIME/ASS ID 失败；补全 ASS/SSA/SRT/VTT/TTML/XML/DFXP，覆盖大写、查询参数、显式格式冲突、无后缀/未知后缀/空路径、flags/语言/顺序/有效 ASS ID；已有无效输入和双引擎队列/预载回归继续通过，两产品 ARM64 Debug 生产与测试 Java 编译通过。渲染/双字幕设备验证不冒充 JVM 测试；仅改配置，无样式变更。
+- 推进与回滚：独立专题 `upstream/subtitle-mime-20261205`，通过验证及独立审阅后 guard 提交及立即注解标签；本地 `--no-ff` 合并 `Silent1566` 后标注 `recovery/E4-LIBASS-subtitle-mime-merge/20261205-final`，不推送。回退本子项用 `git revert -m 1 recovery/E4-LIBASS-subtitle-mime-merge/20261205-final`，保留上次无效输入防护。
+- RED/GREEN：原生产代码的 7 个输入测试中，2 个新增 MIME/ASS 顺序用例按预期因空 MIME 失败，其余 5 个通过；实现后 ARM64 Debug Leanback 与 Mobile 均生产/测试 Java 编译通过，定向各 84/84（零失败/错误/跳过），34 秒完成。覆盖 `ExternalSubtitleInputTest` 7、`AssInputTest` 6、`AssPacketInputTest` 8、`ExoPreparedVodAdvanceTest` 19、`MpvPreparedVodAdvanceTest` 26、`MpvQueuedSubtitleTimingTest` 2、`VodEpisodeQueueExplicitTest` 16。证据 `/tmp/webhtv-E4-mime.Lc4Tva/{red.log,red.xml,green.log}` 和两产品 XML；最终命令 `bash ./gradlew --offline --console=plain --continue :app:testLeanbackArm64_v8aDebugUnitTest <上述7类--tests过滤> :app:testMobileArm64_v8aDebugUnitTest <相同过滤>`，JDK21。未做设备、双字幕同屏、原生渲染、APK 构建或包体测量。
+- 独立审阅（run 1/3）：`subtitle-mime-review` 对五文件 diff、直接调用约束、RED 快照和双端 GREEN/XML 作只读核验，未发现生产正确性或回归阻断；发现 P3 文档方法名误写，Lead 已对照 `ExoAssSession.java:466` 修正为 `isExternal`。Lead 已独立审阅最终实现与测试 diff 并执行双端验证；本轮未再改生产代码或测试，无需重复构建。已知评审问题全部处理。
+- Recovery anchor：本子项实现、测试与独立审阅均已完成；五个声明文件为唯一改动，基线 `58b6327c586b2ccf0d6ffe2e8c34430cf7da2ded`，不推送。验收版本由 `recovery/E4-LIBASS-subtitle-mime-merge/20261205-final` 定位，第二父提交为本专题补丁，guard 为专题补丁立即建立注解恢复标签。唯一收尾是执行 guard 提交/标签及本地合并/标签；无未解决代码问题，设备/原生/双字幕同屏仍不在本轮验证范围。
+
+## 2026-12-05：无效外挂字幕输入防护
+
+- 用户批准「开始吧」。仅适配 FongMi/TV [`753b66fc0e390b27e7a49c7553d4dda5e3831054`](https://github.com/FongMi/TV/commit/753b66fc0e390b27e7a49c7553d4dda5e3831054) 的空项/空地址防护；不包含搜索下载、MIME 推断、UUID、UI 或原生/依赖变更。总索引已有 E4-LIBASS 到本文件的链接。
+- 2026-12-05 CST 源码证据（A / 可定位）：上述提交完整 diff 和冻结树 `e296b5905ddb2ba34914f55c205b8cfb92279bc6` 的 `MediaItemFactory.buildSubtitleConfigs` 均支持忽略 null/空地址；冻结范围提交信息未发现反转，不推断实时 PR/issue 状态。AndroidX Media3 官方 [MediaItem.java（1.11.0-alpha01）](https://raw.githubusercontent.com/androidx/media/1.11.0-alpha01/libraries/common/src/main/java/androidx/media3/common/MediaItem.java#L1570-L1640) 的 URI、标记、ID 设置语义支持在调用方过滤；成熟项目源码已交叉检查。论文、性能基准与编解码器资料不回答此输入语义，不适用。
+- 本地基线 `0ab4087301d7fc650b79e51da9683ed1364519d9`：`Result.getSubs()` 复制但不筛选，`PlaySpec.from/fromParse` 通往 Exo/MPV 共用的 `ExoUtil.buildSubtitleConfigs`，可解引用空项；`PlayerManager.setSub` 未预检即重设媒体，MPV 低功耗策略亦从 `PlaySpec.getSubs()` 判断外挂字幕是否存在。
+- 不改会保留失败路径；照搬会引入上游工厂、选轨协议与 MPV 动态追加接口。选择补强 `PlaySpec` 的站源快照与解析入口，在已复制列表筛掉坏项；手工入口和播放规格追加共用判定。有效字幕的次序、flags、`webhtv-ass-external:<数字>` 规则不变（数字为有效配置的位置）；仅一次小列表过滤，无额外网络、依赖或二进制，不宣称实测性能或 APK 体积。
+- 验收：混合列表、无有效列表、解析/copy 转换、有效追加与无效追加不重载；ASS 数字 ID/default/forced/语言，双端编译以及既有 ASS、双字幕与 Exo/MPV 预载定向测试。无 UI 样式改动；不把 JVM 测试当设备/原生验证。
+- 回滚：`git revert -m 1 recovery/E4-LIBASS-invalid-subtitle-merge/20261205-final`；实现另有 guard 注解标签。
+- 实施归档：[11 月评估台账第 22 条](upstream-player-dependency-merge-assessment-2026-11-08.md#L339) 的空项/空地址子项已窄适配并通过本地验证；该台账为冻结评估，当前执行状态以此处为准。其他 E4 子项未合入。
+- RED（原生产代码，Leanback）：3/3 用例按预期失败，分别证实空指针、3 次无效重载、纯坏列表仍被标为有字幕。首次 GREEN 暴露解析夹具没设置响应 headers，补齐真实解析成功路径的初始化后重试；未改生产解析流程。
+- 最终验证（JDK 21、Gradle 9.5.1，ARM64 Debug）：`:app:testLeanbackArm64_v8aDebugUnitTest` 与 `:app:testMobileArm64_v8aDebugUnitTest` 同次执行，均完成生产/测试 Java 编译及 80/80（无失败、错误、跳过）。各端含 `ExternalSubtitleInputTest` 3、`AssInputTest` 6、`AssPacketInputTest` 8、`ExoPreparedVodAdvanceTest` 19、`MpvPreparedVodAdvanceTest` 26、`MpvQueuedSubtitleTimingTest` 2、`VodEpisodeQueueExplicitTest` 16；`git diff --check` 通过。未运行设备双字幕同屏、原生渲染或 APK 包体验证。
+- 审阅：两处站源工厂处理 `Result` 的新列表副本，保持有效顺序且不回写厂商数据；有效手工前插、去重与重载沿用旧逻辑。`ExoUtil` 及两引擎的选轨、ASS 数字 ID 构造和预载流程未改，防止过滤时误删有效字幕或误触发低功耗策略的外挂字幕存在判断。
+- Recovery anchor：基线 `0ab4087301d7fc650b79e51da9683ed1364519d9`，专题 `upstream/subtitle-invalid-20261205`；已完成定向验证。唯一收尾是 guard 提交并立即生成其注解标签，再本地合并至 `Silent1566` 并生成 `recovery/E4-LIBASS-invalid-subtitle-merge/20261205-final`（其第二父提交即专题补丁）；不推送。

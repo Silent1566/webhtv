@@ -11,6 +11,7 @@ import com.github.catvod.crawler.SpiderDebug;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.WeakHashMap;
+import java.util.function.Predicate;
 
 public class IntroSkipPlayback {
 
@@ -59,6 +60,7 @@ public class IntroSkipPlayback {
 
     private final IntroSkipService service = new IntroSkipService();
     private final Set<String> skipped = new HashSet<>();
+    private final Set<String> preloadedSignatures = java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<>());
     private IntroSkipPlan plan = IntroSkipPlan.empty();
     private String loadedKey = "";
     private String loadingKey = "";
@@ -236,6 +238,41 @@ public class IntroSkipPlayback {
         return -1;
     }
 
+    /** 预计触发「本集看完」切下一集的探测片尾时长（距文件尾），供下一集预载窗口与退让决策使用。 */
+    public long getPreloadEndingMs(long durationMs) {
+        if (!Setting.isIntroSkipEnabled() || suppressEnding || durationMs <= 0) return 0;
+        return preloadEndingMsForPlan(plan, durationMs, resumeMs, this::isKindEnabled, this::isSegmentHandled);
+    }
+
+    static long preloadEndingMsForPlan(IntroSkipPlan targetPlan, long durationMs, long resumePositionMs,
+                                       Predicate<Segment> kindEnabled, Predicate<Segment> handled) {
+        if (targetPlan == null || targetPlan.isEmpty() || durationMs <= 0) return 0;
+        for (Segment segment : targetPlan.getEndings()) {
+            long start = segment.getStartMs();
+            if (handled.test(segment) || !kindEnabled.test(segment)) continue;
+            if (resumePositionMs > 0 && start <= resumePositionMs) continue;
+            if (start > 0 && start < durationMs && endsWithFile(segment, durationMs)) return durationMs - start;
+        }
+        return 0;
+    }
+
+    /** 读取邻集已预热的自动跳片头起点（无网络 IO），供下一集偏移预载对准正片落点。 */
+    public long peekCachedOpeningMs(IntroSkipService.Query query) {
+        if (Setting.getIntroSkipMode() != Setting.INTRO_SKIP_AUTO || query == null || !query.hasLookupKey()) return 0;
+        return openingOffsetMsForPlan(service.peekCached(query), this::isKindEnabled);
+    }
+
+    static long openingOffsetMsForPlan(IntroSkipPlan targetPlan, Predicate<Segment> kindEnabled) {
+        if (targetPlan == null || targetPlan.isEmpty()) return 0;
+        for (Segment segment : targetPlan.getOpenings()) {
+            if (!kindEnabled.test(segment)) continue;
+            long start = segment.getStartMs();
+            long end = segment.getEndMs();
+            if (start <= TOLERANCE_MS && end > MIN_SKIP_DELTA_MS) return end;
+        }
+        return 0;
+    }
+
     /**
      * 去重键带上归一后的时长：折算依赖时长，而时长在 onPrepare 时还是 0、到 STATE_READY 才有值。
      * 只按身份去重会让第二次请求被跳过，计划永远停在「按时长 0 折算」的状态。重解析走的是
@@ -252,7 +289,16 @@ public class IntroSkipPlayback {
      */
     public void preload(IntroSkipService.Query query) {
         if (query == null || !query.hasLookupKey()) return;
-        Task.execute(() -> service.preload(query));
+        if (service.hasCachedForDuration(query)) return;
+        String sig = signature(query);
+        if (!preloadedSignatures.add(sig)) return;
+        Task.execute(() -> {
+            try {
+                service.preload(query);
+            } finally {
+                if (!service.hasCachedForDuration(query)) preloadedSignatures.remove(sig);
+            }
+        });
     }
 
     public void request(IntroSkipService.Query query, Runnable onLoaded) {
@@ -281,8 +327,9 @@ public class IntroSkipPlayback {
     }
 
     /**
-     * 按时间顺序逐段判定。四类片段（回顾、片头、片尾、预告）走同一条通路，差别只在
-     * 「用户是否开了这一类」和「有没有可 seek 的落点」，不再按片头/片尾分两套逻辑。
+     * 按时间顺序逐段判定。七类片段（回顾、片头、片尾、预告、彩蛋、广告、休息）走同一条
+     * 通路，差别只在「用户是否开了这一类」和「有没有可 seek 的落点」，不再按片头/片尾分两套逻辑。
+     * 只有尾部段（片尾/预告/彩蛋）可能「一直放到文件结束」；广告与休息永远是有界 seek。
      */
     public boolean apply(PlayerManager player, EndingAction onEnding) {
         if (player == null || player.isReleased() || plan == null || plan.isEmpty()) return false;
@@ -423,6 +470,9 @@ public class IntroSkipPlayback {
             case INTRO: return Setting.isIntroSkipKindEnabled(Setting.INTRO_SKIP_KIND_INTRO);
             case OUTRO: return Setting.isIntroSkipKindEnabled(Setting.INTRO_SKIP_KIND_OUTRO);
             case PREVIEW: return Setting.isIntroSkipKindEnabled(Setting.INTRO_SKIP_KIND_PREVIEW);
+            case POST_CREDITS: return Setting.isIntroSkipKindEnabled(Setting.INTRO_SKIP_KIND_POST_CREDITS);
+            case ADVERTISEMENT: return Setting.isIntroSkipKindEnabled(Setting.INTRO_SKIP_KIND_ADVERTISEMENT);
+            case INTERMISSION: return Setting.isIntroSkipKindEnabled(Setting.INTRO_SKIP_KIND_INTERMISSION);
             default: return false;
         }
     }

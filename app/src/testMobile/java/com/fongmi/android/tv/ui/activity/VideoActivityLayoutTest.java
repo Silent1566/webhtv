@@ -805,8 +805,8 @@ public class VideoActivityLayoutTest {
         String leanbackControl = new String(Files.readAllBytes(findLeanbackJavaPath().resolve(Path.of("com", "fongmi", "android", "tv", "ui", "dialog", "ControlDialog.java"))), StandardCharsets.UTF_8);
         String playerManager = new String(Files.readAllBytes(findMainJavaPath().resolve(Path.of("com", "fongmi", "android", "tv", "player", "PlayerManager.java"))), StandardCharsets.UTF_8);
         String mobileCheckHistory = methodBody(mobile, "private boolean checkHistory(Vod item)", "private void enrichHistoryMeta(Vod item)");
-        String mobileSetSpeed = methodBody(mobile, "private void setSpeed()", "private void checkOrientation()");
-        String mobilePlaybackSpeed = methodBody(mobile, "private float getPlaybackSpeed()", "private void checkOrientation()");
+        String mobileSetSpeed = methodBody(mobile, "private void setSpeed()", "private void checkOrientation(VideoSize size)");
+        String mobilePlaybackSpeed = methodBody(mobile, "private float getPlaybackSpeed()", "private void checkOrientation(VideoSize size)");
         String mobileSaveUserSpeed = methodBody(mobile, "private void saveUserSpeed()", "private void onReset()");
         String mobileSpeedLong = methodBody(mobile, "private boolean onSpeedLong()", "private void saveUserSpeed()");
         String mobileSpeedEnd = methodBody(mobile, "public void onSpeedEnd()", "public void onBright(int progress)");
@@ -830,7 +830,7 @@ public class VideoActivityLayoutTest {
         assertTrue("mobile in-player speed changes must be saved only for the current show", mobileSaveUserSpeed.contains("mHistory.setUserSpeed(player().getSpeed())") && !mobileSaveUserSpeed.contains("PlayerSetting.putDefaultSpeed"));
         assertTrue("mobile persistent speed toggle must use the current show's effective speed", mobileSpeedLong.contains("player().toggleSpeed(getPlaybackSpeed())"));
         assertTrue("mobile speed dialog must be a per-show override", mobileApplySpeed.contains("history.setUserSpeed(player.getSpeed())") && !mobileApplySpeed.contains("PlayerSetting.putDefaultSpeed"));
-        assertTrue("mobile hold release must restore the current show's effective speed", mobileSpeedEnd.contains("player().setSpeed(getPlaybackSpeed())"));
+        assertTrue("mobile hold release must end only its gesture", mobileSpeedEnd.contains("manager.endTemporarySpeed(token)") && !mobileSpeedEnd.contains("setSpeed("));
         assertTrue("leanback fast TMDB playback must use the default-aware helper", leanbackFastHistory.contains("float speed = getPlaybackSpeed();"));
         assertFalse("leanback fast startup must not create a per-show speed override", leanbackFastHistory.contains("mHistory.setSpeed(player().getSpeed())"));
         assertTrue("leanback history speed fallback must use the default-aware helper", leanbackCheckHistory.contains("float speed = getPlaybackSpeed();"));
@@ -841,7 +841,7 @@ public class VideoActivityLayoutTest {
         assertTrue("leanback in-player speed changes must be saved only for the current show", leanbackSaveUserSpeed.contains("mHistory.setUserSpeed(player().getSpeed())") && !leanbackSaveUserSpeed.contains("PlayerSetting.putDefaultSpeed"));
         assertTrue("leanback persistent speed toggle must use the current show's effective speed", leanbackSpeedLong.contains("player().toggleSpeed(getPlaybackSpeed())"));
         assertTrue("leanback speed dialog must be a per-show override", leanbackApplySpeed.contains("history.setUserSpeed(player.getSpeed())") && !leanbackApplySpeed.contains("PlayerSetting.putDefaultSpeed"));
-        assertTrue("leanback hold release must restore the current show's effective speed", leanbackSpeedEnd.contains("player().setSpeed(getPlaybackSpeed())"));
+        assertTrue("leanback hold release must end only its gesture", leanbackSpeedEnd.contains("manager.endTemporarySpeed(token)") && !leanbackSpeedEnd.contains("setSpeed("));
         assertTrue("shared speed toggle must preserve the normal 1.0x baseline for live and cast playback", defaultToggleSpeed.contains("return toggleSpeed(1.0f, 1.0f);"));
         assertTrue("VOD speed toggle must use the personal default when a restored player has no session baseline", toggleSpeed.contains("toggleSpeed(normalSpeed, PlayerSetting.getDefaultSpeed())"));
         assertTrue("speed toggle must resolve the target through the stable session state", toggleSpeed.contains("speedToggleState.next(getSpeed(), normalSpeed, PlayerSetting.getSpeed(), fallbackSpeed)"));
@@ -868,6 +868,36 @@ public class VideoActivityLayoutTest {
         assertTrue("a released speed boost must not fall through to the menu-opening key-up path", boostRelease.trim().endsWith("return true;"));
         assertFalse("the boost state must not be mirrored into a second owner", leanback.contains("mSpeedBoostEngaged"));
         assertTrue("a plain up key press must still open the menu", methodBody(leanback, "public void onKeyUp()", "public void onKeyDown()").contains("showControl(getFocus2());"));
+    }
+
+    @Test
+    public void allPlayerGesturesOwnOnlyTheirTemporarySpeedToken() throws Exception {
+        for (String flavor : Arrays.asList("mobile", "leanback")) {
+            Path root = flavor.equals("mobile") ? findMobileJavaPath() : findLeanbackJavaPath();
+            for (String page : Arrays.asList("VideoActivity.java", flavor.equals("mobile") ? "LiveActivity.java" : "CastActivity.java")) {
+                Path path = root.resolve(Path.of("com", "fongmi", "android", "tv", "ui", "activity", page));
+                String source = new String(Files.readAllBytes(path), StandardCharsets.UTF_8);
+                String start = methodBody(source, "public void onSpeedUp()", "public void onSpeedEnd()");
+                String end = methodBody(source, "public void onSpeedEnd()", flavor.equals("mobile") ? "public void onBright(int progress)" : "public void onKeyUp()");
+                assertTrue(path + " must require an owned active binding", start.contains("!isServiceReady()") && start.contains("!isOwner()") && start.contains("player().isReleased()"));
+                assertTrue(path + " must capture its own manager and token", start.contains("manager.beginTemporarySpeed(PlayerSetting.getSpeed())") && start.contains("mTemporarySpeedManager = manager") && start.contains("mTemporarySpeedToken = token"));
+                assertFalse(path + " must not persist a hold speed", start.contains("setSpeed("));
+                assertTrue(path + " must release its manager before view/binding checks", end.indexOf("manager.endTemporarySpeed(token)") >= 0 && end.indexOf("manager.endTemporarySpeed(token)") < end.indexOf("if (mBinding == null)"));
+                assertTrue(path + " must clear its captured token", end.contains("mTemporarySpeedToken = 0"));
+                assertFalse(path + " must not overwrite later manual choices", end.contains("setSpeed("));
+                assertTrue(path + " must release at pause", methodBody(source, "protected void onPause()", "super.onPause();").contains("onSpeedEnd()"));
+                String focus = source.substring(source.indexOf("public void onWindowFocusChanged(boolean hasFocus)"));
+                assertTrue(path + " must release at focus loss", focus.substring(0, focus.indexOf("\n    }")).contains("onSpeedEnd()"));
+                if (flavor.equals("leanback")) {
+                    String dispatch = methodBody(source, "public boolean dispatchKeyEvent(KeyEvent event)", page.equals("CastActivity.java") ? "public void onSeeking(long time)" : "private boolean dispatchLutQuickKey(KeyEvent event)");
+                    int release = dispatch.indexOf("mKeyDown.releaseSpeed()");
+                    assertTrue(path + " must release before control overlay interception", release >= 0 && release < dispatch.indexOf("isVisible(mBinding.control.getRoot())"));
+                    assertTrue(path + " must release canceled keys", dispatch.contains("event.isCanceled()"));
+                } else if (page.equals("LiveActivity.java")) {
+                    assertTrue("time-shift replay remains eligible", start.contains("!player().getTimeshift().isReplaying()"));
+                }
+            }
+        }
     }
 
     @Test
@@ -1005,12 +1035,16 @@ public class VideoActivityLayoutTest {
         Path sourcePath = findMobileJavaPath().resolve(Path.of("com", "fongmi", "android", "tv", "ui", "activity", "VideoActivity.java"));
         String source = new String(Files.readAllBytes(sourcePath), StandardCharsets.UTF_8);
         int showControl = source.indexOf("private void showControl()");
-        int shortDrama = source.indexOf("boolean shortDrama = isShortDramaSource();", showControl);
-        int setting = source.indexOf("mBinding.control.setting.setVisibility(mHistory == null || (isFullscreen() && !shortDrama) ? View.GONE : View.VISIBLE);", shortDrama);
-        int shortDramaViews = source.indexOf("private View[] getShortDramaControlViews()");
-        int dockedSetting = source.indexOf("mBinding.control.setting,", shortDramaViews);
-
         assertTrue(sourcePath + " is missing showControl", showControl >= 0);
+        int shortDrama = source.indexOf("boolean shortDrama = isShortDramaSession();", showControl);
+        assertTrue("showControl must resolve the short drama session before setting visibility", shortDrama >= 0);
+        int setting = source.indexOf("mBinding.control.setting.setVisibility(mHistory == null || (isFullscreen() && !shortDrama) ? View.GONE : View.VISIBLE);", shortDrama);
+        assertTrue("showControl is missing setting visibility", setting >= 0);
+        int shortDramaViews = source.indexOf("private View[] getShortDramaControlViews()");
+        assertTrue("short drama floating control list must exist", shortDramaViews >= 0);
+        int dockedSetting = source.indexOf("mBinding.control.setting,", shortDramaViews);
+        assertTrue("short drama floating control list is missing the setting button", dockedSetting >= 0);
+
         assertTrue("short drama mode must keep the standard setting button visible while fullscreen", setting > shortDrama);
         assertTrue("short drama floating controls must include the standard setting button", dockedSetting > shortDramaViews);
     }
@@ -2017,13 +2051,16 @@ public class VideoActivityLayoutTest {
         int handle = source.indexOf("private void handleControllerConnected()");
         int addListener = source.indexOf("mController.addListener(this);", handle);
         int reconcile = source.indexOf("reconcileControllerReadyState();", addListener);
-        int seekListener = source.indexOf("getSeekView().setSeekListener(this::onSeekStarted);", handle);
+        int seekListener = source.indexOf("getSeekView().setSeekListener(new CustomSeekView.SeekListener()", handle);
+        int seekStarted = source.indexOf("onSeekStarted();", seekListener);
+        int seekDispatched = source.indexOf("onSeekDispatched();", seekListener);
         int controllerHook = source.indexOf("onControllerConnected();", addListener);
-        int serviceConnected = source.indexOf("public void onServiceConnected");
+        int serviceConnected = source.indexOf("private void activateService()");
         int serviceHook = source.indexOf("onServiceConnected();", serviceConnected);
 
         assertTrue(sourcePath + " is missing handleControllerConnected", handle >= 0);
-        assertTrue("controller seek events must be bridged to playback activities", seekListener > handle && seekListener < addListener);
+        assertTrue("controller seek events must be bridged to playback activities",
+                seekListener > handle && seekStarted > seekListener && seekDispatched > seekListener && seekDispatched < addListener);
         assertTrue("controller listener must be registered before the controller hook", addListener > handle && addListener < controllerHook);
         assertTrue("current-item READY must be reconciled after listener registration", reconcile > addListener && reconcile < controllerHook);
         assertTrue("controller-specific hook must still run", controllerHook > addListener);
@@ -2121,7 +2158,7 @@ public class VideoActivityLayoutTest {
         Path playbackPath = findMainJavaPath().resolve(Path.of("com", "fongmi", "android", "tv", "ui", "activity", "PlaybackActivity.java"));
         String playback = new String(Files.readAllBytes(playbackPath), StandardCharsets.UTF_8);
         int hook = playback.indexOf("protected void onSeekStarted()");
-        int seekTo = playback.indexOf("protected void seekTo(long time)");
+        int seekTo = playback.indexOf("protected boolean seekTo(long deltaMs)");
         int seekHook = playback.indexOf("onSeekStarted();", seekTo);
         int controllerSeek = playback.indexOf("mController.seekTo", seekHook);
         int releaseController = playback.indexOf("private void releaseController()");
@@ -2142,12 +2179,12 @@ public class VideoActivityLayoutTest {
 
         Path mobilePath = findMobileJavaPath().resolve(Path.of("com", "fongmi", "android", "tv", "ui", "activity", "VideoActivity.java"));
         String mobile = new String(Files.readAllBytes(mobilePath), StandardCharsets.UTF_8);
-        int mobileOverride = mobile.indexOf("protected void onSeekStarted()");
+        int mobileOverride = mobile.indexOf("protected void onSeekProgressVisibilityChanged(boolean visible)");
         int mobileShow = mobile.indexOf("showProgress();", mobileOverride);
 
         Path leanbackPath = findLeanbackJavaPath().resolve(Path.of("com", "fongmi", "android", "tv", "ui", "activity", "VideoActivity.java"));
         String leanback = new String(Files.readAllBytes(leanbackPath), StandardCharsets.UTF_8);
-        int leanbackOverride = leanback.indexOf("protected void onSeekStarted()");
+        int leanbackOverride = leanback.indexOf("protected void onSeekProgressVisibilityChanged(boolean visible)");
         int leanbackShow = leanback.indexOf("showProgress();", leanbackOverride);
 
         assertTrue(playbackPath + " is missing onSeekStarted", hook >= 0);
@@ -3589,7 +3626,7 @@ public class VideoActivityLayoutTest {
                     selection.contains("boolean versionAware = flag.containsEpisodeUrl(mHistory.getEpisode());")
                             && selection.contains("historyEpisode.matchesPlayback(mHistory.getEpisode(), versionAware)"));
             assertTrue(sourcePath + " must use the same tolerant episode identity when playback updates history",
-                    update.contains("boolean versionAware = getFlag().containsEpisodeUrl(mHistory.getEpisode());")
+                    update.contains(".containsEpisodeUrl(mHistory.getEpisode());")
                             && update.contains("historyEpisode.matchesPlayback(mHistory.getEpisode(), versionAware)"));
             if (source.contains("private void updateFastTmdbPlaybackHistory(Flag flag, Episode episode)")) {
                 String fast = methodBody(source, "private void updateFastTmdbPlaybackHistory(Flag flag, Episode episode)", "private void resetDetailForNewIntent()");
@@ -3633,29 +3670,12 @@ public class VideoActivityLayoutTest {
     }
 
     private static void assertSeekProgressFallback(Path sourcePath, String source) {
-        int field = source.indexOf("private Runnable mSeekProgressFallback;");
-        int init = source.indexOf("mSeekProgressFallback = this::hideSeekProgressIfReady;");
-        int started = source.indexOf("protected void onSeekStarted()");
-        int pending = source.indexOf("mSeekProgressPending = true;", started);
-        int show = source.indexOf("showProgress();", pending);
-        int arm = source.indexOf("App.post(mSeekProgressFallback, SEEK_PROGRESS_MIN_VISIBLE_MS);", show);
-        int helper = source.indexOf("private void hideSeekProgressIfReady()");
-        int gate = source.indexOf("if (!canHideSeekProgress()) return;", helper);
-        int close = source.indexOf("mSeekProgressPending = false;", gate);
-        int reveal = source.indexOf("showPlaybackContent();", close);
         int stale = source.indexOf("private void hidePlaybackProgressIfStale()");
-        int staleGate = source.indexOf("if (!canHideSeekProgress()) return;", stale);
-        int destroy = source.indexOf("protected void onDestroy()");
-        int destroyRemove = source.indexOf("mSeekProgressFallback", destroy);
-
-        assertTrue(sourcePath + " is missing mSeekProgressFallback", field >= 0);
-        assertTrue("seek fallback runnable must be initialized", init > field);
-        // 窗口必须先于 showProgress() 打开：它内部立刻投递的网速 ticker 是本次症状的直接执行者。
-        assertTrue("seek must open the pending window before showing loading", started > 0 && pending > started && show > pending);
-        assertTrue("seek must arm the minimum-visible timer after showing loading", arm > show);
-        assertTrue("seek fallback must only clear loading through the seek gate", gate > helper && close > gate && reveal > close);
-        assertTrue("the traffic-ticker fallback must respect the same seek gate", staleGate > stale);
-        assertTrue("seek fallback callback must be removed on destroy", destroyRemove > destroy);
+        assertTrue(sourcePath + " must preserve the pending seek gate",
+                source.indexOf("if (!canHideSeekProgress()) return;", stale) > stale);
+        assertTrue(sourcePath + " must delay BUFFERING display", source.contains("if (!canShowSeekProgress()) return;"));
+        assertTrue(sourcePath + " must cancel work on explicit hide", source.contains("cancelSeekProgress();"));
+        assertFalse(sourcePath + " must not retain a minimum visibility timer", source.contains("SEEK_PROGRESS_MIN_VISIBLE_MS"));
     }
 
     @Test
@@ -3750,7 +3770,7 @@ public class VideoActivityLayoutTest {
                     : "boolean initialBinding = mEpisodeAdapter.getItemCount() == 0;";
             assertTrue(sourcePath + " must distinguish an empty episode adapter from a user re-click",
                     click.contains(initialBinding)
-                            && click.contains("if (resolved.isSelected() && isPlaybackFlag(resolved) && !initialBinding) return;"));
+                            && click.contains("if (resolved.isSelected() && isPlaybackFlag(resolved) && !initialBinding"));
             assertTrue(sourcePath + " must start the inherited selected episode after rebuilding its list",
                     click.contains("if (initialBinding && !episodeChanged) onRefresh();"));
             assertTrue(sourcePath + " must only treat the actually applied flag as the current stream",

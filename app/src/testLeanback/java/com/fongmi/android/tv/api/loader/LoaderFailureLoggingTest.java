@@ -36,7 +36,8 @@ import dalvik.system.DexClassLoader;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 28, application = Application.class, shadows = {
         LoaderFailureLoggingTest.PythonFactory.class,
-        LoaderFailureLoggingTest.JavaScriptFactory.class})
+        LoaderFailureLoggingTest.JavaScriptFactory.class,
+        QuickJsModuleCacheTest.HostLoader.class})
 public class LoaderFailureLoggingTest {
 
     @Before
@@ -335,6 +336,11 @@ public class LoaderFailureLoggingTest {
         }
 
         @Implementation
+        protected com.fongmi.chaquo.Spider spider(String api, boolean trackVersion) {
+            return spider(api);
+        }
+
+        @Implementation
         protected com.fongmi.chaquo.Spider spider(String api) {
             return spiders.remove();
         }
@@ -346,6 +352,11 @@ public class LoaderFailureLoggingTest {
 
         @Implementation
         protected void __constructor__() {
+        }
+
+        @Implementation
+        protected com.fongmi.quickjs.crawler.Spider spider(String api, DexClassLoader dex, com.fongmi.quickjs.utils.Module module) {
+            return spider(api, dex);
         }
 
         @Implementation

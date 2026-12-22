@@ -10,7 +10,10 @@ import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.common.Tracks;
 
+import com.fongmi.android.tv.bean.Sub;
 import com.fongmi.android.tv.bean.Track;
+
+import java.util.function.Consumer;
 import com.fongmi.android.tv.player.AudioPlaybackDiagnostics;
 import com.fongmi.android.tv.player.PlaybackRoute;
 import com.fongmi.android.tv.player.PlaybackResourceClassifier;
@@ -87,12 +90,44 @@ public interface PlayerEngine {
 
     default void cancelPendingPrepare() {
     }
+    default boolean appendVodPlaylistItem(PlaySpec next, String mediaId) { return false; }
+
+    default boolean commitVodPlaylistItem(PlaySpec next, String mediaId) { return false; }
+
+    enum VodAdvanceResult { REJECTED, PENDING_TRANSITION, STARTED }
+
+    default VodAdvanceResult advancePreparedVod(PlaySpec next, String mediaId,
+            androidx.media3.mpvplayer.VodMpvQueueTransport transport) {
+        return VodAdvanceResult.REJECTED;
+    }
+
+    default VodAdvanceResult advancePreparedVod(PlaySpec next, String mediaId,
+            androidx.media3.mpvplayer.VodMpvQueueTransport transport, long startPositionMs) {
+        return advancePreparedVod(next, mediaId, transport);
+    }
+
+    default void cancelVodPlaylistItem() { }
+
+    default boolean claimVodQueueRefusal(Throwable error) { return false; }
 
     void setMetadata(MediaMetadata data);
 
     boolean isLive();
 
     boolean isVod();
+
+    enum SubtitleAddition {
+        SUBMITTED,
+        MEDIA_ITEM_CONFIGURATION,
+        REJECTED
+    }
+
+    default SubtitleAddition addSubtitle(Sub sub, Consumer<Boolean> onCompleted) {
+        return SubtitleAddition.MEDIA_ITEM_CONFIGURATION;
+    }
+
+    default void cancelPendingSubtitleSelection() {
+    }
 
     void setTrack(List<Track> tracks);
 
