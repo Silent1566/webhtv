@@ -236,15 +236,18 @@ final class WebHomeThemeBridge {
             return favoriteJson(false);
         }
         Vod vod = context.detailVod;
-        if (keep == null) keep = new Keep();
-        keep.setKey(key);
+        if (keep == null) {
+            keep = new Keep();
+            keep.setKey(key);
+        }
         keep.setSiteName(site.getName());
         keep.setVodName(vod == null || TextUtils.isEmpty(vod.getName()) ? route.getTitle() : vod.getName());
         keep.setVodPic(vod == null || TextUtils.isEmpty(vod.getPic()) ? route.getPic() : vod.getPic());
         keep.setCreateTime(System.currentTimeMillis());
         keep.setType(0);
         requireActive(active);
-        keep.save(VodConfig.getCid());
+        keep.setCid(VodConfig.getCid());
+        keep.saveWithProgress(null);
         return favoriteJson(true);
     }
 

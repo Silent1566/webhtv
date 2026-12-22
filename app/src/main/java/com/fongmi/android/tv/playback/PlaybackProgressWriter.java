@@ -5,6 +5,7 @@ import android.text.TextUtils;
 import com.fongmi.android.tv.api.config.VodConfig;
 import com.fongmi.android.tv.bean.Episode;
 import com.fongmi.android.tv.bean.History;
+import com.fongmi.android.tv.bean.Keep;
 import com.fongmi.android.tv.bean.PlaybackDeleteTombstone;
 import com.fongmi.android.tv.bean.TmdbSeasonProgress;
 import com.fongmi.android.tv.db.AppDatabase;
@@ -229,6 +230,7 @@ public final class PlaybackProgressWriter {
                             AppDatabase.get().getTmdbSeasonProgressDao().deleteBySource(cid, history.getKey());
                         }
                         AppDatabase.get().getHistoryDao().insertOrUpdate(history);
+                        Keep.mirrorProgress(history);
                     }
                     TmdbSeasonProgressStore.write(history);
                     return null;

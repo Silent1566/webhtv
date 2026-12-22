@@ -3021,14 +3021,16 @@ public class VideoActivityLayoutTest {
         for (Path root : List.of(findMobileJavaPath(), findLeanbackJavaPath())) {
             Path sourcePath = root.resolve(Path.of("com", "fongmi", "android", "tv", "ui", "activity", "VideoActivity.java"));
             String source = new String(Files.readAllBytes(sourcePath), StandardCharsets.UTF_8);
-            int method = source.indexOf("private void updateVod(Vod item)");
+            int method = source.indexOf("private void updateVod(Vod item, boolean partial)");
             int end = source.indexOf("\n    private ", method + 1);
             String body = method >= 0 && end > method ? source.substring(method, end) : "";
 
             assertTrue(sourcePath + " is missing updateVod", method >= 0);
             assertTrue(sourcePath + " must only replace history when key actually changes",
                     body.contains("keyChanged = !TextUtils.equals(mHistory.getKey(), nextKey)")
-                            && body.contains("if (keyChanged) mHistory.replace(nextKey)"));
+                            && body.contains("if (keyChanged) {")
+                            && body.contains("if (Setting.isIncognito() || mHistory.isKeepPreview()) mHistory.setKey(nextKey);")
+                            && body.contains("else mHistory.replace(nextKey);"));
             assertFalse(sourcePath + " must not unconditionally replace history on every id update",
                     body.contains("if (id) mHistory.replace(getHistoryKey())"));
             assertTrue(sourcePath + " must sync history after key migration, an async metadata refresh, or TMDB identity stamping",
@@ -3041,7 +3043,7 @@ public class VideoActivityLayoutTest {
         for (Path root : List.of(findMobileJavaPath(), findLeanbackJavaPath())) {
             Path sourcePath = root.resolve(Path.of("com", "fongmi", "android", "tv", "ui", "activity", "VideoActivity.java"));
             String source = new String(Files.readAllBytes(sourcePath), StandardCharsets.UTF_8);
-            int method = source.indexOf("private void updateVod(Vod item)");
+            int method = source.indexOf("private void updateVod(Vod item, boolean partial)");
             int end = source.indexOf("\n    private ", method + 1);
             String body = method >= 0 && end > method ? source.substring(method, end) : "";
             int reload = body.indexOf("reloadHistoryAfterTmdbMatch()");
@@ -3052,7 +3054,7 @@ public class VideoActivityLayoutTest {
             assertTrue(sourcePath + " must rebind flags before resuming the reloaded history", updateFlag > reload);
             assertTrue(sourcePath + " must reselect the matching line and episode after flags are rebound", resume > updateFlag);
             assertTrue(sourcePath + " must resolve playback with the explicit matched TMDB item",
-                    source.contains("History.findPlayback(getHistoryKey(), List.of(item.getName(), getName()), item.getFlags(), matched, currentSourceSeasonNumber(item))"));
+                    source.contains("History.findPlayback(getHistoryKey(), List.of(item.getName(), getName()), item.getFlags(), matched, currentSourceSeasonNumber(item), getKeepKey())"));
 
             int resumeMethod = source.indexOf("private void resumeHistoryAfterTmdbMatch()");
             int alignMethod = source.indexOf("private void alignHistoryWithSelectedEpisode", resumeMethod);

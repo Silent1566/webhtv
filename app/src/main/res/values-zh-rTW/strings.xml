@@ -40,6 +40,7 @@
 
     <!-- Keep -->
     <string name="keep">收藏</string>
+    <string name="keep_episode_number">第%1$02d集</string>
     <string name="keep_add">已收藏</string>
     <string name="keep_del">已取消收藏</string>
     <string name="keep_not_ready">詳情還沒載入完，請稍後再收藏</string>

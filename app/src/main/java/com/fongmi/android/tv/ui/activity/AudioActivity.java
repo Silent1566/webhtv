@@ -783,7 +783,7 @@ public class AudioActivity extends PlaybackActivity {
         keep.setVodName(getTitleText());
         keep.setSiteName(getSiteNameText());
         keep.setCreateTime(System.currentTimeMillis());
-        keep.save();
+        keep.saveWithProgress(null);
     }
 
     private void updateKeep() {

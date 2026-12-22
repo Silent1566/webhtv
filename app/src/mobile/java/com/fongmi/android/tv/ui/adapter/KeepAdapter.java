@@ -86,11 +86,18 @@ public class KeepAdapter extends BaseDiffAdapter<Keep, KeepAdapter.ViewHolder> {
         Keep item = getItem(position);
         holder.binding.name.setText(item.getVodName());
         holder.setMarquee(isMarqueePosition(position));
-        holder.binding.remark.setVisibility(View.GONE);
         holder.binding.site.setVisibility(View.VISIBLE);
         holder.binding.site.setText(item.getSiteName());
+        // 收藏剧集显示进度集数与播放进度条（Keep 自身持有，清空历史不丢）。
+        String label = item.getProgressLabel();
+        holder.binding.remark.setVisibility(label.isEmpty() || label.equals(item.getVodName()) ? View.INVISIBLE : View.VISIBLE);
+        holder.binding.remark.setText(label);
+        long duration = Math.max(0, item.getDuration());
+        long pos = Math.max(0, Math.min(item.getPosition(), duration));
+        holder.binding.progress.setVisibility(!delete && duration > 0 ? View.VISIBLE : View.GONE);
+        holder.binding.progress.setMax(1000);
+        holder.binding.progress.setProgress(duration > 0 ? (int) (1000.0 * pos / duration) : 0, false);
         holder.binding.playback.setVisibility(View.GONE);
-        holder.binding.progress.setVisibility(View.GONE);
         holder.binding.delete.setVisibility(!delete ? View.GONE : View.VISIBLE);
         ImgUtil.load(item.getVodName(), item.getVodPic(), holder.binding.image);
         setClickListener(holder.binding.getRoot(), item);

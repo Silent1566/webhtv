@@ -43,8 +43,8 @@ public class HistoryAdapterTest {
         assertBindsPlaybackProgress("mobile history page", mobileAdapter);
         assertMobileHistoryDoesNotRenderBelowPosterTime(mobileLayout, mobileAdapter);
         assertBindsPlaybackProgress("TV home recent row", presenter);
-        assertHidesHistoryOnlyViews("TV keep page", keepAdapter);
-        assertHidesHistoryOnlyViews("mobile keep page", mobileKeepAdapter);
+        assertFavoriteProgress("TV keep page", keepAdapter);
+        assertFavoriteProgress("mobile keep page", mobileKeepAdapter);
         assertFocusMarquee("TV history page", adapter);
         assertFocusMarquee("TV home recent row", presenter);
         assertFocusMarquee("TV keep page", keepAdapter);
@@ -113,10 +113,17 @@ public class HistoryAdapterTest {
                 adapter.contains("binding.remark.setVisibility(same ? View.INVISIBLE : View.VISIBLE);"));
     }
 
-    private static void assertHidesHistoryOnlyViews(String owner, String source) {
-        assertTrue(owner + " reuses the card layout and must hide the history-only progress bar and time label",
-                source.contains("holder.binding.progress.setVisibility(View.GONE);")
-                        && source.contains("holder.binding.playback.setVisibility(View.GONE);"));
+    private static void assertFavoriteProgress(String owner, String source) {
+        assertTrue(owner + " must render and clear the saved episode label",
+                source.contains("String label = item.getProgressLabel();")
+                        && source.contains("holder.binding.remark.setText(label);")
+                        && source.contains("remark.setVisibility(label.isEmpty()"));
+        assertTrue(owner + " must hide unknown durations and delete-mode progress, and reset recycled cards",
+                source.contains("progress.setVisibility(!delete && duration > 0 ? View.VISIBLE : View.GONE)")
+                        && source.contains("progress.setProgress(duration > 0 ?")
+                        && source.contains(": 0, false)"));
+        assertTrue(owner + " must keep the history-only time hidden",
+                source.contains("holder.binding.playback.setVisibility(View.GONE);"));
     }
 
     private static void assertBindsPlaybackProgress(String owner, String source) {

@@ -65,7 +65,7 @@ public class VodExplicitEpisodeLeanbackTest {
         String controller = source("main/playback/vod/VodPlaybackController");
         harness = compile("EpisodeHarness", FIXTURE
                 .replace("// VIDEO", methods(video, "private String getPlayId()", "private void clearPlayId()",
-                        "private String getKey()", "private String getId()", "private String getMark()",
+                        "private String getKey()", "private String getId()", "private String getKeepKey()", "private String getMark()",
                         "protected void onNewIntent(Intent intent)", "private void checkFlag(Vod item)",
                         "private void setEmpty(boolean finish)", "private void selectEpisode(Episode item, boolean scrollToEpisode)",
                         "private void selectEpisode(Episode item, boolean scrollToEpisode, boolean manualStart)",
@@ -110,6 +110,10 @@ public class VodExplicitEpisodeLeanbackTest {
         assertEquals("0:1:target::2:::3::", scenario.invoke(null, "newIntent"));
     }
 
+    @Test public void reopeningTheSameVideoOutsideFavoritesClearsTheResumeToken() throws Exception {
+        assertEquals("2:site@@@video@@@7:null", scenario.invoke(null, "keep-route"));
+    }
+
     @Test public void playerRefreshNeverPlaysEpisodeZeroWhilePlayIdIsMissingAndManualSelectionRecovers() throws Exception {
         assertEquals("0:missing:1:other::false", scenario.invoke(null, "missing-refresh-manual"));
     }
@@ -146,6 +150,7 @@ public class VodExplicitEpisodeLeanbackTest {
                 }
                 record Vod(List<Flag> getFlags) {}
                 static class History {
+                    void markPlaybackStarted() {}
                     String url = "target", remarks = "original"; long position = 91, duration = 120;
                     Flag getFlag() { return first; } boolean isRevSort() { return false; }
                     Episode getEpisode() { return new Episode(remarks,url); } String getEpisodeUrl() { return url; }
@@ -203,6 +208,8 @@ public class VodExplicitEpisodeLeanbackTest {
                 boolean isEpisodeListFocused() { return false; } boolean isEpisodeGridFocused() { return false; } void loadTmdbRelatedVideosForCurrentEpisode() {} boolean isOriginSession() { return false; }
                 Episode withSourceSeasonEpisodeIdentity(Episode e) { return e; } String getCurrentHistoryEpisodeCacheName() { return mHistory.remarks; }
                 boolean skipEpisodePositionCache() { return false; } int currentSourceSeasonNumber() { return 0; } String episodePositionCacheName(Episode e, int season) { return e.getName(); }
+                static final String EXTRA_KEEP_KEY = "keep_resume_key";
+                void syncHistory() {}
                 void setHistoryFlag(Flag f) { mHistory.setVodFlag(f.getFlag()); } String getHistoryEpisodeName(Episode e) { return e.getName(); }
                 long getPosition() { return mHistory.position; } long getDuration() { return mHistory.duration; } Episode findFolderPlaybackEpisode(Vod item) { return null; }
                 void getPlayer(Flag f, Episode e, Object prepared) { dispatches++; playing = e; updateHistory(e, false); }
@@ -224,6 +231,13 @@ public class VodExplicitEpisodeLeanbackTest {
                 String run(String mode) {
                     EpisodePositionCache.get().reset();
                     intent.put("id","video"); intent.put("key","site"); intent.put("mark","folder");
+                    if (mode.equals("keep-route")) {
+                        Intent next = new Intent(); next.put("id", "video"); next.put("key", "site");
+                        next.put(EXTRA_KEEP_KEY, "site@@@video@@@7"); onNewIntent(next);
+                        String saved = getKeepKey();
+                        next.remove(EXTRA_KEEP_KEY); onNewIntent(next);
+                        return requests + ":" + saved + ":" + getKeepKey();
+                    }
                     if (mode.equals("newIntent")) {
                         Intent next = new Intent(); next.put("id","video"); next.put("key","site"); onNewIntent(next);
                         String counts = requests + ":"; next.put("playId","target"); onNewIntent(next);

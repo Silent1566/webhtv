@@ -16,30 +16,31 @@ public class VideoActivityHistoryTitleTest {
         for (Path sourcePath : List.of(videoActivity("mobile"), videoActivity("leanback"))) {
             String source = Files.readString(sourcePath, StandardCharsets.UTF_8);
             String intentSelection = methodBody(source, "private void applyIntentPlaybackSelection(Vod item)");
-            String directTmdbLaunch = methodBody(source, "public static void startDirectTmdb(Activity activity, String key, String id, String name, String pic, String mark, ArrayList<String> episodeTitles, TmdbItem item, Vod tmdbVod, Vod detailVod, String tmdbDetailCacheKey, String playFlag, String playFlagKey, String playEpisodeName, String playEpisodeUrl, int playSeasonNumber, int playEpisodeNumber, History resumeHistory)");
+            String directTmdbLaunch = methodBody(source, "static void startDirectTmdb(Activity activity, String key, String id, String name, String pic, String mark, ArrayList<String> episodeTitles, TmdbItem item, Vod tmdbVod, Vod detailVod, String tmdbDetailCacheKey, String playFlag, String playFlagKey, String playEpisodeName, String playEpisodeUrl, int playSeasonNumber, int playEpisodeNumber, History resumeHistory, String keepKey)");
             String saveHistory = methodBody(source, "private void saveHistory(boolean exit)");
-            String updateHistory = methodBody(source, "private void updateHistory(Episode item)");
-            String updateVod = methodBody(source, "private void updateVod(Vod item)");
+            String updateHistory = methodBody(source, "private void updateHistory(Episode item, boolean sampleCurrent)");
+            String updateVod = methodBody(source, "private void updateVod(Vod item, boolean partial)");
             String refreshTitle = methodBody(source, "private boolean refreshCurrentHistoryEpisodeTitle()");
 
             assertTrue(sourcePath + " must persist the displayed/scraped title for intent-selected episodes",
                     intentSelection.contains("mHistory.setVodRemarks(getHistoryEpisodeName(historyEpisode));"));
             assertTrue(sourcePath + " must persist a bound TMDB episode position without clearing a same-episode fallback",
                     intentSelection.contains("historyEpisode.getTmdbEpisode() != null || !sameEpisode")
-                            && intentSelection.contains("mHistory.setTmdbEpisodePosition(historyEpisode)"));
+                            && intentSelection.contains("mHistory.setTmdbEpisodePosition(historyEpisode.playbackIdentity())"));
             assertTrue(sourcePath + " must forward the canonical TMDB season and episode from the detail page",
                     directTmdbLaunch.contains("EXTRA_TMDB_PLAY_SEASON_NUMBER")
                             && directTmdbLaunch.contains("EXTRA_TMDB_PLAY_EPISODE_NUMBER"));
             assertTrue(sourcePath + " must persist the forwarded canonical TMDB position for the selected episode",
                     intentSelection.contains("withIntentTmdbEpisodeIdentity(episode)"));
             assertTrue("videoActivities must compare episodes by URL before falling back to source names or numbers",
-                    updateHistory.contains("boolean versionAware = getFlag().containsEpisodeUrl(mHistory.getEpisode());")
+                    (updateHistory.contains("boolean versionAware = getFlag().containsEpisodeUrl(mHistory.getEpisode());")
+                            || updateHistory.contains("boolean versionAware = flag != null && flag.containsEpisodeUrl(mHistory.getEpisode());"))
                             && updateHistory.contains("historyEpisode.matchesPlayback(mHistory.getEpisode(), versionAware)"));
             assertTrue(sourcePath + " must persist the displayed/scraped title whenever playback changes episodes",
                     updateHistory.contains("mHistory.setVodRemarks(getHistoryEpisodeName(item));"));
             assertTrue(sourcePath + " must replace the TMDB episode position when playback changes episodes",
                     updateHistory.contains("historyEpisode.getTmdbEpisode() != null || !sameEpisode")
-                            && updateHistory.contains("mHistory.setTmdbEpisodePosition(historyEpisode)"));
+                            && updateHistory.contains("mHistory.setTmdbEpisodePosition(historyEpisode.playbackIdentity())"));
             assertTrue(sourcePath + " must keep position-cache keys on stable source episode names when saving",
                     saveHistory.contains("getCurrentHistoryEpisodeCacheName()"));
             assertTrue(sourcePath + " must keep position-cache keys stable when switching episodes",
@@ -56,7 +57,7 @@ public class VideoActivityHistoryTitleTest {
             assertTrue(sourcePath + " must copy the resolved TMDB history title into history",
                     refreshTitle.contains("getHistoryEpisodeName(episode)"));
             assertTrue(sourcePath + " must only update the persisted position from a genuinely bound TMDB episode",
-                    refreshTitle.contains("historyEpisode.getTmdbEpisode() != null && mHistory.setTmdbEpisodePosition(historyEpisode)"));
+                    refreshTitle.contains("historyEpisode.getTmdbEpisode() != null && mHistory.setTmdbEpisodePosition(historyEpisode.playbackIdentity())"));
             String historyTitle = methodBody(source, "private String getHistoryEpisodeName(Episode episode)");
             assertTrue(sourcePath + " must resolve history titles from durable TMDB metadata/title tables",
                     historyTitle.contains("EpisodeHistoryTitleResolver.resolve(")
@@ -136,7 +137,7 @@ public class VideoActivityHistoryTitleTest {
             String flagSeason = methodBody(source, "private int resolveSourceEpisodeSeason(Flag flag)");
             String vodSeason = methodBody(source, "private int resolveSourceEpisodeSeason(Vod item)");
             String setDetail = methodBody(source, "private void setDetail(Vod item)");
-            String updateVod = methodBody(source, "private void updateVod(Vod item)");
+            String updateVod = methodBody(source, "private void updateVod(Vod item, boolean partial)");
             assertTrue(sourcePath + " must expose a season-aware episode header",
                     source.contains("private void updateEpisodeSeasonContext()")
                             && source.contains("R.string.detail_episode_season_context"));

@@ -62,7 +62,7 @@ public class StableInterfaceIdentityAcceptanceTest {
         assertTrue(history.contains("@ColumnInfo(defaultValue = \"\")\n    private String sourceBindingKey;"));
         assertTrue(migration.contains("MIGRATION_46_47"));
         assertTrue(migration.contains("ALTER TABLE History ADD COLUMN `sourceBindingKey` TEXT DEFAULT ''"));
-        assertTrue(database.contains("VERSION = 47"));
+        assertTrue(com.fongmi.android.tv.db.AppDatabase.VERSION >= 47);
         assertTrue(database.contains("addMigrations(Migrations.MIGRATION_46_47)"));
     }
 

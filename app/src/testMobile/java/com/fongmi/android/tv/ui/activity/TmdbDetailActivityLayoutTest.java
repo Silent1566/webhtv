@@ -343,7 +343,7 @@ public class TmdbDetailActivityLayoutTest {
         assertTrue("cross-source history must be re-resolved before episode cards and resume labels render",
                 renderEpisodes > reloadHistory);
         assertTrue("history reload must use the explicit matched TMDB identity",
-                source.contains("History.findPlayback(getHistoryKey(), List.of(vod.getName(), getNameText()), vod.getFlags(), matchedTmdbItem, sourceTitleSeasonNumber())"));
+                source.contains("History.findPlayback(getHistoryKey(), List.of(vod.getName(), getNameText()), vod.getFlags(), matchedTmdbItem, sourceTitleSeasonNumber(), getKeepKey())"));
     }
 
     @Test

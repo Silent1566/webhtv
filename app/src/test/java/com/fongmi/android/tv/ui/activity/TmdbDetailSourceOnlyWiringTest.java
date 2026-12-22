@@ -58,7 +58,7 @@ public class TmdbDetailSourceOnlyWiringTest {
     public void directFallbackReusesLoadedVodWithAnExplicitRuntimeMode() throws Exception {
         String detail = readMainActivity();
         String fallback = method(detail, "private void fallbackToOriginalDetail", "private boolean isTmdbNetworkAllowed");
-        assertTrue(fallback.contains("VideoActivity.startDirectResolved(this, loadedVod);"));
+        assertTrue(fallback.contains("VideoActivity.startDirectResolved(this, loadedVod, getKeepKey());"));
         assertTrue(fallback.contains("finish();"));
 
         for (String flavor : new String[]{"mobile", "leanback"}) {
