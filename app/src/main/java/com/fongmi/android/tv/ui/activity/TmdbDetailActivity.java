@@ -624,7 +624,12 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
 
     /** 搜索结果进入独立 TMDB 详情：带上用户输入的搜索关键词，供自动匹配与 AI 兜底使用。 */
     public static void start(Activity activity, String key, String id, String name, String pic, String mark, @Nullable TmdbItem tmdbItem, int detailMode, String searchKeyword) {
-        start(activity, key, id, name, pic, mark, tmdbItem, detailMode, false, null, null, "", null, null, searchKeyword);
+        start(activity, key, id, name, pic, mark, tmdbItem, detailMode, searchKeyword, null);
+    }
+
+    static void start(Activity activity, String key, String id, String name, String pic, String mark,
+                      @Nullable TmdbItem tmdbItem, int detailMode, String searchKeyword, String keepKey) {
+        start(activity, key, id, name, pic, mark, tmdbItem, detailMode, false, null, null, "", null, null, searchKeyword, keepKey);
     }
 
     public static void startFusion(Activity activity, String key, String id, String name, String pic, String mark) {
@@ -705,30 +710,31 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
                               @Nullable History resumeHistory, String playFlag, String playFlagKey,
                               String playEpisodeName, String playEpisodeUrl) {
         start(activity, key, id, name, pic, mark, tmdbItem, detailMode, autoPlay, resumeHistory,
-                playFlag, playFlagKey, playEpisodeName, playEpisodeUrl, "");
+                playFlag, playFlagKey, playEpisodeName, playEpisodeUrl, "", null);
     }
 
     private static void start(Activity activity, String key, String id, String name, String pic, String mark,
                               @Nullable TmdbItem tmdbItem, int detailMode, boolean autoPlay,
                               @Nullable History resumeHistory, String playFlag, String playFlagKey,
-                              String playEpisodeName, String playEpisodeUrl, String searchKeyword) {
+                              String playEpisodeName, String playEpisodeUrl, String searchKeyword, String keepKey) {
         if (SiteApi.PUSH.equals(key) && PushParser.fromId(id).shouldSkipAutoTmdbMatch()) {
-            startDirectFromHistory(activity, key, id, name, pic, mark, playFlag, playFlagKey, playEpisodeName, playEpisodeUrl, resumeHistory);
+            startDirectFromHistory(activity, key, id, name, pic, mark, playFlag, playFlagKey, playEpisodeName, playEpisodeUrl, resumeHistory, keepKey);
             return;
         }
         if (!TextUtils.isEmpty(key) && !SiteApi.PUSH.equals(key) && AudioUtil.isAudioSiteEnabled(key)) {
-            startDirectFromHistory(activity, key, id, name, pic, mark, playFlag, playFlagKey, playEpisodeName, playEpisodeUrl, resumeHistory);
+            startDirectFromHistory(activity, key, id, name, pic, mark, playFlag, playFlagKey, playEpisodeName, playEpisodeUrl, resumeHistory, keepKey);
             return;
         }
         if (!TextUtils.isEmpty(key) && !SiteApi.PUSH.equals(key) && isShortDramaSiteEnabled(key)) {
-            startDirectFromHistory(activity, key, id, name, pic, mark, playFlag, playFlagKey, playEpisodeName, playEpisodeUrl, resumeHistory);
+            startDirectFromHistory(activity, key, id, name, pic, mark, playFlag, playFlagKey, playEpisodeName, playEpisodeUrl, resumeHistory, keepKey);
             return;
         }
         if (!TextUtils.isEmpty(key) && !SiteApi.PUSH.equals(key) && !TmdbSitePolicy.isEnabled(key, id)) {
-            startDirectFromHistory(activity, key, id, name, pic, mark, playFlag, playFlagKey, playEpisodeName, playEpisodeUrl, resumeHistory);
+            startDirectFromHistory(activity, key, id, name, pic, mark, playFlag, playFlagKey, playEpisodeName, playEpisodeUrl, resumeHistory, keepKey);
             return;
         }
         Intent intent = new Intent(activity, TmdbDetailActivity.class);
+        if (keepKey != null) intent.putExtra(VideoActivity.EXTRA_KEEP_KEY, keepKey);
         boolean cinemaStyle = detailMode == Setting.DETAIL_OPEN_CINEMA;
         detailMode = normalizeDetailMode(detailMode);
         intent.putExtra("detail_mode", cinemaStyle ? Setting.DETAIL_OPEN_CINEMA : detailMode);
@@ -753,9 +759,9 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
     private static void startDirectFromHistory(Activity activity, String key, String id, String name, String pic,
                                                String mark, String playFlag, String playFlagKey,
                                                String playEpisodeName, String playEpisodeUrl,
-                                               @Nullable History resumeHistory) {
+                                               @Nullable History resumeHistory, String keepKey) {
         if (resumeHistory == null) {
-            VideoActivity.startDirect(activity, key, id, name, pic, mark);
+            VideoActivity.startDirectKeep(activity, key, id, name, pic, mark, keepKey);
             return;
         }
         VideoActivity.startDirect(activity, key, id, name, pic, mark, playFlag, playFlagKey,
@@ -3018,7 +3024,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         History saved = null;
         try {
             saved = isResumeFromHistory() ? getIntentResumeHistory() : null;
-            if (saved == null && !isResumeFromHistory()) saved = History.findPlayback(getHistoryKey(), List.of(loadedVod.getName(), getNameText()), flags, null, sourceTitleSeasonNumber());
+            if (saved == null && !isResumeFromHistory()) saved = History.findPlayback(getHistoryKey(), List.of(loadedVod.getName(), getNameText()), flags, null, sourceTitleSeasonNumber(), getKeepKey());
         } catch (Throwable ignored) {
         }
         Flag selected = saved == null ? null : TmdbUIAdapter.selectPlaybackFlag(
@@ -3036,7 +3042,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         if (folderEpisode != null) return folderEpisode;
         try {
             History saved = isResumeFromHistory() ? getIntentResumeHistory() : null;
-            if (saved == null && !isResumeFromHistory()) saved = History.findPlayback(getHistoryKey(), List.of(loadedVod.getName(), getNameText()), loadedVod.getFlags(), null, sourceTitleSeasonNumber());
+            if (saved == null && !isResumeFromHistory()) saved = History.findPlayback(getHistoryKey(), List.of(loadedVod.getName(), getNameText()), loadedVod.getFlags(), null, sourceTitleSeasonNumber(), getKeepKey());
             Episode episode = findEpisodeByUrl(saved == null ? "" : saved.getEpisodeUrl(), episodes);
             if (episode != null) return episode;
             if (saved != null) {
@@ -3204,7 +3210,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
     private void fallbackToOriginalDetail(Vod loadedVod, String reason) {
         if (isFinishing() || isDestroyed()) return;
         SpiderDebug.log("tmdb-detail-flow", "fallback direct reason=%s key=%s id=%s", reason, getKeyText(), getIdText());
-        VideoActivity.startDirectResolved(this, loadedVod);
+        VideoActivity.startDirectResolved(this, loadedVod, getKeepKey());
         finish();
     }
 
@@ -7380,7 +7386,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
             return;
         }
         history = resumeHistory == null
-                ? History.findPlayback(getHistoryKey(), List.of(vod.getName(), getNameText()), vod.getFlags(), matchedTmdbItem, sourceTitleSeasonNumber())
+                ? History.findPlayback(getHistoryKey(), List.of(vod.getName(), getNameText()), vod.getFlags(), matchedTmdbItem, sourceTitleSeasonNumber(), getKeepKey())
                 : resumeHistory.forPlaybackKey(getHistoryKey(), VodConfig.getCid());
         if (history == null) {
             history = new History();
@@ -7457,7 +7463,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
             EpisodePosition position = historyEpisodePosition(playbackEpisode());
             String tmdbDetailCacheKey = TmdbDetailCache.put(item, matchedTmdbDetail, detailCastItems, TmdbLanguagePolicy.requestLanguage(tmdbConfig, Setting.getLanguage()), tmdbSeasonEpisodes);
             SpiderDebug.log("tmdb-tv", "play launch prep cost=%dms title=%s", System.currentTimeMillis() - start, playbackHistoryName());
-            VideoActivity.startDirectTmdb(this, getKeyText(), getIdText(), playbackHistoryName(), playbackHistoryPic(), playbackMark(), fastPlaybackEpisodeTitles(), item, playbackTmdbVod(), vod, tmdbDetailCacheKey, playbackFlag(), selectedSeasonFlagKey(), playbackEpisodeName(), playbackEpisodeUrl(), position.season(), position.number(), isResumeFromHistory() ? getIntentResumeHistory() : null);
+            VideoActivity.startDirectTmdb(this, getKeyText(), getIdText(), playbackHistoryName(), playbackHistoryPic(), playbackMark(), fastPlaybackEpisodeTitles(), item, playbackTmdbVod(), vod, tmdbDetailCacheKey, playbackFlag(), selectedSeasonFlagKey(), playbackEpisodeName(), playbackEpisodeUrl(), position.season(), position.number(), isResumeFromHistory() ? getIntentResumeHistory() : null, getKeepKey());
         });
     }
 
@@ -12307,7 +12313,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         if (playbackSelectionTouched || vod == null || vod.getFlags() == null || vod.getFlags().isEmpty()) return;
         try {
             history = History.findPlayback(getHistoryKey(), List.of(vod.getName(), getNameText()),
-                    vod.getFlags(), null, sourceTitleSeasonNumber());
+                    vod.getFlags(), null, sourceTitleSeasonNumber(), getKeepKey());
             if (history == null) return;
             selectedFlag = TmdbUIAdapter.selectPlaybackFlag(vod.getFlags(),
                     history.getSourceBindingKey(), history.getEpisodeUrl(), history.getVodFlag());
@@ -12784,7 +12790,14 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
                 coalesce(castNames(), vod == null ? "" : vod.getActor()),
                 coalesce(firstCrew("Director"), vod == null ? "" : vod.getDirector()),
                 yearLabel());
-        if (modeController.shouldPublishPlaybackHistory()) PlaybackEventCollector.get().updateHistory(history);
+        if (modeController.shouldPublishPlaybackHistory()) {
+            history.markPlaybackStarted();
+            PlaybackEventCollector.get().updateHistory(history);
+            if (!sameEpisode && !Setting.isIncognito() && !isOriginSession()) {
+                History snapshot = history.copy();
+                HistoryWriteQueue.execute(() -> snapshot.saveSnapshot(false));
+            }
+        }
         syncDanmakuCompatHistory();
     }
 
@@ -13009,7 +13022,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         keep.setVodName(vod != null ? vod.getName() : getNameText());
         keep.setSiteName(getSiteName());
         keep.setCreateTime(System.currentTimeMillis());
-        keep.save();
+        keep.saveWithProgress(history);
     }
 
     private void updateKeepState() {
@@ -14762,6 +14775,10 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
     private String getSiteName() {
         Site site = getCurrentSite();
         return site == null ? getKeyText() : site.getDisplayName();
+    }
+
+    private String getKeepKey() {
+        return getIntent().getStringExtra(VideoActivity.EXTRA_KEEP_KEY);
     }
 
     private String getHistoryKey() {

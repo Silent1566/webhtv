@@ -175,7 +175,7 @@ public class PlaybackSelectionLocatorSourceTest {
             String source = readVideo(mode);
             String apply = methodBody(source, "private void applyIntentPlaybackSelection(Vod item)");
             String check = methodBody(source, "private boolean checkHistory(Vod item)");
-            int markStart = check.indexOf("if (!TextUtils.isEmpty(getMark())");
+            int markStart = check.indexOf("if (getKeepKey() == null && getPlayId().isEmpty() && !TextUtils.isEmpty(getMark())");
             int selectionEnd = check.indexOf("applyIntentPlaybackSelection(item);", markStart);
             assertTrue("missing initialization handoff", markStart >= 0 && selectionEnd > markStart);
             String initialize = check.substring(markStart, selectionEnd + "applyIntentPlaybackSelection(item);".length());
@@ -187,6 +187,7 @@ public class PlaybackSelectionLocatorSourceTest {
                     + "import java.util.List; import android.text.TextUtils; import androidx.media3.common.C; import com.fongmi.android.tv.utils.Util;\n"
                     + "public class FolderSelectionFixture { History mHistory; String mark, name, url; boolean resume;\n"
                     + "static class Setting { static boolean isHistoryAggregationEffective() { return false; } }\n"
+                    + "String getKeepKey(){return null;} String getPlayId(){return \"\";} void syncHistory(){}\n"
                     + "String getMark(){return mark;} String getIntentPlaybackFlag(){return \"\";} String getIntentPlaybackFlagKey(){return \"\";}\n"
                     + "String getIntentPlaybackEpisodeName(){return name;} String getIntentPlaybackEpisodeUrl(){return url;} boolean isResumeFromHistory(){return resume;}\n"
                     + "Episode withSourceSeasonEpisodeIdentity(Episode e){return e;} Episode withIntentTmdbEpisodeIdentity(Episode e){return e;}\n"

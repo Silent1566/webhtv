@@ -26,7 +26,7 @@ public class VodExplicitEpisodeMobileTest {
         String controller = Files.readString(root.resolve("app/src/main/java/com/fongmi/android/tv/playback/vod/VodPlaybackController.java"));
         StringBuilder methods = new StringBuilder();
         for (String signature : new String[]{"private String getPlayId()", "private void clearPlayId()",
-                "private String getKey()", "private String getId()", "protected void onNewIntent(Intent intent)",
+                "private String getKey()", "private String getId()", "private String getKeepKey()", "protected void onNewIntent(Intent intent)",
                 "private void checkFlag(Vod item)", "private void setEmpty(boolean finish)",
                 "public void onItemClick(Episode item)", "private void selectEpisode(Episode item, boolean manualStart)",
                 "private void selectEpisode(Episode item, boolean manualStart, boolean allowFullscreen)",
@@ -93,6 +93,10 @@ public class VodExplicitEpisodeMobileTest {
         assertEquals("1::null", run.invoke(null, "intent-site"));
     }
 
+    @Test public void reopeningTheSameVideoOutsideFavoritesClearsTheResumeToken() throws Exception {
+        assertEquals("2:site@@@v@@@7:null", run.invoke(null, "keep-route"));
+    }
+
     @Test public void playerRefreshNeverPlaysEpisodeZeroWhilePlayIdIsMissingAndManualSelectionRecovers() throws Exception {
         assertEquals("0:missing:1:other::false", run.invoke(null, "missing-refresh-manual"));
     }
@@ -143,6 +147,7 @@ public class VodExplicitEpisodeMobileTest {
                     // RESOLUTION
                 }
                 static class History {
+                    void markPlaybackStarted() {}
                     Flag flag; String url="target"; long position=55, duration=120;
                     String getEpisodeUrl(){return url;} Episode getEpisode(){return new Episode("Same",url);}
                     Flag getFlag(){return flag;} String getVodFlag(){return flag.getFlag();}
@@ -201,6 +206,8 @@ public class VodExplicitEpisodeMobileTest {
                 void loadTmdbRelatedVideosForCurrentEpisode(){} boolean isOriginSession(){return false;}
                 Episode withSourceSeasonEpisodeIdentity(Episode e){return e;} String getCurrentHistoryEpisodeCacheName(){return mHistory.getVodRemarks();}
                 boolean skipEpisodePositionCache(){return false;} int currentSourceSeasonNumber(){return 0;} String episodePositionCacheName(Episode e,int s){return e.getName();}
+                static final String EXTRA_KEEP_KEY = "keep_resume_key";
+                void syncHistory() {}
                 void setHistoryFlag(Flag f){mHistory.setVodFlag(f.getFlag());} String getHistoryEpisodeName(Episode e){return e.getName();}
                 long getPosition(){return mHistory.position;} long getDuration(){return mHistory.duration;}
                 void syncCurrentAudioPlaylistMetadata(){} void toggle(Episode e){playing=e;} void setEpisodeAdapter(List<Episode> e){}
@@ -218,6 +225,14 @@ public class VodExplicitEpisodeMobileTest {
                 public static String scenario(String s){return new ExplicitHook().test(s);}
                 String test(String s){
                     EpisodePositionCache.get().reset();
+                    if (s.equals("keep-route")) {
+                        Intent next = new Intent(); next.put("id", "v"); next.put("key", "site");
+                        intent.putAll(next);
+                        next.put(EXTRA_KEEP_KEY, "site@@@v@@@7"); onNewIntent(next);
+                        String saved = getKeepKey();
+                        next.remove(EXTRA_KEEP_KEY); onNewIntent(next);
+                        return reloads + ":" + saved + ":" + getKeepKey();
+                    }
                     if(s.startsWith("intent-")){
                         intent.put("id","v"); intent.put("key","site"); intent.put("mark","old");
                         if(!s.equals("intent-same-clean")) intent.put("playId","old");

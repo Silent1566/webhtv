@@ -41,7 +41,6 @@ public class KeepActivity extends BaseActivity implements KeepAdapter.OnClickLis
     protected void initView(Bundle savedInstanceState) {
         setEmptyContent();
         setRecyclerView();
-        getKeep();
     }
 
     /**
@@ -76,14 +75,14 @@ public class KeepActivity extends BaseActivity implements KeepAdapter.OnClickLis
     }
 
     private void getKeep() {
-        mAdapter.setItems(Keep.getVod());
+        mAdapter.setItems(Keep.getVodForDisplay());
     }
 
     private void loadConfig(Config config, Keep item) {
         VodConfig.load(config, new Callback() {
             @Override
             public void success() {
-                VideoActivity.start(getActivity(), item.getSiteKey(), item.getVodId(), item.getVodName(), item.getVodPic());
+                VideoActivity.keep(getActivity(), item.getSiteKey(), item.getVodId(), item.getVodName(), item.getVodPic());
             }
 
             @Override
@@ -115,7 +114,7 @@ public class KeepActivity extends BaseActivity implements KeepAdapter.OnClickLis
         Config config = Config.find(item.getCid());
         if (config == null) CollectActivity.start(this, item.getVodName());
         else if (item.getCid() != VodConfig.getCid()) loadConfig(config, item);
-        else VideoActivity.start(this, item.getSiteKey(), item.getVodId(), item.getVodName(), item.getVodPic());
+        else VideoActivity.keep(this, item.getSiteKey(), item.getVodId(), item.getVodName(), item.getVodPic());
     }
 
     @Override
@@ -131,6 +130,13 @@ public class KeepActivity extends BaseActivity implements KeepAdapter.OnClickLis
     public boolean onLongClick() {
         mAdapter.setDelete(true);
         return true;
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // 从播放页返回后刷新收藏进度集数（Keep 自身持有的进度会在播放时更新）。
+        if (mAdapter != null && !mAdapter.isDelete()) getKeep();
     }
 
     @Override
