@@ -451,6 +451,8 @@ private int mAudioBackgroundRandomNonce;
     private String mDetailArea;
     private String mDetailTypeName;
     private final VodArtworkState mPlaybackArtwork = new VodArtworkState();
+    private int mExpectedPlayerTaskId;
+    private boolean mPendingPlayerDirect;
     private Map<String, View> mActionButtons;
     private final List<View> mCustomActionViews = new ArrayList<>();
     private HorizontalScrollView mCustomLeftButtons;
@@ -2743,6 +2745,9 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         resetMetadata();
         if (isOriginSession()) { mOrigin.requestDetail(); return; }
         invalidateAutoDanmaku();
+        onSpeedEnd();
+        mExpectedPlayerTaskId = 0;
+        mPendingDetailVod = null;
         mPendingPlayerResult = null;
         detailStartTime = System.currentTimeMillis();
         detailHealthRecorded = false;
@@ -2752,6 +2757,8 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         // 变回「先整页转一次、再在播放器窗口里转一次」的两层加载。
         if (!shouldRevealShellWhileLoading()) mBinding.progressLayout.showProgress();
         prefetchDirectTmdbDetail();
+        boolean preservePlayback = mRestoringConfigurationPlayback && service() != null && !player().isEmpty();
+        if (!preservePlayback) mViewModel.stopPlayer();
         mViewModel.detailContent(getKey(), getId(), refresh);
     }
 
@@ -3023,6 +3030,8 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         invalidateVodRequests();
         invalidateAutoDanmaku();
         revealManualSearch = false;
+        mExpectedPlayerTaskId = 0;
+        mViewModel.stopPlayer();
         if (!isAutoMode()) mViewModel.stopSearch();
         saveHistory();
         if (mViewModel != null) mViewModel.cancelPlayerContent();
@@ -3054,6 +3063,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     }
 
     private void setDetail(Result result) {
+        if (result == null || isFinishing() || isDestroyed()) return;
         long cost = System.currentTimeMillis() - detailStartTime;
         SpiderDebug.log("video-flow", "detail finish cost=%dms empty=%s msg=%s", cost, result.getList().isEmpty(), result.getMsg());
         recordDetailHealth(result, cost);
@@ -3776,15 +3786,16 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         beginPlayerContentRequest(getKey(), playFlag, episode.getUrl());
         mPlaybackFlagKey = playbackFlagKey(flag);
         if (isOriginSession()) {
+            mExpectedPlayerTaskId = 0;
             if (!mOrigin.requestPlay(flag, episode)) {
                 invalidatePlayerContent();
                 showOriginError("原源会话已结束，请返回后重新打开");
                 return;
             }
-        } else if (prepared == null) {
-            mViewModel.playerContent(getKey(), playFlag, episode.getUrl(), applyHistoryPlayerKernel());
         } else {
-            mViewModel.playerContent(getKey(), playFlag, episode.getUrl(), applyHistoryPlayerKernel(), prepared);
+            if (prepared == null) mViewModel.playerContent(getKey(), playFlag, episode.getUrl(), applyHistoryPlayerKernel());
+            else mViewModel.playerContent(getKey(), playFlag, episode.getUrl(), applyHistoryPlayerKernel(), prepared);
+            mExpectedPlayerTaskId = mViewModel.getCurrentPlayerTaskId();
         }
         mBinding.control.title.setSelected(true);
         updateHistory(episode);
@@ -4177,13 +4188,29 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     }
 
     private void setPlayer(Result result) {
-        if (result == null) return;
-        boolean prepared = mVodEpisodeQueue.isApplying(result) || result == mApplyingOffsetPreloadResult;
-        if (prepared && (service() == null || !player().isCurrentVodResult(result))) return;
-        invalidateAutoDanmaku();
+        setPlayer(result, mImmersiveAudioResolved != null && result == mImmersiveAudioResolved.getResult());
+    }
+
+    // Only the original-site callback and the exact immersive launch result bypass SiteViewModel.
+    private void setPlayer(Result result, boolean direct) {
         if (result == null || isFinishing() || isDestroyed()) return;
+        boolean prepared = mVodEpisodeQueue.isApplying(result) || result == mApplyingOffsetPreloadResult;
+        if (prepared) {
+            if (service() == null || !player().isCurrentVodResult(result)) return;
+            if (mViewModel != null) {
+                int taskId = mViewModel.getCurrentPlayerTaskId();
+                if (taskId != 0 && result != mViewModel.getActivePlayerValue()) return;
+                // Queue and offset handoffs publish synchronously, without a getPlayer request.
+                mExpectedPlayerTaskId = taskId;
+            }
+        } else if (!direct && mViewModel != null) {
+            int taskId = mViewModel.getCurrentPlayerTaskId();
+            if (taskId != 0 && (mExpectedPlayerTaskId == 0 || mExpectedPlayerTaskId != taskId || result != mViewModel.getActivePlayerValue())) return;
+        }
+        invalidateAutoDanmaku();
         if (service() == null) {
             mPendingPlayerResult = result;
+            mPendingPlayerDirect = direct;
             return;
         }
         SpiderDebug.log("video-flow", "player finish cost=%dms useParse=%s multi=%s msg=%s", System.currentTimeMillis() - playerStartTime, result.shouldUseParse(), result.getUrl().isMulti(), result.getMsg());
@@ -4707,7 +4734,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         mBinding.quality.setVisibility(visible ? View.VISIBLE : View.GONE);
         PlayerButtonSetting.apply(mBinding.control.action.actionQuality, PlayerButtonSetting.QUALITY, visible);
         applyActionButtonVisibility();
-        updateActionQuality(mViewModel.getPlayer().getValue());
+        updateActionQuality(mViewModel.getActivePlayerValue());
         // 短剧 dock 的画质图标与 action 栏按钮同源。未 dock 时这个图标还在顶部栏里，
         // 此时置 VISIBLE 会让非短剧场景多出一个图标，所以只在已 dock 时同步。
         // dock 建立时会由 syncShortDramaControlLayout 用 mQualityVisible 补齐。
@@ -4733,7 +4760,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     }
 
     private void onQuality() {
-        Result result = mViewModel.getPlayer().getValue();
+        Result result = mViewModel.getActivePlayerValue();
         if (result == null || !result.getUrl().isMulti()) return;
         new WebHtvAlertDialogBuilder(this)
                 .setTitle(R.string.detail_quality)
@@ -7909,7 +7936,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         if (mOrigin == null && OriginHistoryPlayback.hasPayload(getIntent())) {
             mOrigin = OriginHistoryPlayback.open(this, getIntent(), new OriginHistoryPlayback.Listener() {
                 @Override public void onOriginDetail(Vod vod) { setDetail(vod); }
-                @Override public void onOriginResult(Result result) { setPlayer(result); }
+                @Override public void onOriginResult(Result result) { setPlayer(result, true); }
                 @Override public void onOriginFallback(History history, String reason) {
                     mOriginFallbackPending = Setting.isGlobalHistoryEnabled();
                     mOriginFallbackHistory = history;
@@ -9178,7 +9205,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         }
         if (PlayerManager.RELOAD_PREPARED_REFUSED.equals(msg)) {
             if (player() != null && mViewModel != null && isOwner()
-                    && player().isCurrentVodResult(mViewModel.getPlayer().getValue())) {
+                    && player().isCurrentVodResult(mViewModel.getActivePlayerValue())) {
                 if (mHistory != null && player().getPlayer() != null) {
                     long pos = player().getPosition();
                     if (pos > 0) mHistory.setPosition(pos);
@@ -9199,7 +9226,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
 
     @Override
     protected void onReclaim() {
-        Result result = mViewModel.getPlayer().getValue();
+        Result result = mViewModel.getActivePlayerValue();
         if (result != null) setPlayer(result);
     }
 
@@ -11123,7 +11150,10 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         if (!isServiceReady() || !isOwner() || isPlaybackExiting() || isFinishing() || isDestroyed()
                 || player().isReleased() || player().isEmpty() || !player().isPlaying()) return;
         PlayerManager manager = player();
-        long token = manager.beginTemporarySpeed(PlayerSetting.getSpeed());
+        float currentSpeed = manager.getSpeed();
+        long token = currentSpeed > PlayerSetting.getSpeed()
+                ? manager.beginTemporarySpeed(currentSpeed)
+                : manager.beginTemporarySpeed(PlayerSetting.getSpeed());
         if (token == 0) return;
         mTemporarySpeedManager = manager;
         mTemporarySpeedToken = token;
@@ -11938,7 +11968,7 @@ private boolean consumePendingPlaybackResult() {
         Result result = mPendingPlayerResult;
         if (result != null) {
             mPendingPlayerResult = null;
-            if (player().isEmpty()) setPlayer(result);
+            if (player().isEmpty()) setPlayer(result, mPendingPlayerDirect);
             consumed = true;
         }
         if (consumed && !player().isEmpty()) {

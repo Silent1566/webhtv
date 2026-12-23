@@ -14,6 +14,10 @@
         "sha256": "df77aa174467128d7e512bba7d536398c9ac56332e850564b8a56af417854c40"
       },
       {
+        "path": "third_party/patches/media3-danmaku-rich-styles.patch",
+        "sha256": "fbdbba8398f4936c6e4ba9e8957f04b8a13f6372d2e174340ef02013af37a58e"
+      },
+      {
         "path": "third_party/patches/media3-dolby-vision-matroska.patch",
         "sha256": "dda4ab64ac9982377545d23fbcf864d9e9d9308d5be09f86d94efde43a994cce"
       },
@@ -133,9 +137,9 @@
       },
       {
         "coordinate": "androidx.media3:media3-ui-danmaku:1.11.0-alpha01-fongmi",
-        "aar_sha256": "18773c7f3f73802b7df4e94959b772ee0b27fb596de351c1d87cd52a84a7ed21",
-        "sources_sha256": "546d52cd15c5783c498fb60a61114e232c7acce4b655885bd188ffca381eb7bd",
-        "reason": "C-TV-DANMAKU-COMPLETE: immutable controller snapshots and source-clear generations; C-DANMAKU-LAYER-TYPE: draw non-shadow text without an offscreen layer"
+        "aar_sha256": "aee71157135aa2c5ff725c3fac8ec140c817c1e6a5dc5a1880f9f8024b3b2195",
+        "sources_sha256": "65e17b99c4fd3cffc5536d08526a7c0cea33fcc52a0d4b0b274caee85c262515",
+        "reason": "C-DANMAKU-LAYER-TYPE + C-DANMAKU-RICH-STYLES-IMPL: retain live/snapshot baseline; draw non-shadow text without offscreen layer; native styled scroll layout and motion"
       }
     ],
     "upstream_repo": "https://github.com/FongMi/media.git",

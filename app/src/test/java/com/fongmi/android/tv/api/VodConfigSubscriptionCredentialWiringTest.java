@@ -14,14 +14,15 @@ public class VodConfigSubscriptionCredentialWiringTest {
     public void subscriptionConfigRootIsTheOnlyCredentialSource() throws Exception {
         String config = Files.readString(Path.of("src/main/java/com/fongmi/android/tv/api/config/VodConfig.java"));
         String site = Files.readString(Path.of("src/main/java/com/fongmi/android/tv/api/SiteApi.java"));
-        int load = config.indexOf("protected void load(Config config)");
-        int ingress = config.indexOf("TmdbSourceCredentialIngress.extractRootAndStrip", load);
-        int normalized = config.indexOf("CatSource.normalize(url, Json.parse(ingress.getSanitizedJson()))", ingress);
-        int accepted = config.indexOf("acceptSubscriptionCredential(ingress.getCandidateKey(), config)", normalized);
+        int fetch = config.indexOf("private RemoteConfig fetchRemoteJsonWithTag(");
+        int ingress = config.indexOf("TmdbSourceCredentialIngress.extractRootAndStrip", fetch);
+        int normalized = config.indexOf("CatSource.normalize(request.url, JsonParser.parseString(json))", ingress);
+        int load = config.indexOf("private void loadWithGeneration(");
+        int accepted = config.indexOf("acceptSubscriptionCredential(remote.candidateKey(), config)", load);
 
-        assertTrue(ingress > load);
+        assertTrue(fetch > 0 && ingress > fetch);
         assertTrue(normalized > ingress);
-        assertTrue(accepted > normalized);
+        assertTrue(load > 0 && accepted > load);
         assertTrue(!site.contains("SubscriptionTmdbCredentialStore.accept("));
     }
 

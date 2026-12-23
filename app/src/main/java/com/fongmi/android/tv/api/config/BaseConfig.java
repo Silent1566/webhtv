@@ -3,6 +3,7 @@ package com.fongmi.android.tv.api.config;
 import android.text.TextUtils;
 
 import com.fongmi.android.tv.App;
+import com.fongmi.android.tv.Constant;
 import com.fongmi.android.tv.R;
 import com.fongmi.android.tv.api.loader.BaseLoader;
 import com.fongmi.android.tv.bean.Config;
@@ -21,9 +22,15 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 
 import java.io.InterruptedIOException;
+import java.net.SocketTimeoutException;
 import java.util.List;
+import java.util.Objects;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+
+import okhttp3.Response;
 
 abstract class BaseConfig {
 
@@ -31,17 +38,29 @@ abstract class BaseConfig {
     public static final int LIVE = 1;
     public static final int WALL = 2;
 
+    protected final Object stateLock = new Object();
+    private final Object recordWriteLock = new Object();
     private final AtomicInteger taskId = new AtomicInteger(0);
 
     protected boolean sync;
     protected volatile Config config;
+    private Config activeTaskConfig;
+    private CountDownLatch firstResult;
+    private String activeHttpTag;
     private volatile Future<?> future;
+
+    protected static final class StaleConfigTaskException extends RuntimeException {
+    }
 
     protected abstract String getTag();
 
     protected abstract Config defaultConfig();
 
     protected abstract void load(Config config) throws Throwable;
+
+    protected void load(int id, Config config) throws Throwable {
+        load(config);
+    }
 
     protected abstract boolean isLoaded();
 
@@ -62,20 +81,166 @@ abstract class BaseConfig {
         return originPrivateLoad;
     }
 
+    protected Future<?> submitTask(Runnable task) {
+        // Media browse/search runs on Task.executor() and may join this load.
+        return Task.submitLarge(task);
+    }
+
+    protected void postUi(Runnable action) {
+        App.post(action);
+    }
+
+    protected void startServer() {
+        Server.get().start();
+    }
+
+    protected void cancelHttp(String tag) {
+        OkHttp.cancel(tag);
+    }
+
+    protected String taskHttpTag(int id) {
+        return id > 0 ? getTag() + ":" + id : getTag();
+    }
+
+    protected void updateConfigRecord(Config target) {
+        if (target != null) target.update();
+    }
+
+    // Separate from stateLock: Room/SharedPreferences writes can finish after cancellation.
+    protected final boolean publishConfigRecord(int id, Config target) {
+        synchronized (recordWriteLock) {
+            if (!isActiveTask(id, target)) return false;
+            updateConfigRecord(target);
+            return isActiveTask(id, target);
+        }
+    }
+
+    protected void notifyConfigNotice(Config target) {
+        if (target != null) Notify.show(target.getNotice());
+    }
+
+    protected void reportLoadError(Config target, Throwable e, Callback callback) {
+        callback.error(Notify.getError(R.string.error_config_get, e));
+    }
+
+    protected static boolean isEmptyText(CharSequence s) {
+        return s == null || s.length() == 0;
+    }
+
+    protected int nextTaskIdLocked() {
+        int id = taskId.incrementAndGet();
+        if (firstResult != null) {
+            firstResult.countDown();
+            firstResult = null;
+        }
+        if (future != null && !future.isDone()) future.cancel(true);
+        if (activeHttpTag != null) {
+            cancelHttp(activeHttpTag);
+            activeHttpTag = null;
+        }
+        return id;
+    }
+
+    protected int beginTaskLocked(Config initial) {
+        int id = nextTaskIdLocked();
+        activeTaskConfig = initial;
+        activeHttpTag = taskHttpTag(id);
+        return id;
+    }
+
+    protected void invalidateTasksLocked() {
+        nextTaskIdLocked();
+        activeTaskConfig = null;
+        cancelHttp(getTag());
+    }
+
+    protected void submitManagedTaskLocked(Runnable task) {
+        CountDownLatch ready = new CountDownLatch(1);
+        firstResult = ready;
+        future = submitTask(() -> {
+            try {
+                task.run();
+            } finally {
+                ready.countDown();
+            }
+        });
+    }
+
+    protected final void signalFirstResult(int id) {
+        synchronized (stateLock) {
+            if (id == taskId.get() && firstResult != null) firstResult.countDown();
+        }
+    }
+
+    protected Config getActiveTaskConfig(int id) {
+        synchronized (stateLock) {
+            if (taskId.get() == id && activeTaskConfig != null && activeTaskConfig.equals(this.config)) {
+                return activeTaskConfig;
+            }
+            return null;
+        }
+    }
+
+    protected boolean isActiveTask(int id) {
+        return getActiveTaskConfig(id) != null;
+    }
+
+    protected boolean isActiveTask(int id, Config expected) {
+        synchronized (stateLock) {
+            return taskId.get() == id && expected != null && expected.equals(this.config) && expected.equals(this.activeTaskConfig);
+        }
+    }
+
+    protected void handoffTaskConfigLocked(int id, Config expectedCurrent, Config nextConfig) {
+        synchronized (stateLock) {
+            if (taskId.get() != id || expectedCurrent == null || !expectedCurrent.equals(this.config) || !expectedCurrent.equals(this.activeTaskConfig)) {
+                throw new StaleConfigTaskException();
+            }
+            this.config = nextConfig;
+            this.activeTaskConfig = nextConfig;
+        }
+    }
+
+    protected void restoreTaskConfigIfCurrentLocked(int id, Config expectedCurrent, Config restoreTo) {
+        synchronized (stateLock) {
+            if (taskId.get() == id && expectedCurrent != null && expectedCurrent.equals(this.config) && expectedCurrent.equals(this.activeTaskConfig)) {
+                this.config = restoreTo;
+                this.activeTaskConfig = restoreTo;
+            }
+        }
+    }
+
     public void ensureLoaded() {
         try {
-            if (isLoaded()) return;
             BaseLoader.get().awaitClear();
             synchronized (this) {
-                if (isLoaded()) return;
+                Config target;
+                int id;
+                CountDownLatch pending;
+                synchronized (stateLock) {
+                    if (isLoaded()) return;
+                    if (this.config == null) this.config = defaultConfig();
+                    target = this.config;
+                    boolean joining = firstResult != null && firstResult.getCount() > 0
+                            && target != null && target.equals(activeTaskConfig)
+                            && Objects.equals(target.getUrl(), activeTaskConfig.getUrl());
+                    pending = joining ? firstResult : null;
+                    id = pending == null ? beginTaskLocked(target) : 0;
+                }
+                if (pending != null) {
+                    // Keep the original callback owner; never wait for a cached load's network refresh.
+                    pending.await(Constant.TIMEOUT_SEARCH, TimeUnit.MILLISECONDS);
+                    return;
+                }
                 beforeLoad();
-                if (config == null) config = defaultConfig();
-                if (!originPrivateLoad) Server.get().start();
-                load(config);
-                onLoadSuccess();
+                if (!originPrivateLoad) startServer();
+                load(id, target);
+                if (isActiveTask(id)) onLoadSuccess();
             }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         } catch (Throwable e) {
-            e.printStackTrace();
+            if (!isCanceled(e)) e.printStackTrace();
         }
     }
 
@@ -105,10 +270,12 @@ abstract class BaseConfig {
 
     public void load(Callback callback) {
         beforeLoad();
-        Config loadingConfig = getConfig();
-        int id = taskId.incrementAndGet();
-        if (future != null && !future.isDone()) future.cancel(true);
-        future = Task.submit(() -> loadConfig(id, loadingConfig, callback));
+        synchronized (stateLock) {
+            if (this.config == null) this.config = defaultConfig();
+            Config loadingConfig = getConfig();
+            int id = beginTaskLocked(loadingConfig);
+            submitManagedTaskLocked(() -> loadConfig(id, loadingConfig, callback));
+        }
         callback.start();
     }
 
@@ -121,55 +288,83 @@ abstract class BaseConfig {
     }
 
     protected void loadConfig(int id, Config config, Callback callback) {
+        boolean eventDeferred = false;
         try {
+            if (!isActiveTask(id, config)) return;
             BaseLoader.get().awaitClear();
-            if (!originPrivateLoad) Server.get().start();
-            OkHttp.cancel(getTag());
-            load(config);
-            if (taskId.get() != id) return;
-            if (config.equals(this.config)) config.update();
+            if (!isActiveTask(id, config)) return;
+            if (!originPrivateLoad) startServer();
+            if (!isActiveTask(id, config)) return;
+            load(id, config);
+            Config effective = getActiveTaskConfig(id);
+            if (effective == null || !publishConfigRecord(id, effective)) return;
             onLoadSuccess();
-            if (!originPrivateLoad) App.post(() -> Notify.show(config.getNotice()));
-            App.post(callback::success);
+            final Config noticeTarget = effective;
+            postUi(() -> {
+                if (!originPrivateLoad && isActiveTask(id)) notifyConfigNotice(noticeTarget);
+            });
+            postUi(() -> {
+                if (isActiveTask(id)) callback.success();
+            });
         } catch (Throwable e) {
-            e.printStackTrace();
             if (isCanceled(e)) return;
-            if (taskId.get() != id) return;
-            // 没有配置地址不是"加载失败"：没有地址可请求，也没有失败原因，重试永远不会成功。
-            // 改动前这里发 error("")，错误态便渲染成「内容源加载失败 + 重试」——重置应用、
-            // 重装或恢复出厂后首次启动就是这个状态，用户被一个不存在的故障卡住。宿主应把
-            // noConfig 渲染成空态并给出「添加接口」这种可执行的主动作。
-            if (TextUtils.isEmpty(config.getUrl())) App.post(callback::noConfig);
-            else if (this instanceof VodConfig) ((VodConfig) this).onConfigFailure(config, callback, e);
-            else App.post(() -> callback.error(Notify.getError(R.string.error_config_get, e)));
+            Config effective = getActiveTaskConfig(id);
+            if (effective == null) return;
+            Runnable failure = isEmptyText(effective.getUrl())
+                    ? callback::noConfig
+                    : () -> reportLoadError(effective, e, callback);
+            // VOD may start failover here; let it suppress the intermediate config event.
+            eventDeferred = true;
+            postUi(() -> {
+                if (!isActiveTask(id)) return;
+                try {
+                    failure.run();
+                } finally {
+                    postLoadEventIfActive(id);
+                }
+            });
         } finally {
-            if (taskId.get() == id && !originPrivateLoad) postEvent();
+            if (!eventDeferred) postLoadEventIfActive(id);
         }
     }
 
+    private void postLoadEventIfActive(int id) {
+        if (isActiveTask(id) && !originPrivateLoad) postEvent();
+    }
+
     protected boolean isCanceled(Throwable e) {
+        if (e instanceof StaleConfigTaskException) return true;
         if ("Canceled".equals(e.getMessage())) return true;
         if (e instanceof InterruptedException) return true;
+        if (e instanceof SocketTimeoutException || e.getCause() instanceof SocketTimeoutException) return false;
         if (e instanceof InterruptedIOException) return true;
         return e.getCause() instanceof InterruptedIOException;
     }
 
     protected JsonArray fetchArray(JsonObject object, String key) {
+        return fetchArray(object, key, getTag());
+    }
+
+    protected JsonArray fetchArray(JsonObject object, String key, String httpTag) {
         if (!object.has(key)) return new JsonArray();
         JsonElement element = object.get(key);
         if (element.isJsonObject()) return new JsonArray();
-        if (element.isJsonPrimitive()) element = fetch(element.getAsString());
+        if (element.isJsonPrimitive()) element = fetch(element.getAsString(), httpTag);
+        if (!element.isJsonArray()) return new JsonArray();
         JsonArray result = new JsonArray();
         for (JsonElement item : element.getAsJsonArray()) {
-            if (item.isJsonPrimitive()) result.addAll(fetch(item.getAsString()));
+            if (item.isJsonPrimitive()) result.addAll(fetch(item.getAsString(), httpTag));
             else if (item.isJsonObject()) result.add(item);
         }
         return result;
     }
 
-    private JsonArray fetch(String url) {
-        try {
-            JsonElement parsed = Json.parse(OkHttp.string(UrlUtil.convert(url)));
+    private JsonArray fetch(String url, String httpTag) {
+        String converted = UrlUtil.convert(url);
+        if (!converted.startsWith("http")) return new JsonArray();
+        try (Response res = OkHttp.newCall(converted, httpTag).execute()) {
+            if (res.body() == null) return new JsonArray();
+            JsonElement parsed = Json.parse(res.body().string());
             return parsed.isJsonArray() ? parsed.getAsJsonArray() : new JsonArray();
         } catch (Exception e) {
             return new JsonArray();
