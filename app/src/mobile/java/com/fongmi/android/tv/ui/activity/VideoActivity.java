@@ -165,6 +165,7 @@ import com.fongmi.android.tv.ui.base.ViewType;
 import com.fongmi.android.tv.ui.custom.CustomKeyDown;
 import com.fongmi.android.tv.ui.custom.CustomMovement;
 import com.fongmi.android.tv.ui.custom.CustomSeekView;
+import com.fongmi.android.tv.ui.custom.IntroSkipUndo;
 import com.fongmi.android.tv.ui.custom.PlayerOsdController;
 import com.fongmi.android.tv.ui.custom.SpaceItemDecoration;
 import com.fongmi.android.tv.ui.custom.VerticalPageSwitcher;
@@ -464,6 +465,7 @@ private int mAudioBackgroundRandomNonce;
     private VodPlayerUiController mPlayerUi;
     private PlayerOsdController mOsd;
     private final IntroSkipPlayback mIntroSkipPlayback = new IntroSkipPlayback();
+    private final IntroSkipUndo introSkipUndo = new IntroSkipUndo(this);
     private final SubtitlePlaybackSession subtitlePlaybackSession = new SubtitlePlaybackSession(this);
     private androidx.appcompat.app.AlertDialog mIntroSkipConfirmDialog;
     private ValueAnimator mAnimator;
@@ -1934,6 +1936,18 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
             return true;
         });
         mIntroSkipPlayback.setSkipNoticeListener(IntroSkipKinds::notifySkipped);
+        mIntroSkipPlayback.setUndoListener((segment, undo) -> {
+            if (!hasWindowFocus() || !isOwner()) return false;
+            PlayerManager owner = player();
+            return introSkipUndo.show(IntroSkipKinds.name(segment), () -> {
+                if (!isFinishing() && !isDestroyed() && isOwner() && player() == owner) undo.run();
+            });
+        });
+        mIntroSkipPlayback.setResetListener(() -> {
+            introSkipUndo.dismiss();
+            if (mBinding != null && !isDestroyed() && getSeekView() != null)
+                getSeekView().setIntroSkipTimeline(mIntroSkipPlayback.getPlan(), 0, 0);
+        });
         mIntroSkipPlayback.setSkipConfirmDismisser(this::dismissIntroSkipConfirm);
     }
 
@@ -6460,6 +6474,9 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
      */
     private void setOpeningEndingText() {
         if (mBinding == null || mHistory == null) return;
+        CustomSeekView seek = getSeekView();
+        if (seek != null) seek.setIntroSkipTimeline(mIntroSkipPlayback.getPlan(),
+                mHistory.getOpening(), mHistory.getEnding());
         mBinding.control.action.opening.setText(openingLabel());
         mBinding.control.action.ending.setText(endingLabel());
     }
@@ -6903,6 +6920,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
+        if (introSkipUndo.dispatchKeyEvent(event)) return true;
         if (dispatchDiscMenuKey(event)) return true;
         if (isVisible(mBinding.control.getRoot()) && PlayerControlFocusHelper.handleKey(mBinding.control.getRoot(), mBinding.control.play, event)) return true;
         return super.dispatchKeyEvent(event);
@@ -9416,7 +9434,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
 
 
     private void requestIntroSkipPlan() {
-        if (!Setting.isIntroSkipEnabled() || player() == null) {
+        if (!Setting.shouldLoadIntroSkipPlan() || player() == null) {
             mIntroSkipPlayback.reset();
             setOpeningEndingText();
             return;
@@ -11444,6 +11462,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     }
     @Override
     protected void onPause() {
+        introSkipUndo.dismiss();
         onSpeedEnd();
         if (isFinishing() && !isChangingConfigurations()) persistOriginProgress(true);
         super.onPause();

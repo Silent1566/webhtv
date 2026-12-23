@@ -320,6 +320,13 @@
     <string name="setting_intro_skip_kinds">跳过的片段类型</string>
     <string name="intro_skip_kinds_none">未选择</string>
     <string name="intro_skip_kinds_all">全部</string>
+    <string name="setting_intro_skip_highlights">进度条显示片段</string>
+    <string name="setting_intro_skip_colors">片段颜色</string>
+    <string name="setting_intro_skip_undo">自动跳过后可撤销（5 秒）</string>
+    <string name="intro_skip_reset_colors">恢复默认配色</string>
+    <string name="intro_skip_edit_colors">自定义</string>
+    <string name="intro_skip_undo_action">已跳过%1$s　撤销</string>
+    <string name="intro_skip_undo_remote">已跳过%1$s　按确定键撤销</string>
     <!-- 自动跳过后的提示，%1$s 为片段类型 -->
     <string name="intro_skip_notice_seeked">已跳过%1$s</string>
     <string name="intro_skip_notice_ended">%1$s已跳过，进入下一集</string>

@@ -324,6 +324,13 @@
     <string name="setting_intro_skip_kinds">Segments to skip</string>
     <string name="intro_skip_kinds_none">None</string>
     <string name="intro_skip_kinds_all">All</string>
+    <string name="setting_intro_skip_highlights">Show segments on timeline</string>
+    <string name="setting_intro_skip_colors">Segment colors</string>
+    <string name="setting_intro_skip_undo">Undo auto-skip (5 s)</string>
+    <string name="intro_skip_reset_colors">Reset colors</string>
+    <string name="intro_skip_edit_colors">Edit</string>
+    <string name="intro_skip_undo_action">Skipped %1$s  ·  Undo</string>
+    <string name="intro_skip_undo_remote">Skipped %1$s  ·  OK to undo</string>
     <!-- Shown after an automatic skip; %1$s is the segment type -->
     <string name="intro_skip_notice_seeked">Skipped %1$s</string>
     <string name="intro_skip_notice_ended">Skipped %1$s, going to the next episode</string>

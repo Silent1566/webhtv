@@ -1,6 +1,8 @@
 package com.fongmi.android.tv.ui.custom;
 
 import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Rect;
 import android.os.SystemClock;
 import android.util.AttributeSet;
 import android.util.Log;
@@ -19,6 +21,9 @@ import androidx.media3.ui.DefaultTimeBar;
 import androidx.media3.ui.TimeBar;
 
 import com.fongmi.android.tv.R;
+import com.fongmi.android.tv.player.IntroSkipKinds;
+import com.fongmi.android.tv.service.IntroSkipService.IntroSkipPlan;
+import com.fongmi.android.tv.setting.Setting;
 import com.fongmi.android.tv.player.cache.PlaybackDiskBufferStore;
 import com.github.catvod.crawler.SpiderDebug;
 
@@ -48,6 +53,8 @@ public class CustomSeekView extends FrameLayout implements Player.Listener, Time
     private final TextView positionView;
     private final TextView durationView;
     private final DefaultTimeBar timeBar;
+    private final Rect track = new Rect();
+    private IntroSkipTimeline timeline;
     private final Runnable runnable;
     private long currentDuration;
     private long currentPosition;
@@ -88,6 +95,40 @@ public class CustomSeekView extends FrameLayout implements Player.Listener, Time
         setFocusableInTouchMode(false);
         setDescendantFocusability(ViewGroup.FOCUS_BEFORE_DESCENDANTS);
         resetView();
+    }
+
+    public void setIntroSkipTimeline(IntroSkipPlan plan, long opening, long ending) {
+        if (Setting.isIntroSkipHighlights()) {
+            if (timeline == null) timeline = new IntroSkipTimeline();
+            timeline.update(plan, opening, ending);
+        } else {
+            timeline = null;
+        }
+        invalidate();
+    }
+
+    @Override protected void dispatchDraw(Canvas canvas) {
+        super.dispatchDraw(canvas);
+        if (timeline == null || currentDuration <= 0 || !timeBar.isShown()) return;
+        timeBar.getDrawingRect(track);
+        offsetDescendantRectToMyCoords(timeBar, track);
+        float density = getResources().getDisplayMetrics().density;
+        // DefaultTimeBar reserves half the largest scrubber (explicitly 16dp in both layouts).
+        int inset = (Math.round(16 * density) + 1) / 2;
+        track.left += timeBar.getPaddingLeft() + inset;
+        track.right -= timeBar.getPaddingRight() + inset;
+        timeline.draw(canvas, track, currentDuration, density);
+    }
+
+    private void showScrubPosition(long position) {
+        positionView.setText(stringToTime(position));
+        if (timeline == null) return;
+        var kind = timeline.kindAt(position, currentDuration);
+        // Keep the measured time slot stable so the slider does not shift under the finger.
+        if (durationView.getWidth() > 0) durationView.setWidth(durationView.getWidth());
+        durationView.setSingleLine(true);
+        durationView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        durationView.setText(kind == null ? stringToTime(currentDuration) : IntroSkipKinds.nameOf(kind));
     }
 
     public void setPlayer(Player player) {
@@ -393,17 +434,22 @@ public class CustomSeekView extends FrameLayout implements Player.Listener, Time
     public void onScrubStart(@NonNull TimeBar timeBar, long position) {
         clearPendingSeek();
         scrubbing = true;
-        positionView.setText(stringToTime(position));
+        showScrubPosition(position);
     }
 
     @Override
     public void onScrubMove(@NonNull TimeBar timeBar, long position) {
-        positionView.setText(stringToTime(position));
+        showScrubPosition(position);
     }
 
     @Override
     public void onScrubStop(@NonNull TimeBar timeBar, long position, boolean canceled) {
         scrubbing = false;
+        if (timeline != null) {
+            durationView.setMinWidth(0);
+            durationView.setMaxWidth(Integer.MAX_VALUE);
+            durationView.setText(stringToTime(currentDuration));
+        }
         if (!canceled) seekToTimeBarPosition(position);
         else updateProgress();
     }

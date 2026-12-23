@@ -1614,6 +1614,27 @@ public class Setting {
         return getIntroSkipMode() != INTRO_SKIP_OFF;
     }
 
+    // Display-only lookups must not opt the user into automatic seeking or preloading.
+    public static boolean shouldLoadIntroSkipPlan() {
+        return isIntroSkipEnabled() || isIntroSkipHighlights();
+    }
+
+    public static boolean isIntroSkipHighlights() {
+        return Prefers.getBoolean("intro_skip_highlights", false);
+    }
+
+    public static void putIntroSkipHighlights(boolean enabled) {
+        Prefers.put("intro_skip_highlights", enabled);
+    }
+
+    public static boolean isIntroSkipUndo() {
+        return Prefers.getBoolean("intro_skip_undo", false);
+    }
+
+    public static void putIntroSkipUndo(boolean enabled) {
+        Prefers.put("intro_skip_undo", enabled);
+    }
+
     public static void putAutoSkipIntroOutro(boolean enabled) {
         putIntroSkipMode(enabled ? INTRO_SKIP_AUTO : INTRO_SKIP_OFF);
     }

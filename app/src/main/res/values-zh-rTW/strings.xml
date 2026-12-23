@@ -292,6 +292,13 @@
     <string name="setting_intro_skip_kinds">跳過的片段類型</string>
     <string name="intro_skip_kinds_none">未選擇</string>
     <string name="intro_skip_kinds_all">全部</string>
+    <string name="setting_intro_skip_highlights">進度條顯示片段</string>
+    <string name="setting_intro_skip_colors">片段顏色</string>
+    <string name="setting_intro_skip_undo">自動跳過後可復原（5 秒）</string>
+    <string name="intro_skip_reset_colors">還原預設配色</string>
+    <string name="intro_skip_edit_colors">自訂</string>
+    <string name="intro_skip_undo_action">已跳過%1$s　復原</string>
+    <string name="intro_skip_undo_remote">已跳過%1$s　按確認鍵復原</string>
     <!-- 自動跳過後的提示，%1$s 為片段類型 -->
     <string name="intro_skip_notice_seeked">已跳過%1$s</string>
     <string name="intro_skip_notice_ended">%1$s已跳過，進入下一集</string>

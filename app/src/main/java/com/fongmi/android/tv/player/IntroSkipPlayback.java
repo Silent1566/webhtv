@@ -74,6 +74,24 @@ public class IntroSkipPlayback {
     private SkipConfirmListener skipConfirmListener;
     private Runnable skipConfirmDismisser;
     private SkipNoticeListener skipNoticeListener;
+    private UndoListener undoListener;
+    private Runnable resetListener;
+
+    public interface UndoListener {
+        boolean offer(Segment segment, Runnable undo);
+    }
+
+    public void setUndoListener(UndoListener listener) {
+        undoListener = listener;
+    }
+
+    public void setResetListener(Runnable listener) {
+        resetListener = listener;
+    }
+
+    public IntroSkipPlan getPlan() {
+        return plan;
+    }
 
     public void reset() {
         generation++;
@@ -82,6 +100,7 @@ public class IntroSkipPlayback {
         loadingKey = "";
         plan = IntroSkipPlan.empty();
         skipped.clear();
+        if (resetListener != null) resetListener.run();
         resumeMs = 0;
         suppressOpening = false;
         suppressEnding = false;
@@ -370,7 +389,7 @@ public class IntroSkipPlayback {
             SpiderDebug.log("intro-skip", "hit kind=%s provider=%s from=%d start=%d end=%d openEnded=%s target=%d canEnd=%s duration=%d mode=%d", segment.getKind(), segment.getProvider(), position, start, segment.getEndMs(), segment.isOpenEnded(), target, canEnd, duration, mode);
             if (mode == Setting.INTRO_SKIP_AUTO) {
                 int expectedGeneration = generation;
-                if (runSkip(player, segment, target, canEnd, onEnding)) {
+                if (runSkip(player, segment, target, canEnd, onEnding, position)) {
                     if (expectedGeneration == generation) skipped.add(id);
                     return true;
                 }
@@ -418,16 +437,28 @@ public class IntroSkipPlayback {
             cancelConfirmation(segment);
             return false; // 已经放过去了，无事可做
         }
-        boolean success = runSkip(player, segment, target, canEnd, onEnding);
+        boolean success = runSkip(player, segment, target, canEnd, onEnding, -1);
         if (success && expectedGeneration == generation) completeConfirmation(segment);
         else if (!success) cancelConfirmation(segment);
         return success;
     }
 
-    private boolean runSkip(PlayerManager player, Segment segment, long target, boolean canEnd, EndingAction onEnding) {
+    private boolean runSkip(PlayerManager player, Segment segment, long target, boolean canEnd,
+                            EndingAction onEnding, long automaticOrigin) {
         boolean seeked = target > 0;
         if (player == null || player.isReleased()) return false;
-        if (seeked) player.seekTo(target);
+        if (seeked) {
+            int current = generation;
+            String trace = player.getPlaybackTraceId();
+            player.seekTo(target);
+            if (automaticOrigin >= 0 && current == generation && Setting.isIntroSkipUndo() && undoListener != null
+                    && undoListener.offer(segment, () -> {
+                        if (current != generation || player.isReleased() || !Setting.isIntroSkipUndo()
+                                || !java.util.Objects.equals(trace, player.getPlaybackTraceId())) return;
+                        // Leave the segment in skipped: returning to it must not immediately skip again.
+                        player.seekTo(automaticOrigin);
+                    })) return true;
+        }
         // 末集也算「本次已处理」：EndingAction 会自行提示无下一集，若返回 false 仍继续留在
         // 当前时间点，下一次进度回调会不断重复触发同一个动作。
         boolean endingAttempted = !seeked && canEnd && onEnding != null;
