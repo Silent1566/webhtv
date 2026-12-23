@@ -31,6 +31,7 @@ import com.github.catvod.utils.Prefers;
 import com.google.android.material.slider.Slider;
 
 import org.junit.After;
+import org.junit.Assume;
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
@@ -412,6 +413,58 @@ public class DanmakuSettingTest {
     }
 
     @Test
+    public void richAppearanceIsIndependentAndPreservesDisabledValuesUntilReset() throws Exception {
+        player = OffsetPlayer.create(0L);
+        DanmakuSetting.putShowSpecial(false);
+        bindPanel();
+        var appearance = binding.appearance;
+        assertFalse(appearance.richStyleSwitch.isChecked());
+        assertFalse(appearance.richStyleStrengthLocal.isEnabled());
+        assertFalse(appearance.richStyleStrengthLocal.isFocusable());
+        assertFalse(appearance.richStyleRatioSlider.isFocusable());
+        assertEquals(35f, appearance.richStyleRatioSlider.getValue(), 0f);
+        assertEquals(5f, appearance.richStyleRatioSlider.getStepSize(), 0f);
+        assertEquals(1, DanmakuSetting.getConfig().richStyleStrength);
+        appearance.richStyleSwitch.performClick();
+        assertTrue(player.applied.richStyleEnabled);
+        assertTrue(appearance.richStyleRatioSlider.isEnabled());
+        assertTrue(appearance.richStyleStrengthEnhanced.isEnabled());
+        assertTrue(appearance.richStyleStrengthEnhanced.performClick());
+        assertEquals(2, player.applied.richStyleStrength);
+        assertFalse(player.applied.showSpecial);
+        assertEquals(35, player.applied.richStyleRatio);
+        assertTrue(appearance.richStyleRatioSlider.isFocusable());
+        for (int i = 0; i < 6; i++) {
+            int key = android.view.KeyEvent.KEYCODE_DPAD_RIGHT;
+            assertTrue(appearance.richStyleRatioSlider.onKeyDown(key, new android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, key)));
+            appearance.richStyleRatioSlider.onKeyUp(key, new android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, key));
+        }
+        assertEquals(65, player.applied.richStyleRatio);
+        assertEquals("65%", appearance.richStyleRatioValue.getText().toString());
+        appearance.richStyleSwitch.performClick();
+        assertFalse(player.applied.richStyleEnabled);
+        assertFalse(appearance.richStyleRatioSlider.isEnabled());
+        assertFalse(appearance.richStyleStrengthStatic.isFocusable());
+        appearance.richStyleSwitch.performClick();
+        assertEquals(65, player.applied.richStyleRatio);
+        assertEquals(2, player.applied.richStyleStrength);
+        DanmakuSetting.resetDensity();
+        DanmakuSetting.resetTiming();
+        DanmakuSetting.resetDisplay();
+        assertTrue(DanmakuSetting.getConfig().richStyleEnabled);
+        assertEquals(65, DanmakuSetting.getConfig().richStyleRatio);
+        assertTrue(binding.reset.performClick());
+        assertFalse(player.applied.richStyleEnabled);
+        assertEquals(1, player.applied.richStyleStrength);
+        assertEquals(35, player.applied.richStyleRatio);
+        assertFalse(appearance.richStyleRatioSlider.isEnabled());
+        DanmakuSetting.putRichStyleRatio(150);
+        DanmakuSetting.putRichStyleStrength(-1);
+        assertEquals(100, DanmakuSetting.getConfig().richStyleRatio);
+        assertEquals(0, DanmakuSetting.getConfig().richStyleStrength);
+    }
+
+    @Test
     public void uiResetAppliesToCurrentPageThenAllPagesOnLongPress() throws Exception {
         DanmakuSetting.putTextScale(2.5f);
         DanmakuSetting.putDurationMs(11000L);
@@ -449,6 +502,43 @@ public class DanmakuSettingTest {
         assertEquals(0f, binding.timing.timeOffsetSlider.getValue(), 1e-4f);
         assertEquals("0.0s", binding.timing.timeOffsetValue.getText().toString());
         assertEquals(DanmakuConfig.DEFAULT.showScroll, binding.display.showScrollSwitch.isChecked());
+    }
+
+    @Test
+    public void richStyleSwitchIsReachableFromColorAndStrengthRowsOnTv() throws Exception {
+        Assume.assumeTrue("Leanback-only focus contract", Util.isLeanback());
+        bindPanel();
+
+        var appearance = binding.appearance;
+        int switchId = appearance.richStyleSwitch.getId();
+        assertEquals(appearance.colorDefault.getId(), appearance.richStyleSwitch.getNextFocusUpId());
+        assertEquals(View.NO_ID, appearance.richStyleSwitch.getNextFocusDownId());
+        assertEquals(switchId, appearance.colorDefault.getNextFocusDownId());
+        assertEquals(switchId, appearance.colorColorful.getNextFocusDownId());
+        assertEquals(switchId, appearance.colorGradient.getNextFocusDownId());
+
+        appearance.richStyleSwitch.setChecked(true);
+        assertTrue(appearance.richStyleSwitch.isChecked());
+        assertEquals(appearance.richStyleStrengthLocal.getId(), appearance.richStyleSwitch.getNextFocusDownId());
+        assertEquals(switchId, appearance.richStyleStrengthStatic.getNextFocusUpId());
+        assertEquals(switchId, appearance.richStyleStrengthLocal.getNextFocusUpId());
+        assertEquals(switchId, appearance.richStyleStrengthEnhanced.getNextFocusUpId());
+
+        appearance.richStyleStrengthEnhanced.performClick();
+        assertTrue(appearance.richStyleStrengthEnhanced.isSelected());
+        assertEquals(DanmakuConfig.RICH_STRENGTH_ENHANCED, DanmakuSetting.getRichStyleStrength());
+        assertEquals(appearance.richStyleStrengthEnhanced.getId(), appearance.richStyleSwitch.getNextFocusDownId());
+        assertTrue(appearance.richStyleStrengthEnhanced.requestFocus());
+        assertTrue(appearance.richStyleStrengthEnhanced.hasFocus());
+
+        appearance.richStyleSwitch.setChecked(false);
+        assertFalse(appearance.richStyleSwitch.isChecked());
+        assertTrue(appearance.richStyleSwitch.hasFocus());
+        assertEquals(View.NO_ID, appearance.richStyleSwitch.getNextFocusDownId());
+
+        appearance.richStyleSwitch.setChecked(true);
+        assertEquals(appearance.richStyleStrengthEnhanced.getId(), appearance.richStyleSwitch.getNextFocusDownId());
+        assertEquals(switchId, appearance.colorDefault.getNextFocusDownId());
     }
 
     @Test
@@ -508,6 +598,17 @@ public class DanmakuSettingTest {
             renderToFile(root, new File(directory, "danmaku-" + flavor + "-zh-night-" + PAGE_NAMES[index] + ".png"), flavor + "/" + PAGE_NAMES[index]);
         }
 
+        assertTrue(tabs[0].performClick());
+        layout(root, width, height);
+        View controls = (View) binding.appearance.getRoot().getParent().getParent();
+        controls.scrollTo(0, binding.appearance.richStyleStrengthLabel.getTop() - Math.round(156 * density));
+        renderToFile(root, new File(directory, "danmaku-" + flavor + "-rich-off.png"), flavor + "/rich-off");
+        binding.appearance.richStyleSwitch.performClick();
+        binding.appearance.richStyleStrengthEnhanced.performClick();
+        layout(root, width, height);
+        renderToFile(root, new File(directory, "danmaku-" + flavor + "-rich-on.png"), flavor + "/rich");
+        controls.scrollTo(0, 0);
+
         if (binding.appearance.fontGroup.getChildCount() >= 3) {
             assertTrue(tabs[0].performClick());
             View externalChip = binding.appearance.fontGroup.getChildAt(1);
@@ -548,6 +649,7 @@ public class DanmakuSettingTest {
 
     public static final class OffsetPlayer extends PlayerManager {
         private long offset;
+        private DanmakuConfig applied;
         List<LongConsumer> listeners;
 
         private OffsetPlayer() {
@@ -593,6 +695,7 @@ public class DanmakuSettingTest {
 
         @Override
         public void setDanmakuConfig(DanmakuConfig config) {
+            applied = config;
         }
     }
 

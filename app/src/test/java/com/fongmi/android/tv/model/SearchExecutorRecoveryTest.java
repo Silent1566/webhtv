@@ -50,7 +50,8 @@ public class SearchExecutorRecoveryTest {
         String source = Files.readString(Path.of("src/main/java/com/fongmi/android/tv/model/SiteViewModel.java"));
 
         assertTrue(source.contains("searchExecutor = Task.newSearchExecutor(Setting.getSearchThread())"));
-        assertTrue(source.contains("FluentFuture.from(executor.submit(SearchTask.create(site, keyword, quick)))"));
+        assertTrue(source.contains("SearchTask task = SearchTask.create(site, keyword, quick,"));
+        assertTrue(source.contains("FluentFuture.from(executor.submit(task))"));
         assertTrue(source.contains("searchExecutor.shutdownNow()"));
         assertTrue(source.contains("synchronized (searchLock)"));
         assertFalse(source.contains("Task.searchPoolExecutor().submit(SearchTask.create(site, keyword, quick))"));

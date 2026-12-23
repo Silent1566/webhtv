@@ -235,6 +235,7 @@ apply_media_patches() {
   local patches=(
     "$patch_dir/media3-danmaku-live.patch"
     "$patch_dir/media3-danmaku-layer-type.patch"
+    "$patch_dir/media3-danmaku-rich-styles.patch"
     "$patch_dir/media3-dolby-vision-matroska.patch"
     "$patch_dir/media3-upstream-playback-fixes-2026-08.patch"
     "$patch_dir/media3-exo-hdr-parser-safety.patch"
