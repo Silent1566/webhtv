@@ -17,6 +17,7 @@ import com.fongmi.android.tv.api.config.UserAdRuleStore;
 import com.fongmi.android.tv.databinding.FragmentSettingAdBinding;
 import com.fongmi.android.tv.player.IntroSkipKinds;
 import com.fongmi.android.tv.ui.dialog.IntroSkipColorDialog;
+import com.fongmi.android.tv.ui.dialog.IntroSkipSourcesDialog;
 import com.fongmi.android.tv.setting.Setting;
 import com.fongmi.android.tv.ui.base.BaseFragment;
 import com.fongmi.android.tv.ui.dialog.AdBlockStatsDialog;
@@ -57,6 +58,7 @@ public class SettingAdFragment extends BaseFragment {
         mBinding.adBlockStats.setOnClickListener(view -> AdBlockStatsDialog.create(requireActivity()).show());
         mBinding.autoSkipIntroOutro.setOnClickListener(this::setAutoSkipIntroOutro);
         mBinding.introSkipKinds.setOnClickListener(view -> IntroSkipKinds.show(requireActivity(), this::setText));
+        mBinding.introSkipSources.setOnClickListener(view -> IntroSkipSourcesDialog.show(requireActivity(), this::setText));
         mBinding.introSkipHighlights.setOnClickListener(view -> {
             Setting.putIntroSkipHighlights(!Setting.isIntroSkipHighlights());
             setText();
@@ -82,6 +84,7 @@ public class SettingAdFragment extends BaseFragment {
                 ImportedAdRuleCandidateStore.pending().size()));
         safeSet("autoSkipIntroOutro", mBinding.autoSkipIntroOutroText, () -> introSkipMode[Setting.getIntroSkipMode()]);
         safeSet("introSkipKinds", mBinding.introSkipKindsText, IntroSkipKinds::summary);
+        safeSet("introSkipSources", mBinding.introSkipSourcesText, IntroSkipSourcesDialog::summary);
         safeSet("introSkipHighlights", mBinding.introSkipHighlightsText, () -> getSwitch(Setting.isIntroSkipHighlights()));
         safeSet("introSkipUndo", mBinding.introSkipUndoText, () -> getSwitch(Setting.isIntroSkipUndo()));
     }

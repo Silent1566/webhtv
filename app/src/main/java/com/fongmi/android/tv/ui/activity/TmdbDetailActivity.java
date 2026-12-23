@@ -12285,6 +12285,9 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         republishPluginEpisodeContext();
         refreshSelectionAfterExternalPlayback();
         if (vod != null && binding.loading.getVisibility() != View.VISIBLE) revealDefaultPlaybackLoadingPage();
+        if (isInlinePlayerMode() && inlineStarted && introSkipPlayback.refreshSourceRules()) {
+            requestIntroSkipPlan();
+        }
         scheduleBackdropSlide(BACKDROP_SLIDE_DELAY_MS);
     }
 

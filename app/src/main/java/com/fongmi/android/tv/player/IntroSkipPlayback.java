@@ -4,6 +4,7 @@ import com.fongmi.android.tv.App;
 import com.fongmi.android.tv.service.IntroSkipService;
 import com.fongmi.android.tv.service.IntroSkipService.IntroSkipPlan;
 import com.fongmi.android.tv.service.IntroSkipService.Segment;
+import com.fongmi.android.tv.setting.IntroSkipSourcePreferences;
 import com.fongmi.android.tv.setting.Setting;
 import com.fongmi.android.tv.utils.Task;
 import com.github.catvod.crawler.SpiderDebug;
@@ -64,6 +65,7 @@ public class IntroSkipPlayback {
     private IntroSkipPlan plan = IntroSkipPlan.empty();
     private String loadedKey = "";
     private String loadingKey = "";
+    private long sourceRevision = -1;
     private int generation;
     private boolean loading;
     private long resumeMs;
@@ -91,6 +93,23 @@ public class IntroSkipPlayback {
 
     public IntroSkipPlan getPlan() {
         return plan;
+    }
+
+    /** Consume a rules change once, without forgetting skips or the resume position for this episode. */
+    public boolean refreshSourceRules() {
+        long revision = IntroSkipSourcePreferences.revision();
+        if (sourceRevision == revision) return false;
+        boolean changed = sourceRevision >= 0;
+        sourceRevision = revision;
+        if (!changed) return false;
+        generation++;
+        loading = false;
+        loadedKey = loadingKey = "";
+        plan = IntroSkipPlan.empty();
+        if (skipConfirmDismisser != null) skipConfirmDismisser.run();
+        releaseConfirmationState();
+        if (resetListener != null) resetListener.run();
+        return true;
     }
 
     public void reset() {
@@ -299,7 +318,8 @@ public class IntroSkipPlayback {
      */
     private String signature(IntroSkipService.Query query) {
         long duration = query.getDurationMs();
-        return query.cacheKey() + "@" + (duration <= 0 ? 0 : duration / DURATION_BUCKET_MS);
+        return query.cacheKey() + "@" + (duration <= 0 ? 0 : duration / DURATION_BUCKET_MS)
+                + ":" + IntroSkipSourcePreferences.revision();
     }
 
     /**
@@ -315,12 +335,13 @@ public class IntroSkipPlayback {
             try {
                 service.preload(query);
             } finally {
-                if (!service.hasCachedForDuration(query)) preloadedSignatures.remove(sig);
+                preloadedSignatures.remove(sig);
             }
         });
     }
 
     public void request(IntroSkipService.Query query, Runnable onLoaded) {
+        refreshSourceRules();
         if (query == null || !query.hasLookupKey()) return;
         String key = signature(query);
         if (key.equals(loadedKey) || (loading && key.equals(loadingKey))) return;
@@ -332,6 +353,7 @@ public class IntroSkipPlayback {
             IntroSkipPlan loaded = result.getPlan();
             App.post(() -> {
                 if (current != generation || !key.equals(loadingKey)) return;
+                if (refreshSourceRules()) return;
                 loading = false;
                 // 不完整的 provider 响应不能把本次 key 标成最终结果，否则同一集后续不会重试。
                 loadedKey = result.isCacheable() ? key : "";
