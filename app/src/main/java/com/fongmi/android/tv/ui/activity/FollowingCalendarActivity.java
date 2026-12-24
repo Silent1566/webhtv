@@ -98,8 +98,12 @@ public class FollowingCalendarActivity extends AppCompatActivity
         super.onCreate(savedInstanceState);
         // 与追更页一致：先解析持久化外观 token，再建立视图，最后再绑定一次主题。
         ThemeController.applyFromPreferences(this);
+        if (!Util.isLeanback()) {
+            FollowingSystemBars.show(getWindow(), getColor(R.color.calendar_back_start), getColor(R.color.calendar_back_end));
+        }
         binding = ActivityFollowingCalendarBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
+        FollowingSystemBars.applyInsets(binding.getRoot());
         ThemeController.bindTheme(binding.getRoot());
         addWallpaper();
         viewModel = new ViewModelProvider(this).get(FollowingCalendarViewModel.class);
@@ -206,7 +210,9 @@ public class FollowingCalendarActivity extends AppCompatActivity
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
-        if (hasFocus) Util.hideSystemUI(this);
+        if (!hasFocus) return;
+        if (Util.isLeanback()) Util.hideSystemUI(this);
+        else FollowingSystemBars.show(getWindow(), getColor(R.color.calendar_back_start), getColor(R.color.calendar_back_end));
     }
 
     @Override
