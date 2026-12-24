@@ -4151,6 +4151,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         overviewExpanded = expanded;
         bindMeta();
         bindOverview();
+        bindExternalLinks();
     }
 
     private void applyOverlayRating(DetailMetadata overlay) {
@@ -4160,47 +4161,43 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         binding.ratingsContainer.setTag(key);
         if (overlay != null) {
             for (DetailMetadata.Rating rating : overlay.ratings()) {
+                String value = com.fongmi.android.tv.ui.helper.MetadataRatingPresentation.formatValue(rating);
+                if (TextUtils.isEmpty(value)) continue;
                 String platform = "metadata:" + rating.source().name();
-                String value = java.math.BigDecimal.valueOf(rating.value()).toPlainString() + "/" + rating.scale();
                 addRatingChip(key, platform, value, ratingSourceColor(rating.source()));
                 TextView chip = findRatingChip(platform);
                 if (chip != null) chip.setText(ratingSourceLabel(rating.source()) + "  " + value);
             }
         }
         syncLegacyRatingVisibility();
-        binding.ratingsContainer.setVisibility(binding.ratingsContainer.getChildCount() == 0 ? View.GONE : View.VISIBLE);
+        boolean hasVisible = false;
+        for (int i = 0; i < binding.ratingsContainer.getChildCount(); i++) {
+            if (binding.ratingsContainer.getChildAt(i).getVisibility() == View.VISIBLE) {
+                hasVisible = true;
+                break;
+            }
+        }
+        binding.ratingsContainer.setVisibility(hasVisible ? View.VISIBLE : View.GONE);
     }
 
     private void syncLegacyRatingVisibility() {
-        List<String> overridden = new ArrayList<>();
-        if (metadataOverlay != null) {
-            for (DetailMetadata.Rating rating : metadataOverlay.ratings()) {
-                if (rating.source() == DetailMetadata.RatingSource.TMDB) overridden.add("TMDB");
-                else if (rating.source() == DetailMetadata.RatingSource.DOUBAN) overridden.add("豆瓣");
-                else if (rating.source() == DetailMetadata.RatingSource.BANGUMI) overridden.add("Bangumi");
-                else if (rating.source() == DetailMetadata.RatingSource.IMDB) overridden.add("IMDB");
-            }
-        }
+        boolean hasOverlay = metadataOverlay != null;
+        boolean sessionBound = metadataSession != null && metadataSession.isBound();
         for (int i = 0; i < binding.ratingsContainer.getChildCount(); i++) {
             View chip = binding.ratingsContainer.getChildAt(i);
             if (!(chip.getTag() instanceof RatingChipTag tag) || tag.platform().startsWith("metadata:")) continue;
-            chip.setVisibility((overridden.contains(tag.platform()) || ("IMDB".equals(tag.platform()) && !showImdbRating())) ? View.GONE : View.VISIBLE);
+            boolean allowed = com.fongmi.android.tv.ui.helper.MetadataRatingPresentation.allowLegacyChip(tag.platform(), hasOverlay, sessionBound);
+            if (allowed && "IMDB".equalsIgnoreCase(tag.platform()) && !showImdbRating()) allowed = false;
+            chip.setVisibility(allowed ? View.VISIBLE : View.GONE);
         }
     }
 
     private String ratingSourceLabel(DetailMetadata.RatingSource source) {
-        if (source == DetailMetadata.RatingSource.TMDB) return "TMDB";
-        if (source == DetailMetadata.RatingSource.DOUBAN) return getString(R.string.metadata_match_source_douban);
-        if (source == DetailMetadata.RatingSource.BANGUMI) return getString(R.string.metadata_match_source_bangumi);
-        if (source == DetailMetadata.RatingSource.IMDB) return "IMDb";
-        return "";
+        return com.fongmi.android.tv.ui.helper.MetadataRatingPresentation.shortLabel(source);
     }
 
     private int ratingSourceColor(DetailMetadata.RatingSource source) {
-        if (source == DetailMetadata.RatingSource.TMDB) return 0xFF21D07A;
-        if (source == DetailMetadata.RatingSource.DOUBAN) return 0xFF00B51D;
-        if (source == DetailMetadata.RatingSource.IMDB) return 0xFFF5C518;
-        return 0xFFFB7299;
+        return com.fongmi.android.tv.ui.helper.MetadataRatingPresentation.colorInt(source);
     }
 
     private void removeOverlayRatingChips() {
@@ -5073,9 +5070,12 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         String tmdb = tmdbRatingValue();
         if (!TextUtils.isEmpty(tmdb)) addRatingChip(key, "TMDB", tmdb + "/10", 0xFF21D07A);
         addBoxOfficeChip(key);
+        boolean sessionBound = metadataSession != null && metadataSession.isBound();
         if (!isTmdbSourceOnly()) {
-            fetchDoubanRating(key);
-            fetchOmdbRating(key);
+            if (!sessionBound) {
+                fetchDoubanRating(key);
+                fetchOmdbRating(key);
+            }
         }
         bindExternalLinks();
         applyOverlayRating(metadataOverlay);
@@ -5086,15 +5086,17 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         int count = 0;
         String mediaType = matchedTmdbItem != null && "tv".equalsIgnoreCase(matchedTmdbItem.getMediaType()) ? "tv" : "movie";
         int tmdbId = matchedTmdbItem == null ? 0 : matchedTmdbItem.getTmdbId();
-        if (tmdbId > 0) count += addExternalLink("TMDB", "https://www.themoviedb.org/" + mediaType + "/" + tmdbId);
         String imdb = string(object(matchedTmdbDetail, "external_ids"), "imdb_id");
-        if (!TextUtils.isEmpty(imdb)) count += addExternalLink("IMDB", "https://www.imdb.com/title/" + imdb);
         String title = ratingTitle();
-        if (!TextUtils.isEmpty(title)) count += addExternalLink("豆瓣", "https://search.douban.com/movie/subject_search?search_text=" + android.net.Uri.encode(title));
         String query = externalSearchQuery(title);
-        if (!TextUtils.isEmpty(query)) {
-            count += addExternalLink("烂番茄", "https://www.rottentomatoes.com/search?search=" + android.net.Uri.encode(query));
-            count += addExternalLink("Metacritic", "https://www.metacritic.com/search/" + android.net.Uri.encode(query) + "/");
+        List<com.fongmi.android.tv.ui.helper.MetadataRatingPresentation.ExternalLink> links =
+                com.fongmi.android.tv.ui.helper.MetadataRatingPresentation.buildExternalLinks(
+                        tmdbId, mediaType, imdb, title, query,
+                        metadataOverlay,
+                        com.fongmi.android.tv.ui.helper.MetadataRatingPresentation.ratingOrder(),
+                        java.util.Map.of());
+        for (com.fongmi.android.tv.ui.helper.MetadataRatingPresentation.ExternalLink link : links) {
+            count += addExternalLink(link.label(), link.url());
         }
         binding.externalLinksTitle.setVisibility(count > 0 ? View.VISIBLE : View.GONE);
         binding.externalLinksContainer.setVisibility(count > 0 ? View.VISIBLE : View.GONE);
@@ -5299,14 +5301,16 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
     }
 
     private boolean showImdbRating() {
-        return (metadataSession == null || !metadataSession.isBound())
-                && MetadataPreferences.isImdbEnabled() && MetadataPreferences.isSourceEnabled(DetailMetadata.Source.TMDB)
-                && MetadataPreferences.fieldRules().rule(MetadataFieldRules.Field.RATING).order().contains(MetadataFieldRules.Origin.IMDB);
+        boolean sessionBound = metadataSession != null && metadataSession.isBound();
+        return MetadataPreferences.isSourceEnabled(DetailMetadata.Source.TMDB)
+                && com.fongmi.android.tv.ui.helper.MetadataRatingPresentation.allowLegacyOmdbSource(DetailMetadata.RatingSource.IMDB, sessionBound);
     }
 
     private void fetchOmdbRating(String key) {
         long policyRevision = MetadataPreferences.policyRevision();
         if (isTmdbSourceOnly()) return;
+        boolean sessionBound = metadataSession != null && metadataSession.isBound();
+        if (!com.fongmi.android.tv.ui.helper.MetadataRatingPresentation.allowAnyLegacyOmdb(sessionBound)) return;
         String imdb = string(object(matchedTmdbDetail, "external_ids"), "imdb_id");
         String omdbApiKey = tmdbConfig == null ? "" : tmdbConfig.getOmdbApiKey();
         if (TextUtils.isEmpty(imdb) || TextUtils.isEmpty(omdbApiKey)) return;
@@ -5324,16 +5328,22 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
     }
 
     private void addOmdbRatingChips(String key, JsonObject body) {
+        boolean sessionBound = metadataSession != null && metadataSession.isBound();
         String imdbRating = string(body, "imdbRating");
-        if (OmdbService.rating(body) != null && showImdbRating()) addRatingChip(key, "IMDB", imdbRating + "/10", 0xFFF5C518);
+        if (OmdbService.rating(body) != null && showImdbRating()) addRatingChip(key, "IMDb", imdbRating + "/10", 0xFFF5C518);
         for (JsonElement element : array(body, "Ratings")) {
             if (!element.isJsonObject()) continue;
             JsonObject rating = element.getAsJsonObject();
             String source = string(rating, "Source");
             String value = string(rating, "Value");
             if (TextUtils.isEmpty(value) || "N/A".equalsIgnoreCase(value)) continue;
-            if ("Rotten Tomatoes".equals(source)) addRatingChip(key, "烂番茄", value, 0xFFFA320A);
-            else if ("Metacritic".equals(source)) addRatingChip(key, "Metacritic", value, 0xFFFFCC33);
+            if ("Rotten Tomatoes".equals(source)
+                    && com.fongmi.android.tv.ui.helper.MetadataRatingPresentation.allowLegacyOmdbSource(DetailMetadata.RatingSource.ROTTEN_TOMATOES, sessionBound)) {
+                addRatingChip(key, "烂番茄", value, 0xFFFA320A);
+            } else if ("Metacritic".equals(source)
+                    && com.fongmi.android.tv.ui.helper.MetadataRatingPresentation.allowLegacyOmdbSource(DetailMetadata.RatingSource.METACRITIC, sessionBound)) {
+                addRatingChip(key, "Metacritic", value, 0xFFFFCC33);
+            }
         }
     }
 

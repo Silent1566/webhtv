@@ -28,7 +28,9 @@ public class MetadataFieldRulesTest {
         assertEquals(List.of(Origin.TMDB, Origin.DOUBAN, Origin.BANGUMI, Origin.SOURCE), rules.rule(Field.TITLE).order());
         assertEquals(Mode.PRIORITY, rules.rule(Field.TITLE).mode());
         assertEquals(Mode.AGGREGATE, rules.rule(Field.RATING).mode());
-        assertEquals(List.of(Origin.TMDB, Origin.DOUBAN, Origin.BANGUMI, Origin.IMDB), rules.rule(Field.RATING).order());
+        assertEquals(List.of(Origin.TMDB, Origin.DOUBAN, Origin.BANGUMI, Origin.IMDB, Origin.ROTTEN_TOMATOES,
+                Origin.ROTTEN_TOMATOES_AUDIENCE, Origin.METACRITIC, Origin.TRAKT, Origin.LETTERBOXD,
+                Origin.MY_ANIME_LIST, Origin.ROGER_EBERT, Origin.MDBLIST), rules.rule(Field.RATING).order());
         assertFalse(MetadataFieldRules.supports(Field.RATING, Origin.SOURCE));
     }
     @Test public void fieldOrdersAreIndependentAndImmutable() {

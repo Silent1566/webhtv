@@ -2445,6 +2445,9 @@
     <string name="dialog_omdb_api_key_label">OMDb API Key (Optional, for IMDB ratings)</string>
     <string name="dialog_omdb_api_key_hint">Enter OMDb API Key</string>
     <string name="dialog_omdb_api_key_tip">Get free API Key (1000/day): https://www.omdbapi.com/apikey.aspx</string>
+    <string name="dialog_mdblist_api_key_label">MDBList API Key (optional, for multi-platform ratings)</string>
+    <string name="dialog_mdblist_api_key_hint">Enter MDBList API Key</string>
+    <string name="dialog_mdblist_api_key_tip">Get free API Key (1000/day): https://mdblist.com/preferences/</string>
     <string name="dialog_tmdb_enable_label">Enable TMDB metadata</string>
     <string name="dialog_tmdb_enable_tip">This dialog only configures TMDB data, language, image host, and source rules. Detail page mode controls whether TMDB is used.</string>
     <string name="dialog_tmdb_enabled_sites_label">Enabled sources</string>

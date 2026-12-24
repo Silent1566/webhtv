@@ -55,9 +55,12 @@ public class PlaybackMetadataRatingsTest {
         com.fongmi.android.tv.App app = new com.fongmi.android.tv.App();
         ReflectionHelpers.setField(app, "mBase", activity.getApplicationContext());
         com.github.catvod.Init.set(activity.getApplicationContext());
+        com.fongmi.android.tv.metadata.MetadataPreferences.setEnabled(true);
+        com.fongmi.android.tv.metadata.MetadataPreferences.resetFieldRules();
         FrameLayout host = new FrameLayout(activity);
         root = LayoutInflater.from(activity).inflate(R.layout.view_tmdb_header, host, false);
         header = new TmdbHeaderView(activity, host);
+        header.setMetadataRatingsOwned(() -> false);
         ReflectionHelpers.setField(header, "headerRoot", root);
         ratings = root.findViewById(R.id.tmdbRatingsContainer);
     }
@@ -105,14 +108,16 @@ public class PlaybackMetadataRatingsTest {
 
     @Test public void lateLegacyRefreshKeepsOverridesWithoutDuplicatesAndRestoresLatestValues() throws Exception {
         renderLegacy(List.of(new String[]{"TMDB", "8.0/10", "#21D07A"},
-                new String[]{"烂番茄", "90%", "#FA320A"}));
+                new String[]{"烂番茄", "90%", "#FA320A"},
+                new String[]{"票房", "$1.2亿", "#4CAF50"}));
         overlay(threeRatings());
         renderLegacy(List.of(new String[]{"TMDB", "8.1/10", "#21D07A"},
                 new String[]{"豆瓣", "6.0/10", "#00B51D"},
-                new String[]{"烂番茄", "91%", "#FA320A"}));
-        assertEquals(List.of("烂番茄 ★ 91%", "TMDB ★ 8.2/10", "豆瓣 ★ 6.4/10", "Bangumi ★ 5.8/10"), labels());
+                new String[]{"烂番茄", "91%", "#FA320A"},
+                new String[]{"票房", "$1.3亿", "#4CAF50"}));
+        assertEquals(List.of("票房 ★ $1.3亿", "TMDB ★ 8.2/10", "豆瓣 ★ 6.4/10", "Bangumi ★ 5.8/10"), labels());
         overlay(null);
-        assertEquals(List.of("TMDB ★ 8.1/10", "豆瓣 ★ 6.0/10", "烂番茄 ★ 91%"), labels());
+        assertEquals(List.of("TMDB ★ 8.1/10", "豆瓣 ★ 6.0/10", "烂番茄 ★ 91%", "票房 ★ $1.3亿"), labels());
     }
 
     @Test public void replacementAndEmptyMetadataDoNotLeaveStaleScores() throws Exception {
@@ -129,6 +134,60 @@ public class PlaybackMetadataRatingsTest {
         overlay(new DetailMetadata("IMDb", "", "", "", 2026, "", "", "", "",
                 new Rating(RatingSource.IMDB, 8.6, 10)));
         assertEquals(List.of("IMDb ★ 8.6/10"), labels());
+    }
+
+    @Test public void multiPlatformRatingsRenderNativeScalesAndUpdateExternalLinks() throws Exception {
+        TextView title = root.findViewById(R.id.tmdbTitle);
+        TextView meta = root.findViewById(R.id.tmdbMeta);
+        title.setText("盗梦空间");
+        meta.setText("年份：2010  地区：US  类型：科幻 / 动作");
+        java.util.Map<RatingSource, String> links = new java.util.EnumMap<>(RatingSource.class);
+        links.put(RatingSource.ROTTEN_TOMATOES, "https://www.rottentomatoes.com/m/inception");
+        links.put(RatingSource.ROTTEN_TOMATOES_AUDIENCE, "https://www.rottentomatoes.com/m/inception");
+        links.put(RatingSource.LETTERBOXD, "https://letterboxd.com/film/inception/");
+        links.put(RatingSource.TRAKT, "https://trakt.tv/movies/inception-2010");
+        links.put(RatingSource.MDBLIST, "https://mdblist.com/movie/tt1375666");
+        links.put(RatingSource.ROGER_EBERT, "javascript:alert(1)");
+        overlay(new DetailMetadata("盗梦空间", "", "", "", 2010, "科幻 / 动作", "US", "", "", null,
+                List.of(
+                        new Rating(RatingSource.TMDB, 8.4, 10, 36000, ""),
+                        new Rating(RatingSource.DOUBAN, 9.4, 10, 0, ""),
+                        new Rating(RatingSource.IMDB, 8.8, 10, 2600000, ""),
+                        new Rating(RatingSource.ROTTEN_TOMATOES, 87, 100, 350, "https://www.rottentomatoes.com/m/inception"),
+                        new Rating(RatingSource.ROTTEN_TOMATOES_AUDIENCE, 91, 100, 0, ""),
+                        new Rating(RatingSource.METACRITIC, 74, 100, 0, ""),
+                        new Rating(RatingSource.TRAKT, 85, 100, 0, "https://trakt.tv/movies/inception-2010"),
+                        new Rating(RatingSource.LETTERBOXD, 4.2, 5, 0, "https://letterboxd.com/film/inception/"),
+                        new Rating(RatingSource.MY_ANIME_LIST, 8.7, 10, 0, ""),
+                        new Rating(RatingSource.ROGER_EBERT, 4.0, 4, 0, ""),
+                        new Rating(RatingSource.MDBLIST, 8.6, 10, 0, "https://mdblist.com/movie/tt1375666")
+                ),
+                List.of(),
+                links));
+        assertEquals(List.of(
+                "TMDB ★ 8.4/10", "豆瓣 ★ 9.4/10", "IMDb ★ 8.8/10",
+                "烂番茄 ★ 87%", "爆米花 ★ 91%", "Metacritic ★ 74/100",
+                "Trakt ★ 85%", "Letterboxd ★ 4.2/5", "MAL ★ 8.7/10",
+                "RogerEbert ★ 4.0/4", "MDBList ★ 8.6/10"), labels());
+        for (int i = 0; i < ratings.getChildCount(); i++) {
+            TextView chip = (TextView) ratings.getChildAt(i);
+            assertEquals(1, chip.getMaxLines());
+            assertFalse(chip.getText().toString().contains("\n"));
+        }
+        ViewGroup externalLinks = root.findViewById(R.id.tmdbExternalLinks);
+        assertEquals(View.VISIBLE, externalLinks.getVisibility());
+        List<String> linkLabels = new ArrayList<>();
+        for (int i = 0; i < externalLinks.getChildCount(); i++) {
+            ViewGroup row = (ViewGroup) externalLinks.getChildAt(i);
+            linkLabels.add(((TextView) row.getChildAt(0)).getText().toString());
+        }
+        assertTrue(linkLabels.contains("烂番茄"));
+        assertTrue(linkLabels.contains("Trakt"));
+        assertTrue(linkLabels.contains("Letterboxd"));
+        assertTrue(linkLabels.contains("MDBList"));
+        assertFalse("Popcornmeter must merge into RT instead of its own link row", linkLabels.contains("爆米花"));
+        assertFalse("Unsafe javascript URL must be filtered", linkLabels.contains("Roger Ebert"));
+        capture("after-multi-platform.png");
     }
 
     private void layoutHeader() {

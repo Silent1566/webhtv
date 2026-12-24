@@ -87,13 +87,10 @@ public class MobileMetadataWiringTest {
         assertFalse("Must not collapse aggregate to first score", overlay.contains("display.rating()"));
         String ratings = block(source, "private String metadataRatingText(DetailMetadata metadata)");
         assertTrue(ratings.contains("metadata.ratings()"));
-        assertTrue(ratings.contains("rating.value()"));
-        assertTrue(ratings.contains("rating.scale()"));
-        assertTrue(ratings.contains("toPlainString()"));
+        assertTrue(ratings.contains("MetadataRatingPresentation.formatValue(rating)"));
+        assertTrue(ratings.contains("MetadataRatingPresentation.shortLabel(rating.source())"));
         assertFalse(ratings.contains("%.1f"));
         assertFalse(ratings.contains("/10"));
-        for (String label : new String[]{"tmdb", "douban", "bangumi"})
-            assertTrue(source.contains("R.string.metadata_match_source_" + label));
         assertTrue(overlay.contains("suppressMetadataRatingChips(root, display)"));
         String suppress = block(source, "private void suppressMetadataRatingChips(View root, DetailMetadata metadata)");
         assertTrue(suppress.contains("R.id.tmdbRatingsContainer"));

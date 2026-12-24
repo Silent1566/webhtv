@@ -4,8 +4,11 @@ import android.app.Application;
 
 import com.fongmi.android.tv.metadata.DetailMetadata.Identity;
 import com.fongmi.android.tv.metadata.DetailMetadata.MediaType;
+import com.fongmi.android.tv.metadata.DetailMetadata.RatingSource;
 import com.fongmi.android.tv.metadata.DetailMetadata.Resource;
 import com.fongmi.android.tv.metadata.DetailMetadata.Source;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.fongmi.android.tv.metadata.MetadataFieldRules.*;
 import com.github.catvod.Init;
 import com.github.catvod.utils.Prefers;
@@ -18,7 +21,9 @@ import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.ConscryptMode;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.Assert.*;
 
@@ -58,7 +63,9 @@ public class MetadataPreferencesTest {
                 .putBoolean("detail_metadata_imdb", false).apply();
         var migrated = MetadataPreferences.fieldRules();
         assertEquals(List.of(Origin.SOURCE, Origin.TMDB), migrated.rule(Field.TITLE).order());
-        assertEquals(new Rule(Mode.AGGREGATE, List.of(Origin.BANGUMI, Origin.TMDB)), migrated.rule(Field.RATING));
+        var expectedRating = new ArrayList<Origin>(List.of(Origin.BANGUMI, Origin.TMDB));
+        expectedRating.addAll(MetadataFieldRules.MULTI_PLATFORM_RATING_SOURCES);
+        assertEquals(new Rule(Mode.AGGREGATE, expectedRating), migrated.rule(Field.RATING));
         for (Field field : Field.values()) assertFalse(migrated.rule(field).order().contains(Origin.DOUBAN));
         assertFalse(MetadataPreferences.isSourceEnabled(Source.DOUBAN));
         assertFalse(MetadataPreferences.isImdbEnabled());
@@ -214,5 +221,85 @@ public class MetadataPreferencesTest {
         MetadataPreferences.setEnabled(true);
         assertFalse(MetadataPreferences.isSourceEnabled(Source.DOUBAN));
         assertTrue(Prefers.getBoolean("tmdb_enabled"));
+    }
+
+    @Test public void multiPlatformMigrationPreservesExistingOrderModeAndUnknownJsonExtensions() {
+        String legacyJson = "{"
+                + "\"version\":1,"
+                + "\"futureFlag\":true,"
+                + "\"rules\":{"
+                + "\"RATING\":{\"mode\":\"PRIORITY\",\"order\":[\"DOUBAN\",\"MDBLIST\",\"TMDB\",\"FUTURE_ORIGIN\"],\"futureRatingMeta\":42},"
+                + "\"FUTURE_FIELD\":{\"mode\":\"PRIORITY\",\"order\":[\"TMDB\"]}"
+                + "}}";
+        Prefers.getPrefers().edit()
+                .putBoolean("detail_metadata_field_sources_migrated_v1", true)
+                .putString("detail_metadata_fields_v1", legacyJson)
+                .commit();
+        long beforeRevision = MetadataPreferences.policyRevision();
+
+        var migrated = MetadataPreferences.fieldRules();
+        assertEquals(Mode.PRIORITY, migrated.rule(Field.RATING).mode());
+        assertEquals(List.of(
+                Origin.DOUBAN, Origin.MDBLIST, Origin.TMDB,
+                Origin.ROTTEN_TOMATOES, Origin.ROTTEN_TOMATOES_AUDIENCE, Origin.METACRITIC,
+                Origin.TRAKT, Origin.LETTERBOXD, Origin.MY_ANIME_LIST, Origin.ROGER_EBERT
+        ), migrated.rule(Field.RATING).order());
+        assertEquals(beforeRevision + 1, MetadataPreferences.policyRevision());
+
+        JsonObject saved = JsonParser.parseString(Prefers.getString("detail_metadata_fields_v1")).getAsJsonObject();
+        assertTrue(saved.get("futureFlag").getAsBoolean());
+        assertTrue(saved.getAsJsonObject("rules").has("FUTURE_FIELD"));
+        JsonObject savedRating = saved.getAsJsonObject("rules").getAsJsonObject("RATING");
+        assertEquals(42, savedRating.get("futureRatingMeta").getAsInt());
+        assertEquals("FUTURE_ORIGIN", savedRating.getAsJsonArray("order").get(3).getAsString());
+
+        long afterRevision = MetadataPreferences.policyRevision();
+        assertEquals(migrated, MetadataPreferences.fieldRules());
+        assertEquals(afterRevision, MetadataPreferences.policyRevision());
+    }
+
+    @Test public void multiPlatformMigrationPreservesExplicitEmptyRatingOrder() {
+        var emptyRating = MetadataFieldRules.defaults().withRule(Field.RATING, new Rule(Mode.AGGREGATE, List.of()));
+        Prefers.getPrefers().edit()
+                .putBoolean("detail_metadata_field_sources_migrated_v1", true)
+                .putString("detail_metadata_fields_v1", emptyRating.toJson())
+                .commit();
+        long beforeRevision = MetadataPreferences.policyRevision();
+
+        var migrated = MetadataPreferences.fieldRules();
+        assertTrue(migrated.rule(Field.RATING).order().isEmpty());
+        assertEquals(beforeRevision, MetadataPreferences.policyRevision());
+        assertTrue(MetadataPreferences.enabledRatingSources().isEmpty());
+        assertFalse(MetadataPreferences.isRatingEnabled(RatingSource.ROTTEN_TOMATOES));
+    }
+
+    @Test public void manualDisableAfterSaveOrMigrationDoesNotResurrectPlatforms() {
+        var custom = MetadataFieldRules.defaults().withRule(Field.RATING,
+                new Rule(Mode.AGGREGATE, List.of(Origin.TMDB, Origin.DOUBAN)));
+        MetadataPreferences.setFieldRules(custom);
+
+        assertEquals(List.of(Origin.TMDB, Origin.DOUBAN), MetadataPreferences.fieldRules().rule(Field.RATING).order());
+        assertEquals(Set.of(RatingSource.TMDB, RatingSource.DOUBAN), MetadataPreferences.enabledRatingSources());
+        assertFalse(MetadataPreferences.isRatingEnabled(RatingSource.MDBLIST));
+        assertFalse(MetadataPreferences.isRatingEnabled(RatingSource.ROTTEN_TOMATOES));
+        assertFalse(MetadataPreferences.isImdbEnabled());
+    }
+
+    @Test public void enabledRatingSourcesRespectsOnlineMasterAndFieldRules() {
+        assertEquals(Set.of(RatingSource.values()), MetadataPreferences.enabledRatingSources());
+        for (RatingSource source : RatingSource.values()) {
+            assertTrue(MetadataPreferences.isRatingEnabled(source));
+        }
+        assertFalse(MetadataPreferences.isRatingEnabled(null));
+
+        MetadataPreferences.setEnabled(false);
+        assertTrue(MetadataPreferences.enabledRatingSources().isEmpty());
+        for (RatingSource source : RatingSource.values()) {
+            assertFalse(MetadataPreferences.isRatingEnabled(source));
+        }
+        assertFalse(MetadataPreferences.isImdbEnabled());
+
+        MetadataPreferences.setEnabled(true);
+        assertEquals(Set.of(RatingSource.values()), MetadataPreferences.enabledRatingSources());
     }
 }

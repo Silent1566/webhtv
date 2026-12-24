@@ -54,6 +54,7 @@ public class TmdbSourceDialog {
     private EditText apiCustomInput;
     private EditText imageCustomInput;
     private EditText omdbApiKeyInput;
+    private EditText mdblistApiKeyInput;
     private EditText ruleInputField;
     private EditText disabledRuleInputField;
     private View addBtnField;
@@ -96,6 +97,7 @@ public class TmdbSourceDialog {
         apiCustomInput = view.findViewById(R.id.apiCustomInput);
         imageCustomInput = view.findViewById(R.id.imageCustomInput);
         omdbApiKeyInput = view.findViewById(R.id.omdbApiKeyInput);
+        mdblistApiKeyInput = view.findViewById(R.id.mdblistApiKeyInput);
         EditText ruleInput = view.findViewById(R.id.ruleInput);
         EditText disabledRuleInput = view.findViewById(R.id.disabledRuleInput);
         TextView addBtn = view.findViewById(R.id.add);
@@ -133,6 +135,7 @@ public class TmdbSourceDialog {
         apiCustomInput.setText(apiCustomValueFor(config));
         imageCustomInput.setText(imageCustomValueFor(config));
         omdbApiKeyInput.setText(config.getOmdbApiKey());
+        mdblistApiKeyInput.setText(config.getMdblistApiKey());
         updateChipsDisplay();
         updateRouteCustomVisibility();
 
@@ -465,9 +468,10 @@ public class TmdbSourceDialog {
         if (isCustomVisible(imageCustomInput)) {
             wireTextDpadFocus(imageCustomInput, imageHostInput, omdbApiKeyInput, null, null);
         }
-        wireTextDpadFocus(omdbApiKeyInput, isCustomVisible(imageCustomInput) ? imageCustomInput : imageHostInput, ruleInput, null, null);
-        wireTextDpadFocus(ruleInput, omdbApiKeyInput, disabledRuleInput, null, addBtn);
-        wireDpadFocus(addBtn, omdbApiKeyInput, addDisabledBtn, ruleInput, null);
+        wireTextDpadFocus(omdbApiKeyInput, isCustomVisible(imageCustomInput) ? imageCustomInput : imageHostInput, mdblistApiKeyInput, null, null);
+        wireTextDpadFocus(mdblistApiKeyInput, omdbApiKeyInput, ruleInput, null, null);
+        wireTextDpadFocus(ruleInput, mdblistApiKeyInput, disabledRuleInput, null, addBtn);
+        wireDpadFocus(addBtn, mdblistApiKeyInput, addDisabledBtn, ruleInput, null);
         wireTextDpadFocus(disabledRuleInput, ruleInput, manageBtn, null, addDisabledBtn);
         wireDpadFocus(addDisabledBtn, addBtn, testBtn, disabledRuleInput, null);
         wireDpadFocus(manageBtn, disabledRuleInput, positive, null, testBtn);
@@ -526,6 +530,7 @@ public class TmdbSourceDialog {
         String apiHost = apiValueFor(text(apiHostInput));
         String imageHost = imageValueFor(text(imageHostInput));
         String omdbApiKey = text(omdbApiKeyInput);
+        String mdblistApiKey = text(mdblistApiKeyInput);
         boolean isToken = apiKey.split("\\.").length >= 3;
         StringBuilder sb = new StringBuilder("{");
         if (isToken) sb.append("\"accessToken\":\"").append(escape(apiKey)).append("\",");
@@ -547,6 +552,9 @@ public class TmdbSourceDialog {
         sb.append("\"imageRouteMode\":\"").append(imageAuto ? "auto" : TmdbProxy.isOfficialImageHost(imageHost) ? "direct" : "custom").append("\",");
         if (!TextUtils.isEmpty(omdbApiKey)) {
             sb.append("\"omdbApiKey\":\"").append(escape(omdbApiKey)).append("\",");
+        }
+        if (!TextUtils.isEmpty(mdblistApiKey)) {
+            sb.append("\"mdblistApiKey\":\"").append(escape(mdblistApiKey)).append("\",");
         }
         sb.append("\"excludeKeywordsConfigured\":true,");
         sb.append("\"enabledSites\":").append(toJsonArray(tempEnabledRules)).append(',');
