@@ -63,11 +63,11 @@
         {
           "name": "media3-ui-danmaku-1.11.0-alpha01-fongmi.aar",
           "url": "media3-ui-danmaku-1.11.0-alpha01-fongmi.aar",
-          "size": 87904,
-          "sha512": "836e4121785bf10ec3321230251a1167fde64de560b666cdc493168924ed5c84e8a6a85db11c5fb61525750216e710ec1903b7a6c26cd6a8bc7f7e81ab6b7c15",
-          "sha256": "86ea836add7d093aa4d12f54ffbf09ec57df8fc5c808210a6080802947fb5b7e",
-          "sha1": "17a576b46a3220657def3a074831d1c987f5207a",
-          "md5": "f6c972b6193cb8a50cf6946ccbb0ee3f"
+          "size": 100090,
+          "sha512": "45b6897088ee5de93cc606858a0c3c62d5e9865d4a37a3c97ff64915b0bff1045d7a7622f799432d6ffa8c456515a741829797fb4811219fd34f288ef7008024",
+          "sha256": "aee71157135aa2c5ff725c3fac8ec140c817c1e6a5dc5a1880f9f8024b3b2195",
+          "sha1": "b64f6fbe503df5ad0b8fa2054e8bbc9c9cdf9dad",
+          "md5": "a6cac383518119c5fe041a762b1a9624"
         }
       ]
     },
@@ -134,11 +134,11 @@
         {
           "name": "media3-ui-danmaku-1.11.0-alpha01-fongmi.aar",
           "url": "media3-ui-danmaku-1.11.0-alpha01-fongmi.aar",
-          "size": 87904,
-          "sha512": "836e4121785bf10ec3321230251a1167fde64de560b666cdc493168924ed5c84e8a6a85db11c5fb61525750216e710ec1903b7a6c26cd6a8bc7f7e81ab6b7c15",
-          "sha256": "86ea836add7d093aa4d12f54ffbf09ec57df8fc5c808210a6080802947fb5b7e",
-          "sha1": "17a576b46a3220657def3a074831d1c987f5207a",
-          "md5": "f6c972b6193cb8a50cf6946ccbb0ee3f"
+          "size": 100090,
+          "sha512": "45b6897088ee5de93cc606858a0c3c62d5e9865d4a37a3c97ff64915b0bff1045d7a7622f799432d6ffa8c456515a741829797fb4811219fd34f288ef7008024",
+          "sha256": "aee71157135aa2c5ff725c3fac8ec140c817c1e6a5dc5a1880f9f8024b3b2195",
+          "sha1": "b64f6fbe503df5ad0b8fa2054e8bbc9c9cdf9dad",
+          "md5": "a6cac383518119c5fe041a762b1a9624"
         }
       ]
     },
@@ -154,11 +154,11 @@
         {
           "name": "media3-ui-danmaku-1.11.0-alpha01-fongmi-sources.jar",
           "url": "media3-ui-danmaku-1.11.0-alpha01-fongmi-sources.jar",
-          "size": 47580,
-          "sha512": "9008bfc137b969711efa821a007771b3371bdbd3ac213edf8fd6255edf12d67e22cf539a91ed260b7991f9e48940470338d89a9d2b5f1917b1fd8a4474448fb3",
-          "sha256": "17a1fdaa50f9205e1285c08e328ee40974fabd5e43d421201f9aecd108797a66",
-          "sha1": "2ff6923b1bd8dca27a63882f48d633ed5e0ee192",
-          "md5": "746d7020401d371d3a94bd9058a67167"
+          "size": 55660,
+          "sha512": "4a398bb9d6e023a8fcfaa1d965ab0396f264c2d78d718747009df8dbc3745056bf52cf2620a877ee5910033c652d1c8eaec0e9da2746b81323db94115fa1ad40",
+          "sha256": "65e17b99c4fd3cffc5536d08526a7c0cea33fcc52a0d4b0b274caee85c262515",
+          "sha1": "85c964d74e039320ea80ed21b6e01929e21b04e3",
+          "md5": "44794ca009f422d30a2a08d6152d3885"
         }
       ]
     }

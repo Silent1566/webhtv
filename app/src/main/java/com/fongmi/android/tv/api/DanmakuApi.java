@@ -18,6 +18,7 @@ import com.fongmi.android.tv.setting.Setting;
 import com.fongmi.android.tv.title.MediaTitleRequest;
 import com.fongmi.android.tv.title.MediaTitleResolver;
 import com.fongmi.android.tv.utils.ResUtil;
+import com.fongmi.android.tv.utils.Task;
 import com.github.catvod.crawler.SpiderDebug;
 import com.github.catvod.net.OkHttp;
 import com.github.catvod.utils.Trans;
@@ -27,6 +28,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
@@ -45,6 +47,7 @@ public class DanmakuApi {
         private final String ownerTag;
         private final Set<Call> calls = ConcurrentHashMap.newKeySet();
         private volatile boolean canceled;
+        private Future<?> titleTask;
         private boolean queued, supplied;
 
         private OwnedSearch(String ownerTag) { this.ownerTag = ownerTag; }
@@ -55,9 +58,19 @@ public class DanmakuApi {
 
         public synchronized void cancel() {
             canceled = true;
+            if (titleTask != null) { titleTask.cancel(true); titleTask = null; }
             for (Call call : calls) call.cancel();
             calls.clear();
             SEARCHES.remove(this);
+        }
+
+        private synchronized void setTitleTask(Future<?> task) {
+            if (canceled) task.cancel(true);
+            else titleTask = task;
+        }
+
+        private synchronized void clearTitleTask() {
+            titleTask = null;
         }
 
         private synchronized boolean enqueue(Call call, Callback callback) {
@@ -219,25 +232,34 @@ public class DanmakuApi {
             owner.deliver(cached, found);
             return owner;
         }
-        MediaTitleResolver resolver = new MediaTitleResolver();
-        DanmakuMatchCache cache = Setting.getDanmakuMatchCache();
-        List<String> manualTitles = manualSearchTitles(request, cache);
-        List<String> titles = resolver.queryTitles(request, 3);
-        titles.addAll(0, manualTitles);
-        if (SpiderDebug.isEnabled()) SpiderDebug.log("danmaku", "resolved titles raw=%s episode=%s titles=%s", request.getRawTitle(), request.getEpisodeName(), titles);
-        searchFirst(owner, titles, request.getEpisodeName(), 0, found, () -> {
-            if (owner.canceled) return;
-            List<String> cleanedTitles = resolver.queryCleanedTitles(request, 3);
-            cleanedTitles.removeIf(title -> containsTitle(titles, title));
-            if (SpiderDebug.isEnabled()) SpiderDebug.log("danmaku", "cleaned fallback titles raw=%s episode=%s titles=%s", request.getRawTitle(), request.getEpisodeName(), cleanedTitles);
-            searchFirst(owner, cleanedTitles, request.getEpisodeName(), 0, found, () -> {
+        Future<?> task = Task.submitLarge(() -> {
+            try {
                 if (owner.canceled) return;
-                List<String> fallbackTitles = resolver.queryAiFallbackTitles(request, 3);
-                fallbackTitles.removeIf(title -> containsTitle(titles, title) || containsTitle(cleanedTitles, title));
-                if (SpiderDebug.isEnabled()) SpiderDebug.log("danmaku", "ai fallback titles raw=%s episode=%s titles=%s", request.getRawTitle(), request.getEpisodeName(), fallbackTitles);
-                searchFirst(owner, fallbackTitles, request.getEpisodeName(), 0, found, null);
-            });
+                MediaTitleResolver resolver = new MediaTitleResolver();
+                DanmakuMatchCache cache = Setting.getDanmakuMatchCache();
+                List<String> manualTitles = manualSearchTitles(request, cache);
+                List<String> titles = resolver.queryTitles(request, 3);
+                titles.addAll(0, manualTitles);
+                if (owner.canceled) return;
+                if (SpiderDebug.isEnabled()) SpiderDebug.log("danmaku", "resolved titles raw=%s episode=%s titles=%s", request.getRawTitle(), request.getEpisodeName(), titles);
+                searchFirst(owner, titles, request.getEpisodeName(), 0, found, () -> {
+                    if (owner.canceled) return;
+                    List<String> cleanedTitles = resolver.queryCleanedTitles(request, 3);
+                    cleanedTitles.removeIf(title -> containsTitle(titles, title));
+                    if (SpiderDebug.isEnabled()) SpiderDebug.log("danmaku", "cleaned fallback titles raw=%s episode=%s titles=%s", request.getRawTitle(), request.getEpisodeName(), cleanedTitles);
+                    searchFirst(owner, cleanedTitles, request.getEpisodeName(), 0, found, () -> {
+                        if (owner.canceled) return;
+                        List<String> fallbackTitles = resolver.queryAiFallbackTitles(request, 3);
+                        fallbackTitles.removeIf(title -> containsTitle(titles, title) || containsTitle(cleanedTitles, title));
+                        if (SpiderDebug.isEnabled()) SpiderDebug.log("danmaku", "ai fallback titles raw=%s episode=%s titles=%s", request.getRawTitle(), request.getEpisodeName(), fallbackTitles);
+                        searchFirst(owner, fallbackTitles, request.getEpisodeName(), 0, found, null);
+                    });
+                });
+            } finally {
+                owner.clearTitleTask();
+            }
         });
+        owner.setTitleTask(task);
         return owner;
     }
 

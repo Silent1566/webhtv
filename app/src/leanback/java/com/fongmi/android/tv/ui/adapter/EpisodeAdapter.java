@@ -21,6 +21,7 @@ import com.fongmi.android.tv.playback.vod.VodPlaybackController;
 import com.fongmi.android.tv.databinding.AdapterEpisodeBinding;
 import com.fongmi.android.tv.databinding.AdapterEpisodeCardBinding;
 import com.fongmi.android.tv.setting.Setting;
+import com.fongmi.android.tv.ui.custom.RecyclerSafe;
 import com.fongmi.android.tv.ui.helper.TmdbEpisodeMatcher;
 import com.fongmi.android.tv.utils.EpisodeTitleCompact;
 import com.fongmi.android.tv.utils.EpisodeTitleFormatter;
@@ -49,6 +50,7 @@ public class EpisodeAdapter extends RecyclerView.Adapter<EpisodeAdapter.ViewHold
     private final List<Episode> mItems;
     private final int maxWidth;
     private final int spacing;
+    private RecyclerView mRecyclerView;
     private View.OnKeyListener keyListener;
     private int nextFocusDown;
     private int nextFocusUp;
@@ -79,17 +81,34 @@ public class EpisodeAdapter extends RecyclerView.Adapter<EpisodeAdapter.ViewHold
         column = 1;
     }
 
+    @Override
+    public void onAttachedToRecyclerView(@NonNull RecyclerView recyclerView) {
+        super.onAttachedToRecyclerView(recyclerView);
+        mRecyclerView = recyclerView;
+    }
+
+    @Override
+    public void onDetachedFromRecyclerView(@NonNull RecyclerView recyclerView) {
+        if (mRecyclerView == recyclerView) mRecyclerView = null;
+        super.onDetachedFromRecyclerView(recyclerView);
+    }
+
     public void addAll(List<Episode> items) {
-        EpisodeTitleCompact.apply(items);
-        mItems.clear();
-        mItems.addAll(items);
-        notifyDataSetChanged();
+        List<Episode> copy = items == null ? new ArrayList<>() : new ArrayList<>(items);
+        EpisodeTitleCompact.apply(copy);
+        RecyclerSafe.run(mRecyclerView, () -> {
+            mItems.clear();
+            mItems.addAll(copy);
+            notifyDataSetChanged();
+        });
     }
 
     public void setUseTmdbCard(boolean useTmdbCard) {
-        if (this.useTmdbCard == useTmdbCard) return;
-        this.useTmdbCard = useTmdbCard;
-        notifyDataSetChanged();
+        RecyclerSafe.run(mRecyclerView, () -> {
+            if (this.useTmdbCard == useTmdbCard) return;
+            this.useTmdbCard = useTmdbCard;
+            notifyDataSetChanged();
+        });
     }
 
     public boolean isUsingTmdbCard() {
@@ -100,24 +119,30 @@ public class EpisodeAdapter extends RecyclerView.Adapter<EpisodeAdapter.ViewHold
         String value = TextUtils.isEmpty(fallbackStillUrl) ? "" : fallbackStillUrl;
         if (this.fallbackStillUrl.equals(value)) return;
         this.fallbackStillUrl = value;
-        if (useTmdbCard) notifyDataSetChanged();
+        if (useTmdbCard) RecyclerSafe.run(mRecyclerView, this::notifyDataSetChanged);
     }
 
     public void setGridMode(boolean gridMode) {
-        if (this.gridMode == gridMode) return;
-        this.gridMode = gridMode;
-        notifyDataSetChanged();
+        RecyclerSafe.run(mRecyclerView, () -> {
+            if (this.gridMode == gridMode) return;
+            this.gridMode = gridMode;
+            notifyDataSetChanged();
+        });
     }
 
     public void setVerticalGridMode(boolean verticalGridMode) {
-        if (this.verticalGridMode == verticalGridMode) return;
-        this.verticalGridMode = verticalGridMode;
-        notifyDataSetChanged();
+        RecyclerSafe.run(mRecyclerView, () -> {
+            if (this.verticalGridMode == verticalGridMode) return;
+            this.verticalGridMode = verticalGridMode;
+            notifyDataSetChanged();
+        });
     }
 
     public void clear() {
-        mItems.clear();
-        notifyDataSetChanged();
+        RecyclerSafe.run(mRecyclerView, () -> {
+            mItems.clear();
+            notifyDataSetChanged();
+        });
     }
 
     public int getPosition() {
@@ -138,8 +163,11 @@ public class EpisodeAdapter extends RecyclerView.Adapter<EpisodeAdapter.ViewHold
     }
 
     public void notifySelectionChanged(int oldPosition, int newPosition) {
-        if (oldPosition != RecyclerView.NO_POSITION) notifyItemChanged(oldPosition);
-        if (newPosition != RecyclerView.NO_POSITION && newPosition != oldPosition) notifyItemChanged(newPosition);
+        RecyclerSafe.run(mRecyclerView, () -> {
+            int count = getItemCount();
+            if (oldPosition >= 0 && oldPosition < count) notifyItemChanged(oldPosition);
+            if (newPosition >= 0 && newPosition < count && newPosition != oldPosition) notifyItemChanged(newPosition);
+        });
     }
 
     public Episode getActivated() {
@@ -153,25 +181,34 @@ public class EpisodeAdapter extends RecyclerView.Adapter<EpisodeAdapter.ViewHold
     public void setNextFocusDown(int nextFocusDown) {
         if (this.nextFocusDown == nextFocusDown) return;
         this.nextFocusDown = nextFocusDown;
-        notifyDataSetChanged();
+        updateAttachedFocusIds();
     }
 
     public void setNextFocusUp(int nextFocusUp) {
         if (this.nextFocusUp == nextFocusUp) return;
         this.nextFocusUp = nextFocusUp;
-        notifyDataSetChanged();
+        updateAttachedFocusIds();
+    }
+
+    private void updateAttachedFocusIds() {
+        if (mRecyclerView == null) return;
+        for (int i = 0; i < mRecyclerView.getChildCount(); i++) {
+            View child = mRecyclerView.getChildAt(i);
+            RecyclerView.ViewHolder holder = child == null ? null : mRecyclerView.getChildViewHolder(child);
+            if (holder instanceof ViewHolder vh) applyFocusIds(vh, vh.getBindingAdapterPosition());
+        }
     }
 
     public void setOnKeyListener(View.OnKeyListener keyListener) {
         this.keyListener = keyListener;
-        notifyDataSetChanged();
+        RecyclerSafe.run(mRecyclerView, this::notifyDataSetChanged);
     }
 
     public void setColumn(int column) {
         column = Math.max(1, column);
         if (this.column == column) return;
         this.column = column;
-        notifyDataSetChanged();
+        updateAttachedFocusIds();
     }
 
     public int getColumn() {
@@ -279,6 +316,7 @@ public class EpisodeAdapter extends RecyclerView.Adapter<EpisodeAdapter.ViewHold
             // 简单文本模式
             bindTextView(holder, item, position);
         }
+        applyFocusIds(holder, position);
     }
 
     private void bindTextView(@NonNull ViewHolder holder, Episode item, int position) {
@@ -305,8 +343,6 @@ public class EpisodeAdapter extends RecyclerView.Adapter<EpisodeAdapter.ViewHold
         textView.setSingleLine(true);
         textView.setMaxLines(1);
         textView.setEllipsize(TextUtils.TruncateAt.MARQUEE);
-        textView.setNextFocusUpId(isTopEdge(position) && nextFocusUp != 0 ? nextFocusUp : View.NO_ID);
-        textView.setNextFocusDownId(isBottomEdge(position) && nextFocusDown != 0 ? nextFocusDown : View.NO_ID);
         applyTextActive(holder, item, textView.hasFocus());
         textView.setText(getNativeDisplayTitle(item));
         textView.setOnFocusChangeListener((view, hasFocus) -> applyTextActive(holder, item, hasFocus));
@@ -353,8 +389,6 @@ public class EpisodeAdapter extends RecyclerView.Adapter<EpisodeAdapter.ViewHold
 
         // 设置选中状态（用于边框颜色）
         binding.cardContainer.setSelected(item.isSelected());
-        binding.cardContainer.setNextFocusUpId(isTopEdge(position) && nextFocusUp != 0 ? nextFocusUp : View.NO_ID);
-        binding.cardContainer.setNextFocusDownId(isBottomEdge(position) && nextFocusDown != 0 ? nextFocusDown : View.NO_ID);
         binding.cardContainer.setOnKeyListener(keyListener);
         setCardMarquee(binding, item.isSelected() || binding.cardContainer.hasFocus());
         binding.cardContainer.setOnFocusChangeListener((view, hasFocus) -> setCardMarquee(binding, item.isSelected() || hasFocus));
@@ -556,6 +590,19 @@ public class EpisodeAdapter extends RecyclerView.Adapter<EpisodeAdapter.ViewHold
             return position >= getItemCount() - lastRowCount;
         }
         return position % column == column - 1 || position == getItemCount() - 1;
+    }
+
+    private void applyFocusIds(@NonNull ViewHolder holder, int position) {
+        if (position == RecyclerView.NO_POSITION) return;
+        View target = holder.cardBinding != null ? holder.cardBinding.cardContainer : holder.textView;
+        target.setNextFocusUpId(isTopEdge(position) && nextFocusUp != 0 ? nextFocusUp : View.NO_ID);
+        target.setNextFocusDownId(isBottomEdge(position) && nextFocusDown != 0 ? nextFocusDown : View.NO_ID);
+    }
+
+    @Override
+    public void onViewAttachedToWindow(@NonNull ViewHolder holder) {
+        super.onViewAttachedToWindow(holder);
+        applyFocusIds(holder, holder.getBindingAdapterPosition());
     }
 
     public interface OnClickListener {
