@@ -114,6 +114,9 @@ public class FollowingActivity extends AppCompatActivity implements FollowingAda
             finish();
             return;
         }
+        if (!Util.isLeanback()) {
+            FollowingSystemBars.show(getWindow(), ThemeController.current().colorSurface(), ThemeController.current().colorSurface());
+        }
         binding = ActivityFollowingBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
         FollowingSystemBars.applyInsets(binding.getRoot());

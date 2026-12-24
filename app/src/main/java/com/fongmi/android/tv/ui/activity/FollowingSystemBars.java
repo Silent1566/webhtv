@@ -37,6 +37,7 @@ final class FollowingSystemBars {
     }
 
     static void show(Window window, int statusBarSurface, int navigationBarSurface) {
+        if (window == null) return;
         WindowCompat.setDecorFitsSystemWindows(window, false);
         window.setStatusBarColor(Color.TRANSPARENT);
         // API 24/25 cannot draw dark navigation icons, so retain a readable dark bar.

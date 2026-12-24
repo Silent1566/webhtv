@@ -32,6 +32,9 @@ import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 
 import java.util.Collections;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(application = Application.class, sdk = 28)
@@ -191,6 +194,23 @@ public class FollowingSystemBarsTest {
                 .isAppearanceLightStatusBars());
         assertFalse(WindowCompat.getInsetsController(activity.getWindow(), activity.getWindow().getDecorView())
                 .isAppearanceLightNavigationBars());
+    }
+
+    @Test
+    public void mobilePagesEnableEdgeToEdgeBeforeFirstContentLayout() throws Exception {
+        assumeFalse("Phone-only initial layout contract", Util.isLeanback());
+        for (String path : new String[] {
+                "app/src/main/java/com/fongmi/android/tv/ui/activity/FollowingActivity.java",
+                "app/src/main/java/com/fongmi/android/tv/ui/activity/FollowingCalendarActivity.java"
+        }) {
+            Path direct = Path.of(path);
+            String source = Files.readString(Files.exists(direct) ? direct : Path.of("..").resolve(path), StandardCharsets.UTF_8);
+            int onCreate = source.indexOf("protected void onCreate(");
+            int showIdx = source.indexOf("FollowingSystemBars.show(", onCreate);
+            int setContentIdx = source.indexOf("setContentView(binding.getRoot());", onCreate);
+            assertTrue(path + " must configure edge-to-edge system bars in onCreate", showIdx > onCreate);
+            assertTrue(path + " must configure edge-to-edge before setContentView to avoid API 28 DecorView clipping", showIdx < setContentIdx);
+        }
     }
 
     private static void assertMobileFocus(AppCompatActivity activity) {
