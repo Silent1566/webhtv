@@ -4,6 +4,8 @@ import android.os.SystemClock;
 
 import androidx.annotation.NonNull;
 
+import com.fongmi.android.tv.service.IntroSkipSourceRules.Provider;
+import com.fongmi.android.tv.setting.IntroSkipSourcePreferences;
 import com.fongmi.android.tv.utils.Task;
 import com.github.catvod.crawler.SpiderDebug;
 import com.github.catvod.net.OkHttp;
@@ -15,6 +17,7 @@ import com.google.gson.JsonParser;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -94,16 +97,18 @@ public class IntroSkipService {
     /** 非阻塞读取已预热的缓存计划（不发网络请求），未命中返回空计划。 */
     public IntroSkipPlan peekCached(@NonNull Query query) {
         if (!query.hasLookupKey()) return IntroSkipPlan.empty();
-        CacheEntry cached = CACHE.get(query.cacheKey());
+        IntroSkipSourceRules rules = IntroSkipSourcePreferences.get();
+        CacheEntry cached = CACHE.get(query.rawCacheKey(rules));
         if (cached == null) return IntroSkipPlan.empty();
         long effectiveDuration = query.durationMs > 0 ? query.durationMs : cached.durationMs;
-        return IntroSkipPlan.from(cached.segments, effectiveDuration);
+        return IntroSkipPlan.from(cached.segments, effectiveDuration, rules);
     }
 
     /** 缓存是否已包含针对指定有效时长的标定数据。 */
     public boolean hasCachedForDuration(@NonNull Query query) {
-        if (!query.hasLookupKey()) return true;
-        CacheEntry cached = CACHE.get(query.cacheKey());
+        IntroSkipSourceRules rules = IntroSkipSourcePreferences.get();
+        if (query.providers(rules).isEmpty()) return true;
+        CacheEntry cached = CACHE.get(query.rawCacheKey(rules));
         return cached != null && hasDurationAwareCache(cached.durationMs, query.durationMs);
     }
 
@@ -113,24 +118,25 @@ public class IntroSkipService {
 
     /** 返回计划以及本次是否完整，供播放层决定是否允许抑制后续重试。 */
     public LoadResult loadResult(@NonNull Query query) {
-        if (!query.hasLookupKey()) return new LoadResult(IntroSkipPlan.empty(), true);
-        String key = query.cacheKey();
+        IntroSkipSourceRules rules = IntroSkipSourcePreferences.get();
+        if (query.providers(rules).isEmpty()) return new LoadResult(IntroSkipPlan.empty(), true);
+        String key = query.rawCacheKey(rules);
         Object lock = CACHE_LOCKS[key.hashCode() & (CACHE_LOCKS.length - 1)];
         synchronized (lock) {
             CacheEntry cached = CACHE.get(key);
             if (cached != null && canUseCachedResponse(cached.durationMs, query.durationMs)) {
-                IntroSkipPlan plan = IntroSkipPlan.from(cached.segments, query.durationMs);
+                IntroSkipPlan plan = IntroSkipPlan.from(cached.segments, query.durationMs, rules);
                 SpiderDebug.log("intro-skip", "cache hit key=%s segments=%d cachedDurationMs=%d durationMs=%d", key, cached.segments.size(), cached.durationMs, query.durationMs);
                 return new LoadResult(plan, true);
             }
             if (cached != null) SpiderDebug.log("intro-skip", "cache refresh key=%s cachedDurationMs=%d durationMs=%d", key, cached.durationMs, query.durationMs);
             SpiderDebug.log("intro-skip", "query start tmdbId=%d imdbId=%s mediaType=%s season=%d episode=%d durationMs=%d", query.tmdbId, query.imdbId, query.mediaType, query.season, query.episode, query.durationMs);
-            RemoteResult result = loadRemote(query);
+            RemoteResult result = loadRemote(query, rules);
             // 部分 provider 失败时不写入缓存，下一次请求仍能重试失败的一方。
             if (result.cacheable && (cached == null || shouldReplaceCachedResponse(cached.durationMs, query.durationMs))) {
                 CACHE.put(key, new CacheEntry(result.segments, query.durationMs));
             }
-            IntroSkipPlan plan = IntroSkipPlan.from(result.segments, query.durationMs);
+            IntroSkipPlan plan = IntroSkipPlan.from(result.segments, query.durationMs, rules);
             SpiderDebug.log("intro-skip", "query done key=%s segments=%d cacheable=%s durationMs=%d", key, result.segments.size(), result.cacheable, query.durationMs);
             return new LoadResult(plan, result.cacheable);
         }
@@ -178,15 +184,15 @@ public class IntroSkipService {
         }
     }
 
-    private RemoteResult loadRemote(Query query) {
+    private RemoteResult loadRemote(Query query, IntroSkipSourceRules rules) {
         List<Future<List<RawSegment>>> futures = new ArrayList<>();
         ExecutorCompletionService<List<RawSegment>> completion = new ExecutorCompletionService<>(Task.largeExecutor());
-        if (!isEmpty(query.imdbId) && query.season > 0 && query.episode > 0) {
-            futures.add(completion.submit(() -> fetchIntroDb(query)));
-        }
-        if (query.tmdbId > 0) {
-            futures.add(completion.submit(() -> fetchTheIntroDb(query)));
-            futures.add(completion.submit(() -> fetchTodb(query)));
+        for (Provider provider : query.providers(rules)) {
+            futures.add(completion.submit(() -> switch (provider) {
+                case INTRO_DB -> fetchIntroDb(query);
+                case THE_INTRO_DB -> fetchTheIntroDb(query);
+                case TODB -> fetchTodb(query);
+            }));
         }
         // 没有可用的查询条件不是失败，是确定的「查不了」，可以缓存以免反复进来
         if (futures.isEmpty()) return new RemoteResult(Collections.emptyList(), true);
@@ -614,6 +620,24 @@ public class IntroSkipService {
             return tmdbId + "|" + imdbId + "|" + mediaType + "|" + season + "|" + episode;
         }
 
+        List<Provider> providers(IntroSkipSourceRules rules) {
+            List<Provider> selected = new ArrayList<>();
+            for (Provider provider : rules.global()) {
+                if (!rules.uses(provider)) continue;
+                boolean eligible = provider == Provider.INTRO_DB
+                        ? !isEmpty(imdbId) && season > 0 && episode > 0 : tmdbId > 0;
+                if (eligible) selected.add(provider);
+            }
+            return selected;
+        }
+
+        // Only raw results are shared. A permutation is free; a different request set is not.
+        String rawCacheKey(IntroSkipSourceRules rules) {
+            List<Provider> enabled = providers(rules);
+            Collections.sort(enabled);
+            return cacheKey() + "|" + enabled;
+        }
+
         public long getDurationMs() {
             return durationMs;
         }
@@ -668,14 +692,48 @@ public class IntroSkipService {
         }
 
         static IntroSkipPlan from(List<RawSegment> raw, long durationMs) {
-            List<Segment> segments = new ArrayList<>();
-            if (raw != null) {
-                for (RawSegment item : raw) {
-                    Segment segment = item == null ? null : item.resolve(durationMs);
-                    if (segment != null) segments.add(segment);
+            return from(raw, durationMs, IntroSkipSourceRules.defaults());
+        }
+
+        static IntroSkipPlan from(List<RawSegment> raw, long durationMs, IntroSkipSourceRules rules) {
+            if (raw == null || raw.isEmpty()) return EMPTY;
+            Map<Segment.Kind, Map<Provider, List<Segment>>> candidates = new EnumMap<>(Segment.Kind.class);
+            for (RawSegment item : raw) {
+                if (item == null || item.kind == null) continue;
+                Provider provider = Provider.forLabel(item.provider);
+                if (provider == null || !rules.order(item.kind).contains(provider)) continue;
+                Segment segment = item.resolve(durationMs);
+                if (segment == null) continue;
+                candidates.computeIfAbsent(item.kind, k -> new EnumMap<>(Provider.class))
+                        .computeIfAbsent(provider, p -> new ArrayList<>()).add(segment);
+            }
+            List<Segment> selected = new ArrayList<>();
+            for (var entry : candidates.entrySet()) {
+                // Select after duration alignment: unusable markers must not block fallback.
+                List<Segment> winner = null;
+                for (Provider provider : rules.order(entry.getKey())) {
+                    List<Segment> rows = entry.getValue().get(provider);
+                    if (rows == null) continue;
+                    if (winner == null) winner = rows;
+                    else if (entry.getKey().isEnding()) preferBoundedEnd(winner, rows);
+                }
+                if (winner != null) selected.addAll(winner);
+            }
+            return fromResolved(selected);
+        }
+
+        // An open end advances to the next episode. Keep post-credit scenes reachable.
+        private static void preferBoundedEnd(List<Segment> preferred, List<Segment> fallback) {
+            for (int i = 0; i < preferred.size(); i++) {
+                Segment current = preferred.get(i);
+                if (!current.isOpenEnded() && current.getEndMs() > 0) continue;
+                for (Segment candidate : fallback) {
+                    if (!candidate.isOpenEnded() && candidate.getEndMs() > 0 && candidate.overlaps(current)) {
+                        preferred.set(i, candidate);
+                        break;
+                    }
                 }
             }
-            return fromResolved(segments);
         }
 
         private static IntroSkipPlan fromResolved(List<Segment> segments) {

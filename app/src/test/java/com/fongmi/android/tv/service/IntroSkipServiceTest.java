@@ -132,6 +132,17 @@ public class IntroSkipServiceTest {
     }
 
     @Test
+    public void defaultIntroPriorityDoesNotFollowProviderCompletionOrSubmissionCount() {
+        List<IntroSkipService.RawSegment> raw = new ArrayList<>();
+        raw.addAll(IntroSkipService.parseTodbRaw("{\"items\":[{\"version_id\":\"v\",\"marker\":[{\"marker_type\":\"intro\",\"time_start\":0,\"time_end\":49,\"confidence\":1,\"submission_count\":80,\"marker_id\":1}]}]}"));
+        raw.addAll(IntroSkipService.parseIntroDbRaw("{\"intro\":{\"start_ms\":0,\"end_ms\":45000,\"confidence\":0.5}}"));
+        assertEquals(2, raw.size());
+        assertEquals("IntroDB", IntroSkipPlan.from(raw, 2_700_000).getOpenings().get(0).getProvider());
+        java.util.Collections.reverse(raw);
+        assertEquals("IntroDB", IntroSkipPlan.from(raw, 2_700_000).getOpenings().get(0).getProvider());
+    }
+
+    @Test
     public void resolve_deduplicatesOverlappingProviderSegments() {
         List<IntroSkipService.RawSegment> raw = new ArrayList<>();
         raw.addAll(IntroSkipService.parseIntroDbRaw("{\"intro\":{\"start_ms\":437000,\"end_ms\":531000,\"confidence\":1,\"submission_count\":2}}"));
