@@ -224,6 +224,7 @@ public class VideoPlaybackDetailsTest {
                 boolean isTmdbSourceEnabled() { return false; }
                 boolean shouldLoadTmdbDetail() { return false; }
                 boolean shouldUseTmdbLayout() { return false; }
+                void requestDirectIntroSkipIdentityIfNeeded() {}
                 void suppressTmdbNativeTextFields() {}
                 void persistOriginProgress(boolean exit) {}
                 void updateFollowingState() {}

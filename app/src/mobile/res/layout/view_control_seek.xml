@@ -16,8 +16,11 @@
         android:textSize="14sp"
         tools:text="00:00:00" />
 
-    <androidx.media3.ui.DefaultTimeBar
+    <view
+        class="com.fongmi.android.tv.ui.custom.CustomSeekView$SegmentTimeBar"
         android:id="@+id/timeBar"
+        tools:viewBindingType="androidx.media3.ui.DefaultTimeBar"
+        app:scrubber_dragged_size="16dp"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_marginStart="8dp"

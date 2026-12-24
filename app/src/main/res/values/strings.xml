@@ -330,6 +330,25 @@
     <string name="setting_intro_skip_kinds">Segments to skip</string>
     <string name="intro_skip_kinds_none">None</string>
     <string name="intro_skip_kinds_all">All</string>
+    <string name="setting_intro_skip_sources">Segment sources</string>
+    <string name="intro_skip_sources_summary">Customized: %1$d/%2$d</string>
+    <string name="intro_skip_sources_global">Global priority</string>
+    <string name="intro_skip_sources_ids">IntroDB needs an IMDb ID, season and episode. TheIntroDB and TODB need a TMDB ID.</string>
+    <string name="intro_skip_sources_hint">Check a segment to set its own priority. Uncheck it to follow the global order.</string>
+    <string name="intro_skip_sources_customize">Customize %1$s</string>
+    <string name="intro_skip_sources_inherit">Global: %1$s</string>
+    <string name="intro_skip_sources_off">All sources off</string>
+    <string name="intro_skip_sources_blocked">%1$s (off globally)</string>
+    <string name="intro_skip_sources_up">Move up</string>
+    <string name="intro_skip_sources_down">Move down</string>
+    <string name="intro_skip_sources_reset">Reset all sources</string>
+    <string name="setting_intro_skip_highlights">Show segments on timeline</string>
+    <string name="setting_intro_skip_colors">Segment colors</string>
+    <string name="setting_intro_skip_undo">Undo auto-skip (5 s)</string>
+    <string name="intro_skip_reset_colors">Reset colors</string>
+    <string name="intro_skip_edit_colors">Edit</string>
+    <string name="intro_skip_undo_action">Skipped %1$s  ·  Undo</string>
+    <string name="intro_skip_undo_remote">Skipped %1$s  ·  OK to undo</string>
     <!-- Shown after an automatic skip; %1$s is the segment type -->
     <string name="intro_skip_notice_seeked">Skipped %1$s</string>
     <string name="intro_skip_notice_ended">Skipped %1$s, going to the next episode</string>

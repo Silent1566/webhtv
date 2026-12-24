@@ -326,6 +326,25 @@
     <string name="setting_intro_skip_kinds">跳过的片段类型</string>
     <string name="intro_skip_kinds_none">未选择</string>
     <string name="intro_skip_kinds_all">全部</string>
+    <string name="setting_intro_skip_sources">片段来源</string>
+    <string name="intro_skip_sources_summary">已自定义 %1$d/%2$d 类</string>
+    <string name="intro_skip_sources_global">全局优先级</string>
+    <string name="intro_skip_sources_ids">IntroDB 需要 IMDb ID、季号和集号。TheIntroDB 和 TODB 需要 TMDB ID。</string>
+    <string name="intro_skip_sources_hint">勾选片段类型可单独设置优先级，取消勾选则跟随全局。</string>
+    <string name="intro_skip_sources_customize">自定义%1$s</string>
+    <string name="intro_skip_sources_inherit">跟随全局：%1$s</string>
+    <string name="intro_skip_sources_off">来源已全部关闭</string>
+    <string name="intro_skip_sources_blocked">%1$s（全局已关闭）</string>
+    <string name="intro_skip_sources_up">上移</string>
+    <string name="intro_skip_sources_down">下移</string>
+    <string name="intro_skip_sources_reset">重置全部来源</string>
+    <string name="setting_intro_skip_highlights">进度条显示片段</string>
+    <string name="setting_intro_skip_colors">片段颜色</string>
+    <string name="setting_intro_skip_undo">自动跳过后可撤销（5 秒）</string>
+    <string name="intro_skip_reset_colors">恢复默认配色</string>
+    <string name="intro_skip_edit_colors">自定义</string>
+    <string name="intro_skip_undo_action">已跳过%1$s　撤销</string>
+    <string name="intro_skip_undo_remote">已跳过%1$s　按确定键撤销</string>
     <!-- 自动跳过后的提示，%1$s 为片段类型 -->
     <string name="intro_skip_notice_seeked">已跳过%1$s</string>
     <string name="intro_skip_notice_ended">%1$s已跳过，进入下一集</string>

@@ -4,6 +4,7 @@ import com.fongmi.android.tv.App;
 import com.fongmi.android.tv.service.IntroSkipService;
 import com.fongmi.android.tv.service.IntroSkipService.IntroSkipPlan;
 import com.fongmi.android.tv.service.IntroSkipService.Segment;
+import com.fongmi.android.tv.setting.IntroSkipSourcePreferences;
 import com.fongmi.android.tv.setting.Setting;
 import com.fongmi.android.tv.utils.Task;
 import com.github.catvod.crawler.SpiderDebug;
@@ -64,6 +65,7 @@ public class IntroSkipPlayback {
     private IntroSkipPlan plan = IntroSkipPlan.empty();
     private String loadedKey = "";
     private String loadingKey = "";
+    private long sourceRevision = -1;
     private int generation;
     private boolean loading;
     private long resumeMs;
@@ -74,6 +76,41 @@ public class IntroSkipPlayback {
     private SkipConfirmListener skipConfirmListener;
     private Runnable skipConfirmDismisser;
     private SkipNoticeListener skipNoticeListener;
+    private UndoListener undoListener;
+    private Runnable resetListener;
+
+    public interface UndoListener {
+        boolean offer(Segment segment, Runnable undo);
+    }
+
+    public void setUndoListener(UndoListener listener) {
+        undoListener = listener;
+    }
+
+    public void setResetListener(Runnable listener) {
+        resetListener = listener;
+    }
+
+    public IntroSkipPlan getPlan() {
+        return plan;
+    }
+
+    /** Consume a rules change once, without forgetting skips or the resume position for this episode. */
+    public boolean refreshSourceRules() {
+        long revision = IntroSkipSourcePreferences.revision();
+        if (sourceRevision == revision) return false;
+        boolean changed = sourceRevision >= 0;
+        sourceRevision = revision;
+        if (!changed) return false;
+        generation++;
+        loading = false;
+        loadedKey = loadingKey = "";
+        plan = IntroSkipPlan.empty();
+        if (skipConfirmDismisser != null) skipConfirmDismisser.run();
+        releaseConfirmationState();
+        if (resetListener != null) resetListener.run();
+        return true;
+    }
 
     public void reset() {
         generation++;
@@ -82,6 +119,7 @@ public class IntroSkipPlayback {
         loadingKey = "";
         plan = IntroSkipPlan.empty();
         skipped.clear();
+        if (resetListener != null) resetListener.run();
         resumeMs = 0;
         suppressOpening = false;
         suppressEnding = false;
@@ -280,7 +318,8 @@ public class IntroSkipPlayback {
      */
     private String signature(IntroSkipService.Query query) {
         long duration = query.getDurationMs();
-        return query.cacheKey() + "@" + (duration <= 0 ? 0 : duration / DURATION_BUCKET_MS);
+        return query.cacheKey() + "@" + (duration <= 0 ? 0 : duration / DURATION_BUCKET_MS)
+                + ":" + IntroSkipSourcePreferences.revision();
     }
 
     /**
@@ -296,12 +335,13 @@ public class IntroSkipPlayback {
             try {
                 service.preload(query);
             } finally {
-                if (!service.hasCachedForDuration(query)) preloadedSignatures.remove(sig);
+                preloadedSignatures.remove(sig);
             }
         });
     }
 
     public void request(IntroSkipService.Query query, Runnable onLoaded) {
+        refreshSourceRules();
         if (query == null || !query.hasLookupKey()) return;
         String key = signature(query);
         if (key.equals(loadedKey) || (loading && key.equals(loadingKey))) return;
@@ -313,6 +353,7 @@ public class IntroSkipPlayback {
             IntroSkipPlan loaded = result.getPlan();
             App.post(() -> {
                 if (current != generation || !key.equals(loadingKey)) return;
+                if (refreshSourceRules()) return;
                 loading = false;
                 // 不完整的 provider 响应不能把本次 key 标成最终结果，否则同一集后续不会重试。
                 loadedKey = result.isCacheable() ? key : "";
@@ -370,7 +411,7 @@ public class IntroSkipPlayback {
             SpiderDebug.log("intro-skip", "hit kind=%s provider=%s from=%d start=%d end=%d openEnded=%s target=%d canEnd=%s duration=%d mode=%d", segment.getKind(), segment.getProvider(), position, start, segment.getEndMs(), segment.isOpenEnded(), target, canEnd, duration, mode);
             if (mode == Setting.INTRO_SKIP_AUTO) {
                 int expectedGeneration = generation;
-                if (runSkip(player, segment, target, canEnd, onEnding)) {
+                if (runSkip(player, segment, target, canEnd, onEnding, position)) {
                     if (expectedGeneration == generation) skipped.add(id);
                     return true;
                 }
@@ -418,16 +459,28 @@ public class IntroSkipPlayback {
             cancelConfirmation(segment);
             return false; // 已经放过去了，无事可做
         }
-        boolean success = runSkip(player, segment, target, canEnd, onEnding);
+        boolean success = runSkip(player, segment, target, canEnd, onEnding, -1);
         if (success && expectedGeneration == generation) completeConfirmation(segment);
         else if (!success) cancelConfirmation(segment);
         return success;
     }
 
-    private boolean runSkip(PlayerManager player, Segment segment, long target, boolean canEnd, EndingAction onEnding) {
+    private boolean runSkip(PlayerManager player, Segment segment, long target, boolean canEnd,
+                            EndingAction onEnding, long automaticOrigin) {
         boolean seeked = target > 0;
         if (player == null || player.isReleased()) return false;
-        if (seeked) player.seekTo(target);
+        if (seeked) {
+            int current = generation;
+            String trace = player.getPlaybackTraceId();
+            player.seekTo(target);
+            if (automaticOrigin >= 0 && current == generation && Setting.isIntroSkipUndo() && undoListener != null
+                    && undoListener.offer(segment, () -> {
+                        if (current != generation || player.isReleased() || !Setting.isIntroSkipUndo()
+                                || !java.util.Objects.equals(trace, player.getPlaybackTraceId())) return;
+                        // Leave the segment in skipped: returning to it must not immediately skip again.
+                        player.seekTo(automaticOrigin);
+                    })) return true;
+        }
         // 末集也算「本次已处理」：EndingAction 会自行提示无下一集，若返回 false 仍继续留在
         // 当前时间点，下一次进度回调会不断重复触发同一个动作。
         boolean endingAttempted = !seeked && canEnd && onEnding != null;
