@@ -1,6 +1,9 @@
 package com.fongmi.android.tv.ui.custom;
 
 import android.app.Activity;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Rect;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -8,6 +11,7 @@ import android.widget.EditText;
 
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.media3.ui.DefaultTimeBar;
 
 import com.fongmi.android.tv.App;
 import com.fongmi.android.tv.R;
@@ -29,6 +33,7 @@ import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
+import org.robolectric.annotation.GraphicsMode;
 import org.robolectric.shadows.ShadowDialog;
 import org.robolectric.util.ReflectionHelpers;
 import org.robolectric.shadows.ShadowLooper;
@@ -87,6 +92,62 @@ public class IntroSkipViewTest {
         assertNull(rail.kindAt(2_640_000, 2_800_000));
         rail.update(IntroSkipService.IntroSkipPlan.empty(), 0, 0);
         assertNull(rail.kindAt(1_000, 2_700_000));
+    }
+
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void segmentTintOccupiesTheNativeTrackAndKeepsThePlayheadReadable() {
+        var host = Robolectric.buildActivity(Activity.class);
+        host.get().setTheme(R.style.Theme_App);
+        Activity activity = host.setup().get();
+        try {
+            CustomSeekView seek = new CustomSeekView(activity);
+            activity.setContentView(seek);
+            seek.measure(View.MeasureSpec.makeMeasureSpec(480, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(80, View.MeasureSpec.EXACTLY));
+            seek.layout(0, 0, 480, 80);
+            DefaultTimeBar timeBar = seek.findViewById(R.id.timeBar);
+            ReflectionHelpers.setField(seek, "currentDuration", 100_000L);
+            timeBar.setDuration(100_000);
+            timeBar.setPosition(50_000);
+            timeBar.setBufferedPosition(75_000);
+            Rect bounds = new Rect();
+            timeBar.getDrawingRect(bounds);
+            seek.offsetDescendantRectToMyCoords(timeBar, bounds);
+
+            Bitmap original = renderSeek(seek);
+            Setting.putIntroSkipHighlights(true);
+            seek.setIntroSkipTimeline(IntroSkipService.IntroSkipPlan.empty(), 85_000, 0);
+            Bitmap highlighted = renderSeek(seek);
+
+            int played = bounds.left + bounds.width() * 3 / 10;
+            int buffered = bounds.left + bounds.width() * 6 / 10;
+            int unplayed = bounds.left + bounds.width() * 8 / 10;
+            int outside = bounds.left + bounds.width() * 19 / 20;
+            int playhead = bounds.centerX();
+            int y = bounds.centerY();
+            assertNotEquals(0xFF000000, original.getPixel(played, y));
+            for (int row = bounds.top; row < bounds.bottom; row++) {
+                assertEquals("color should change exactly where the native rail is drawn, row=" + row,
+                        original.getPixel(played, row) != 0xFF000000,
+                        highlighted.getPixel(played, row) != original.getPixel(played, row));
+                assertEquals(original.getPixel(outside, row), highlighted.getPixel(outside, row));
+            }
+            assertNotEquals(original.getPixel(buffered, y), highlighted.getPixel(buffered, y));
+            assertNotEquals(original.getPixel(unplayed, y), highlighted.getPixel(unplayed, y));
+            assertNotEquals(highlighted.getPixel(played, y), highlighted.getPixel(buffered, y));
+            assertNotEquals(highlighted.getPixel(buffered, y), highlighted.getPixel(unplayed, y));
+            assertEquals(0xFFFFFFFF, original.getPixel(playhead, y));
+            assertEquals(original.getPixel(playhead, y), highlighted.getPixel(playhead, y));
+        } finally {
+            host.pause().stop().destroy();
+        }
+    }
+
+    private static Bitmap renderSeek(View seek) {
+        Bitmap bitmap = Bitmap.createBitmap(seek.getWidth(), seek.getHeight(), Bitmap.Config.ARGB_8888);
+        bitmap.eraseColor(0xFF000000);
+        seek.draw(new Canvas(bitmap));
+        return bitmap;
     }
 
     @Test @Config(application = App.class)

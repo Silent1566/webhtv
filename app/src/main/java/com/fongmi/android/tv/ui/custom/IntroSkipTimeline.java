@@ -49,10 +49,7 @@ final class IntroSkipTimeline {
         return null;
     }
 
-    void draw(Canvas canvas, Rect track, long duration, float density) {
-        if (duration <= 0 || track.width() <= 0) return;
-        // Separate rail above the bar keeps played, buffered and thumb layers readable.
-        float y = track.exactCenterY() - 7 * density;
+    void draw(Canvas canvas, Rect track, long duration) {
         for (int i = 0; i < ranges.size(); i++) {
             Range range = ranges.get(i);
             long start = range.left(duration), end = range.right(duration);
@@ -60,8 +57,10 @@ final class IntroSkipTimeline {
             float left = track.left + track.width() * (start / (float) duration);
             float right = track.left + track.width() * (end / (float) duration);
             paint.setColor(range.color());
-            canvas.drawRect(Math.min(left, track.right - 1), y - 1.5f * density,
-                    Math.min(track.right, Math.max(left + 1, right)), y + 1.5f * density, paint);
+            // Show the segment hue without flattening the native played/buffered/unplayed states.
+            paint.setAlpha(192);
+            canvas.drawRect(Math.min(left, track.right - 1), track.top,
+                    Math.min(track.right, Math.max(left + 1, right)), track.bottom, paint);
         }
     }
 }
