@@ -1206,6 +1206,7 @@
     <string name="backup_success">Backup successful</string>
     <string name="backup_fail">Backup failed</string>
     <string name="backup_permission_denied">Storage permission is required to back up or restore data</string>
+    <string name="backup_delete_fail">Failed to delete backup</string>
 
     <!-- Device Sync -->
     <string name="device_select">Select devices</string>
