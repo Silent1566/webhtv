@@ -71,6 +71,8 @@
     -->
     <style name="MaterialAlertDialog.WebHTV.Rounded" parent="MaterialAlertDialog.Material3">
         <item name="backgroundTint">?attr/colorSurfaceContainerHigh</item>
+        <item name="backgroundInsetTop">16dp</item>
+        <item name="backgroundInsetBottom">16dp</item>
         <item name="shapeAppearance">@style/ShapeAppearance.WebHTV.Dialog</item>
         <item name="shapeAppearanceOverlay">@style/ShapeAppearance.WebHTV.Dialog</item>
     </style>
