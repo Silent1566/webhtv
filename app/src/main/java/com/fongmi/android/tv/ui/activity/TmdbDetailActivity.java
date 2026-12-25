@@ -5246,7 +5246,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         if (chip == null) chip = new TextView(this);
         chip.setTag(new RatingChipTag(platform, color));
         if (mobileRatingStrip != null) {
-            MobileRatingStrip.setScore(chip, label, value);
+            MobileRatingStrip.setScore(chip, label, value, color);
         } else {
             chip.setText(label + "  " + value);
             configureRatingChip(chip, color);
@@ -5484,7 +5484,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
     }
 
     private int overviewPreviewLines() {
-        return mobileRatingStrip != null && mobileRatingStrip.hasOverflow() && isCompactWidth() ? 3 : 5;
+        return mobileRatingStrip != null && mobileRatingStrip.hasMultipleRows() && isCompactWidth() ? 3 : 5;
     }
 
     private void applyOverviewState() {
