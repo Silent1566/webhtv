@@ -1,10 +1,12 @@
 package com.fongmi.android.tv.ui.activity;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
+import android.content.res.XmlResourceParser;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.drawable.Drawable;
@@ -23,6 +25,7 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
+import org.xmlpull.v1.XmlPullParser;
 
 /**
  * 电视端「应用表面」焦点环的像素级证据（Robolectric 真实栅格化）。
@@ -390,6 +393,25 @@ public class TvAppSurfaceFocusRingDeviceTest {
                     R.layout.activity_video, R.id.video, R.drawable.selector_video,
                     (int) (400 * d), (int) (225 * d));
         }
+    }
+
+    @Test
+    public void playerSurfaceDoesNotDrawDefaultFocusHighlightOverPlayback() throws Exception {
+        XmlResourceParser parser = themedContext().getResources().getLayout(R.layout.activity_video);
+        String androidNamespace = "http://schemas.android.com/apk/res/android";
+        try {
+            int event;
+            while ((event = parser.next()) != XmlPullParser.END_DOCUMENT) {
+                if (event != XmlPullParser.START_TAG) continue;
+                if (parser.getAttributeResourceValue(androidNamespace, "id", 0) != R.id.video) continue;
+                assertFalse("the player surface must not draw Android's default focus highlight over video",
+                        parser.getAttributeBooleanValue(androidNamespace, "defaultFocusHighlightEnabled", true));
+                return;
+            }
+        } finally {
+            parser.close();
+        }
+        throw new AssertionError("real TV playback layout must contain @id/video");
     }
 
     /**
