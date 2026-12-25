@@ -228,7 +228,8 @@ public final class MdblistService {
                 if (total > MAX_BODY_BYTES) return null;
                 out.write(buffer, 0, read);
             }
-            return out.toString(StandardCharsets.UTF_8);
+            // The Charset overload is unavailable on older Android versions.
+            return out.toString(StandardCharsets.UTF_8.name());
         }
     }
 

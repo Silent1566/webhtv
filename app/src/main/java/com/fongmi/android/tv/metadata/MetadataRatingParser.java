@@ -471,7 +471,8 @@ public final class MetadataRatingParser {
                 if (bd.signum() <= 0 || bd.compareTo(MAX_LONG_DECIMAL) > 0) return 0L;
                 BigInteger rounded = bd.setScale(0, RoundingMode.HALF_UP).toBigInteger();
                 if (rounded.signum() <= 0 || rounded.compareTo(MAX_LONG_INT) > 0) return 0L;
-                return rounded.longValueExact();
+                // Range checked above; longValueExact() is unavailable on older Android versions.
+                return rounded.longValue();
             } catch (RuntimeException ignored) {
                 return 0L;
             }
