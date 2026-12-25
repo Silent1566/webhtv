@@ -2388,12 +2388,11 @@
     <string name="dialog_tmdb_image_host_label">TMDB 图片线路</string>
     <string name="dialog_tmdb_image_host_hint">例如 https://images.tmdb.org</string>
     <string name="dialog_tmdb_section_data">数据源</string>
-    <string name="dialog_tmdb_section_ratings">评分扩展</string>
     <string name="dialog_tmdb_section_rules">站点规则</string>
-    <string name="dialog_omdb_api_key_label">OMDb API Key（可选，用于 IMDB 评分）</string>
+    <string name="dialog_omdb_api_key_label">可选。补充缺少的 IMDb、烂番茄和 Metacritic 评分。</string>
     <string name="dialog_omdb_api_key_hint">输入 OMDb API Key</string>
     <string name="dialog_omdb_api_key_tip">免费获取 API Key（每天1000次）: https://www.omdbapi.com/apikey.aspx</string>
-    <string name="dialog_mdblist_api_key_label">MDBList API Key（可选，用于多平台评分）</string>
+    <string name="dialog_mdblist_api_key_label">可选。获取多个平台的评分。</string>
     <string name="dialog_mdblist_api_key_hint">输入 MDBList API Key</string>
     <string name="dialog_mdblist_api_key_tip">免费获取 API Key（每天1000次）: https://mdblist.com/preferences/</string>
     <string name="dialog_tmdb_enable_label">启用 TMDB 元数据增强</string>

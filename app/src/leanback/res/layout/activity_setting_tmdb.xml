@@ -185,7 +185,7 @@
             android:minHeight="52dp"
             android:focusable="true"
             android:focusableInTouchMode="true"
-            android:nextFocusDown="@id/tmdbMatchMode"
+            android:nextFocusDown="@id/omdbApiKey"
             android:nextFocusUp="@id/metadataTerms"
             android:orientation="horizontal">
 
@@ -209,6 +209,72 @@
         </androidx.appcompat.widget.LinearLayoutCompat>
 
         <androidx.appcompat.widget.LinearLayoutCompat
+            android:id="@+id/omdbApiKey"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/selector_item"
+            android:gravity="center_vertical"
+            android:minHeight="52dp"
+            android:focusable="true"
+            android:focusableInTouchMode="true"
+            android:nextFocusDown="@id/mdblistApiKey"
+            android:nextFocusUp="@id/tmdbSource"
+            android:orientation="horizontal">
+
+            <com.google.android.material.textview.MaterialTextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="16dp"
+                android:layout_weight="1"
+                android:text="@string/setting_omdb_api_key"
+                android:textColor="?attr/webhtvColorOnWallpaper"
+                android:textSize="18sp" />
+
+            <com.google.android.material.textview.MaterialTextView
+                android:id="@+id/omdbApiKeyText"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:textColor="?attr/webhtvColorOnWallpaper"
+                android:textSize="18sp"
+                tools:text="@string/setting_unconfigured" />
+
+        </androidx.appcompat.widget.LinearLayoutCompat>
+
+        <androidx.appcompat.widget.LinearLayoutCompat
+            android:id="@+id/mdblistApiKey"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/selector_item"
+            android:gravity="center_vertical"
+            android:minHeight="52dp"
+            android:focusable="true"
+            android:focusableInTouchMode="true"
+            android:nextFocusDown="@id/tmdbMatchMode"
+            android:nextFocusUp="@id/omdbApiKey"
+            android:orientation="horizontal">
+
+            <com.google.android.material.textview.MaterialTextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="16dp"
+                android:layout_weight="1"
+                android:text="@string/setting_mdblist_api_key"
+                android:textColor="?attr/webhtvColorOnWallpaper"
+                android:textSize="18sp" />
+
+            <com.google.android.material.textview.MaterialTextView
+                android:id="@+id/mdblistApiKeyText"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:textColor="?attr/webhtvColorOnWallpaper"
+                android:textSize="18sp"
+                tools:text="@string/setting_unconfigured" />
+
+        </androidx.appcompat.widget.LinearLayoutCompat>
+
+        <androidx.appcompat.widget.LinearLayoutCompat
             android:id="@+id/tmdbMatchMode"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -219,7 +285,7 @@
             android:focusable="true"
             android:focusableInTouchMode="true"
             android:nextFocusDown="@id/historyAggregation"
-            android:nextFocusUp="@id/tmdbSource"
+            android:nextFocusUp="@id/mdblistApiKey"
             android:orientation="horizontal">
 
             <com.google.android.material.textview.MaterialTextView

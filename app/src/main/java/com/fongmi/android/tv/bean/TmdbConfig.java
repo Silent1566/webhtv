@@ -279,8 +279,16 @@ public class TmdbConfig {
         return omdbApiKey;
     }
 
+    public void setOmdbApiKey(String value) {
+        omdbApiKey = trimOr(value, "");
+    }
+
     public String getMdblistApiKey() {
         return mdblistApiKey;
+    }
+
+    public void setMdblistApiKey(String value) {
+        mdblistApiKey = trimOr(value, "");
     }
 
     public String getLanguage() {
