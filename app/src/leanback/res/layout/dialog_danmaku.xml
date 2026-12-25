@@ -32,6 +32,7 @@
             android:layout_marginEnd="16dp"
             android:background="@drawable/selector_glass_icon_action"
             android:focusable="true"
+            android:focusableInTouchMode="true"
             android:padding="6dp"
             android:src="@drawable/ic_action_search"
             android:visibility="gone" />
@@ -44,6 +45,7 @@
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/danmaku_content_browse"
             android:focusable="true"
+            android:focusableInTouchMode="true"
             android:src="@drawable/ic_audio_queue" />
 
         <!-- 固定宿主焦点环尺寸，避免随开关缩放。 -->
@@ -84,6 +86,7 @@
             android:layout_height="wrap_content"
             android:background="@drawable/selector_glass_icon_action"
             android:focusable="true"
+            android:focusableInTouchMode="true"
             android:padding="6dp"
             android:src="@drawable/ic_action_choose" />
 
@@ -94,6 +97,7 @@
             android:layout_marginStart="16dp"
             android:background="@drawable/selector_glass_icon_action"
             android:focusable="true"
+            android:focusableInTouchMode="true"
             android:padding="6dp"
             android:src="@drawable/ic_danmaku_setting" />
 
