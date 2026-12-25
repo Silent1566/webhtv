@@ -21,12 +21,16 @@ public class MetadataMultiPlatformRepositoryTest {
     private Identity selectedIdentity;
     private String selectedHint;
     private Set<RatingSource> selectedSources;
+    private Availability tmdbAvailability = Availability.AVAILABLE;
     private RatingResult platforms = RatingResult.EMPTY;
     private Runnable onLookup = () -> {};
 
     private MetadataProvider provider(Source source) {
         return new MetadataProvider() {
             public Source source() { return source; }
+            public Availability availability(Resource resource) {
+                return source == Source.TMDB ? tmdbAvailability : Availability.AVAILABLE;
+            }
             public List<Candidate> search(Resource r, Query q) {
                 return List.of(new Candidate(source == Source.TMDB ? tmdb : douban, q.title(), q.year(), ""));
             }
@@ -53,6 +57,42 @@ public class MetadataMultiPlatformRepositoryTest {
     private void ratingRule(Mode mode, Origin... origins) { rules = rules.withRule(Field.RATING, new Rule(mode, List.of(origins))); }
     private DetailMetadata resolve(MetadataRepository repo) {
         return repo.resolve(resource, query, DetailMetadata.EMPTY, metadata(new Rating(RatingSource.TMDB, 7, 10)), tmdb, "tt1234567");
+    }
+
+    @Test public void workFieldRequestsPlatformEvenWhenRatingsAreOff() throws Exception {
+        ratingRule(Mode.AGGREGATE);
+        rules = rules.withRule(Field.OVERVIEW, new Rule(Mode.PRIORITY, List.of(Origin.MDBLIST)));
+        var repository = repository().withMdblistDetails((id, language, hint) -> {
+            assertEquals(tmdb, id);
+            return new DetailMetadata("", "MDBList synopsis", "", "", 0, "", "", "", "",
+                    new Rating(RatingSource.MDBLIST, 8, 10));
+        });
+        DetailMetadata result = resolve(repository);
+        assertEquals("MDBList synopsis", result.overview());
+        assertEquals(0, calls.get());
+        assertTrue(result.ratings().isEmpty());
+    }
+
+    @Test public void workResponseDoesNotSurvivePolicyChange() throws Exception {
+        rules = rules.withRule(Field.OVERVIEW, new Rule(Mode.PRIORITY, List.of(Origin.MDBLIST)));
+        var repository = repository().withMdblistDetails((id, language, hint) -> {
+            revision.incrementAndGet();
+            return new DetailMetadata("", "Stale synopsis", "", "", 0, "", "", "", "", null);
+        });
+        assertEquals("", resolve(repository).overview());
+    }
+
+    @Test public void workUsesTrustedTmdbIdWithoutTmdbCredentialsButRespectsDisabledSites() throws Exception {
+        ratingRule(Mode.AGGREGATE);
+        rules = rules.withRule(Field.OVERVIEW, new Rule(Mode.PRIORITY, List.of(Origin.MDBLIST)));
+        var repository = repository().withMdblistDetails((id, language, hint) -> {
+            assertEquals(tmdb, id);
+            return new DetailMetadata("", "From MDBList", "", "", 0, "", "", "", "", null);
+        });
+        tmdbAvailability = Availability.NOT_CONFIGURED;
+        assertEquals("From MDBList", resolve(repository).overview());
+        tmdbAvailability = Availability.SITE_DISABLED;
+        assertEquals("", resolve(repository).overview());
     }
 
     @Test public void aggregateUsesSingleLookupAndPreservesUserOrderAndLinks() throws Exception {

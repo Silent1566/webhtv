@@ -228,6 +228,8 @@ public class MetadataPreferencesTest {
                 + "\"version\":1,"
                 + "\"futureFlag\":true,"
                 + "\"rules\":{"
+                + "\"TITLE\":{\"mode\":\"PRIORITY\",\"order\":[\"SOURCE\",\"DOUBAN\"]},"
+                + "\"POSTER\":{\"mode\":\"PRIORITY\",\"order\":[]},"
                 + "\"RATING\":{\"mode\":\"PRIORITY\",\"order\":[\"DOUBAN\",\"MDBLIST\",\"TMDB\",\"FUTURE_ORIGIN\"],\"futureRatingMeta\":42},"
                 + "\"FUTURE_FIELD\":{\"mode\":\"PRIORITY\",\"order\":[\"TMDB\"]}"
                 + "}}";
@@ -238,6 +240,9 @@ public class MetadataPreferencesTest {
         long beforeRevision = MetadataPreferences.policyRevision();
 
         var migrated = MetadataPreferences.fieldRules();
+        assertEquals(List.of(Origin.SOURCE, Origin.DOUBAN), migrated.rule(Field.TITLE).order());
+        assertTrue(migrated.rule(Field.POSTER).order().isEmpty());
+        assertEquals(new Rule(Mode.AGGREGATE, List.of(Origin.TMDB)), migrated.rule(Field.VIDEOS));
         assertEquals(Mode.PRIORITY, migrated.rule(Field.RATING).mode());
         assertEquals(List.of(
                 Origin.DOUBAN, Origin.MDBLIST, Origin.TMDB,
@@ -259,7 +264,8 @@ public class MetadataPreferencesTest {
     }
 
     @Test public void multiPlatformMigrationPreservesExplicitEmptyRatingOrder() {
-        var emptyRating = MetadataFieldRules.defaults().withRule(Field.RATING, new Rule(Mode.AGGREGATE, List.of()));
+        var emptyRating = MetadataFieldRules.defaults().withRule(Field.RATING, new Rule(Mode.AGGREGATE, List.of()))
+                .withRule(Field.VIDEOS, new Rule(Mode.PRIORITY, List.of(Origin.MDBLIST)));
         Prefers.getPrefers().edit()
                 .putBoolean("detail_metadata_field_sources_migrated_v1", true)
                 .putString("detail_metadata_fields_v1", emptyRating.toJson())
@@ -268,6 +274,8 @@ public class MetadataPreferencesTest {
 
         var migrated = MetadataPreferences.fieldRules();
         assertTrue(migrated.rule(Field.RATING).order().isEmpty());
+        assertEquals(new Rule(Mode.PRIORITY, List.of(Origin.MDBLIST)), migrated.rule(Field.VIDEOS));
+        assertFalse(MetadataPreferences.isRatingEnabled(RatingSource.MDBLIST));
         assertEquals(beforeRevision, MetadataPreferences.policyRevision());
         assertTrue(MetadataPreferences.enabledRatingSources().isEmpty());
         assertFalse(MetadataPreferences.isRatingEnabled(RatingSource.ROTTEN_TOMATOES));

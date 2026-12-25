@@ -179,6 +179,7 @@ import com.google.android.material.textview.MaterialTextView;
 import com.fongmi.android.tv.metadata.DetailMetadata;
 import com.fongmi.android.tv.metadata.MetadataAccess;
 import com.fongmi.android.tv.metadata.MetadataPreferences;
+import com.fongmi.android.tv.metadata.RelatedVideoPolicy;
 import com.fongmi.android.tv.metadata.provider.TmdbMetadataProvider;
 import com.fongmi.android.tv.ui.helper.TmdbSourceAdapter;
 import com.fongmi.android.tv.ui.helper.TmdbSourceAvailability;
@@ -608,6 +609,7 @@ private boolean runtimeHasSourceBundle;
     // TMDB 模式相关字段
     private DetailMetadataSession mMetadataSession;
     private DetailMetadata mDetailMetadataOverlay;
+    private List<TmdbVideo> mDisplayedTmdbVideos = List.of();
     private MetadataDetailContent mMetadataContent = MetadataDetailContent.EMPTY;
     private List<String> mDisplayedTmdbPhotos = List.of();
     private boolean mNativeTmdbContentBound;
@@ -3097,6 +3099,7 @@ private boolean runtimeHasSourceBundle;
         clearTmdbGrid(mBinding.tmdbPosters, R.id.tmdbPostersLabel);
         clearTmdbGrid(mBinding.tmdbCrew, R.id.tmdbCrewLabel);
         clearTmdbGrid(mBinding.tmdbRecommendations, R.id.tmdbRecommendationsLabel);
+        mDisplayedTmdbVideos = List.of();
         clearTmdbGrid(mBinding.tmdbRelatedVideos, R.id.tmdbRelatedVideosLabel);
         clearNativePersonalRecommendations();
         // 重置背景幻灯片去重签名：切换条目时 setupBackdropSlideshow 靠 signature 去重，
@@ -3748,6 +3751,7 @@ private boolean runtimeHasSourceBundle;
 
     private void applyDetailMetadataOverlay(DetailMetadata metadata) {
         mDetailMetadataOverlay = metadata;
+        refreshTmdbRelatedVideos();
         if (!shouldLoadTmdbDetail() && mVod != null) requestDirectIntroSkipIdentityIfNeeded();
         if (metadata == null) {
             restoreLegacyMetadataDisplay();
@@ -8341,8 +8345,15 @@ private boolean runtimeHasSourceBundle;
         });
     }
 
-    private boolean bindTmdbVideoGrid(HorizontalGridView grid, View label, List<TmdbVideo> items) {
-        if (items == null || items.isEmpty()) {
+    private boolean bindTmdbVideoGrid() {
+        List<TmdbVideo> nativeVideos = mTmdbUIAdapter != null && mTmdbUIAdapter.isLoaded() ? mTmdbUIAdapter.getRelatedVideos() : List.of();
+        List<TmdbVideo> items = RelatedVideoPolicy.forDisplay(nativeVideos, mDetailMetadataOverlay);
+        // Metadata can refresh independently of videos. Keep the focused grid if its cards did not change.
+        if (items.equals(mDisplayedTmdbVideos)) return !items.isEmpty();
+        mDisplayedTmdbVideos = items;
+        HorizontalGridView grid = mBinding.tmdbRelatedVideos;
+        View label = mBinding.tmdbRelatedVideosLabel;
+        if (items.isEmpty()) {
             grid.setAdapter(null);
             grid.setVisibility(View.GONE);
             label.setVisibility(View.GONE);
@@ -8587,10 +8598,10 @@ private boolean runtimeHasSourceBundle;
         applyTmdbRowFocusChain();
     }
 
-    // 细粒度刷新：个性化推荐（TMDB / 豆瓣）异步到达时只重绑这两个列表。
     private void refreshTmdbRelatedVideos() {
-        if (mTmdbUIAdapter == null || !mTmdbUIAdapter.isLoaded() || mTmdbDetailLoading) return;
-        bindTmdbVideoGrid(mBinding.tmdbRelatedVideos, mBinding.tmdbRelatedVideosLabel, mTmdbUIAdapter.getRelatedVideos());
+        List<TmdbVideo> previous = mDisplayedTmdbVideos;
+        bindTmdbVideoGrid();
+        if (previous == mDisplayedTmdbVideos) return;
         applyTmdbRowFocusChain();
         updateFocus();
     }
@@ -8716,9 +8727,7 @@ private boolean runtimeHasSourceBundle;
             if (postersLabel != null) postersLabel.setVisibility(View.GONE);
         }
 
-        // TMDB related videos
-        java.util.List<TmdbVideo> relatedVideos = mTmdbUIAdapter.getRelatedVideos();
-        if (bindTmdbVideoGrid(mBinding.tmdbRelatedVideos, mBinding.tmdbRelatedVideosLabel, relatedVideos)) {
+        if (bindTmdbVideoGrid()) {
             if (lastVisibleGrid == null) setDetailButtonsNextFocus(R.id.tmdbRelatedVideos);
             if (lastVisibleGrid != null) lastVisibleGrid.setNextFocusDownId(R.id.tmdbRelatedVideos);
             lastVisibleGrid = mBinding.tmdbRelatedVideos;

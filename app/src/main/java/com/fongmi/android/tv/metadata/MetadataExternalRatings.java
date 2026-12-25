@@ -66,11 +66,11 @@ public final class MetadataExternalRatings {
         return current(revision, policyRevision) ? result.filtered(enabled) : RatingResult.EMPTY;
     }
 
-    private static int tmdbId(Identity identity) {
+    static int tmdbId(Identity identity) {
         if (identity == null || identity.source() != Source.TMDB || identity.type() == MediaType.UNKNOWN) return 0;
         try { return Integer.parseInt(identity.id()); } catch (NumberFormatException ignored) { return 0; }
     }
-    private static String bridgeId(Identity identity, String language, Bridge bridge) {
+    static String bridgeId(Identity identity, String language, Bridge bridge) {
         try {
             String id = bridge.resolve(identity, language);
             return validImdbId(id) ? id : "";
@@ -87,8 +87,8 @@ public final class MetadataExternalRatings {
             return match.matches() ? match.group(1) : "";
         } catch (IllegalArgumentException ignored) { return ""; }
     }
-    private static boolean validImdbId(String id) { return id != null && id.matches("tt[0-9]{7,10}"); }
-    private static boolean validMdblistKey(String key) { return DetailMetadata.text(key).matches("[A-Za-z0-9_-]{1,128}"); }
+    static boolean validImdbId(String id) { return id != null && id.matches("tt[0-9]{7,10}"); }
+    static boolean validMdblistKey(String key) { return DetailMetadata.text(key).matches("[A-Za-z0-9_-]{1,128}"); }
     private static boolean validOmdbKey(String key) { return DetailMetadata.text(key).matches("[A-Za-z0-9]{1,64}"); }
     private static boolean current(long revision, LongSupplier policyRevision) {
         return !Thread.currentThread().isInterrupted() && revision == policyRevision.getAsLong();

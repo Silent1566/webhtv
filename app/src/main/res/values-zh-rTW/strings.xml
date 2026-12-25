@@ -2249,7 +2249,9 @@
     <string name="dialog_omdb_api_key_label">可選。補充缺少的 IMDb、爛番茄和 Metacritic 評分。</string>
     <string name="dialog_omdb_api_key_hint">輸入 OMDb API Key</string>
     <string name="dialog_omdb_api_key_tip">免費獲取 API Key（每天1000次）: https://www.omdbapi.com/apikey.aspx</string>
-    <string name="dialog_mdblist_api_key_label">可選。取得多個平台的評分。</string>
+    <string name="metadata_fields_hint">修改會立即儲存。MDBList 的作品資料、評分和預告片可分別設定。若要加入預告片，請在「相關視頻」勾選 MDBList。拖曳已勾選的來源或使用箭頭調整順序。優先模式採用第一個可用來源。欄位未勾選來源時保留站點原始資料。</string>
+    <string name="setting_metadata_privacy_hint">開啟線上增強後，所選來源可能收到片名或識別碼。MDBList 使用識別碼取得作品資料、預告片和評分。請在評分欄位選擇 IMDb。Wikidata 由下方單獨控制。豆瓣使用非官方介面，可用性有限。</string>
+    <string name="dialog_mdblist_api_key_label">可選。取得作品資料、預告片和多平台評分。</string>
     <string name="dialog_mdblist_api_key_hint">輸入 MDBList API Key</string>
     <string name="dialog_mdblist_api_key_tip">免費獲取 API Key（每天1000次）: https://mdblist.com/preferences/</string>
     <string name="dialog_tmdb_enable_label">啟用 TMDB 元數據增強</string>

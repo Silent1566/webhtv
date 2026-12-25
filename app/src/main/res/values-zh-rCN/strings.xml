@@ -2393,7 +2393,7 @@
     <string name="dialog_omdb_api_key_label">可选。补充缺少的 IMDb、烂番茄和 Metacritic 评分。</string>
     <string name="dialog_omdb_api_key_hint">输入 OMDb API Key</string>
     <string name="dialog_omdb_api_key_tip">免费获取 API Key（每天1000次）: https://www.omdbapi.com/apikey.aspx</string>
-    <string name="dialog_mdblist_api_key_label">可选。获取多个平台的评分。</string>
+    <string name="dialog_mdblist_api_key_label">可选。获取作品资料、预告片和多平台评分。</string>
     <string name="dialog_mdblist_api_key_hint">输入 MDBList API Key</string>
     <string name="dialog_mdblist_api_key_tip">免费获取 API Key（每天1000次）: https://mdblist.com/preferences/</string>
     <string name="dialog_tmdb_enable_label">启用 TMDB 元数据增强</string>

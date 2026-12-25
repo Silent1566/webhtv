@@ -1,5 +1,6 @@
 package com.fongmi.android.tv.metadata;
 
+import com.fongmi.android.tv.bean.TmdbVideo;
 import java.util.Objects;
 import java.util.List;
 import java.util.Map;
@@ -8,7 +9,8 @@ import java.util.LinkedHashMap;
 
 public record DetailMetadata(String title, String overview, String poster, String backdrop, int year,
                              String genre, String region, String actors, String directors, Rating rating, List<Rating> ratings,
-                             List<String> photos, Map<RatingSource, String> ratingLinks) {
+                             List<String> photos, Map<RatingSource, String> ratingLinks,
+                             List<TmdbVideo> videos) {
     public static final DetailMetadata EMPTY = new DetailMetadata("", "", "", "", 0, "", "", "", "", null);
 
     public DetailMetadata {
@@ -28,6 +30,13 @@ public record DetailMetadata(String title, String overview, String poster, Strin
         rating = ratings.isEmpty() ? null : ratings.get(0);
         photos = normalizePhotos(photos);
         ratingLinks = normalizeRatingLinks(ratingLinks);
+        videos = videos == null ? List.of() : List.copyOf(videos);
+    }
+
+    public DetailMetadata(String title, String overview, String poster, String backdrop, int year,
+                          String genre, String region, String actors, String directors, Rating rating,
+                          List<Rating> ratings, List<String> photos, Map<RatingSource, String> ratingLinks) {
+        this(title, overview, poster, backdrop, year, genre, region, actors, directors, rating, ratings, photos, ratingLinks, List.of());
     }
 
     public DetailMetadata(String title, String overview, String poster, String backdrop, int year,
@@ -53,7 +62,8 @@ public record DetailMetadata(String title, String overview, String poster, Strin
                 first(poster, fallback.poster), first(backdrop, fallback.backdrop), year == 0 ? fallback.year : year,
                 first(genre, fallback.genre), first(region, fallback.region), first(actors, fallback.actors),
                 first(directors, fallback.directors), null, ratings.isEmpty() ? fallback.ratings : ratings,
-                photos.isEmpty() ? fallback.photos : photos, ratingLinks.isEmpty() ? fallback.ratingLinks : ratingLinks);
+                photos.isEmpty() ? fallback.photos : photos, ratingLinks.isEmpty() ? fallback.ratingLinks : ratingLinks,
+                videos.isEmpty() ? fallback.videos : videos);
     }
 
     private static String first(String value, String fallback) {

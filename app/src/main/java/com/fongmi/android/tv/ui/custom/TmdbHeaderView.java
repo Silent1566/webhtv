@@ -27,6 +27,7 @@ import com.fongmi.android.tv.service.OmdbService;
 import com.fongmi.android.tv.metadata.MetadataPreferences;
 import com.fongmi.android.tv.metadata.MetadataFieldRules;
 import com.fongmi.android.tv.metadata.DetailMetadata;
+import com.fongmi.android.tv.metadata.RelatedVideoPolicy;
 import com.fongmi.android.tv.metadata.MetadataComments.Kind;
 import com.fongmi.android.tv.metadata.MetadataCommentsState;
 import com.fongmi.android.tv.metadata.MetadataDetailContent;
@@ -315,6 +316,7 @@ public class TmdbHeaderView {
         setMetadataSectionVisible(R.id.tmdbCastLabel, R.id.tmdbCast, !cast.isEmpty());
         setMetadataSectionVisible(R.id.tmdbCrewLabel, R.id.tmdbCrew, !crew.isEmpty());
         setMetadataSectionVisible(R.id.tmdbPhotosLabel, R.id.tmdbPhotos, !photos.isEmpty());
+        if (contentOnly) setMetadataSectionVisible(R.id.tmdbRelatedVideosLabel, R.id.tmdbRelatedVideos, relatedVideoAdapter.getItemCount() > 0);
         renderMetadataComments();
     }
 
@@ -483,8 +485,6 @@ public class TmdbHeaderView {
         }
 
         // 个性推荐
-        bindRelatedVideoRow(adapter.getRelatedVideos());
-
         bindRecommendationRow(R.id.tmdbPersonalTmdbRecommendationsLabel, R.id.tmdbPersonalTmdbRecommendations, personalTmdbRecommendationAdapter, adapter.getPersonalTmdbRecommendations());
         bindRecommendationRow(R.id.tmdbPersonalDoubanRecommendationsLabel, R.id.tmdbPersonalDoubanRecommendations, personalDoubanRecommendationAdapter, adapter.getPersonalDoubanRecommendations());
         bindPersonalAiRecommendationRow(adapter.getPersonalAiRecommendations());
@@ -531,9 +531,17 @@ public class TmdbHeaderView {
         bindRecommendationRow(R.id.tmdbRecommendationsLabel, R.id.tmdbRecommendations, recommendationAdapter, boundAdapter.getRecommendations());
     }
 
-    public void refreshRelatedVideos() {
-        if (boundAdapter == null || headerRoot == null || relatedVideoAdapter == null) return;
-        bindRelatedVideoRow(boundAdapter.getRelatedVideos());
+    public void refreshRelatedVideos(DetailMetadata overlay) {
+        if (headerRoot == null || relatedVideoAdapter == null) return;
+        List<TmdbVideo> nativeVideos = boundAdapter != null && boundAdapter.isLoaded() ? boundAdapter.getRelatedVideos() : List.of();
+        List<TmdbVideo> videos = RelatedVideoPolicy.forDisplay(nativeVideos, overlay);
+        relatedVideoAdapter.setItems(videos);
+        // The card adapter compares only key and scope. A source switch may change the title for the same key.
+        if (!relatedVideoAdapter.getItems().equals(videos)) {
+            relatedVideoAdapter.setItems(List.of());
+            relatedVideoAdapter.setItems(videos);
+        }
+        setMetadataSectionVisible(R.id.tmdbRelatedVideosLabel, R.id.tmdbRelatedVideos, !videos.isEmpty());
     }
 
     public void refreshPersonalRecommendationRows() {
@@ -645,18 +653,6 @@ public class TmdbHeaderView {
         personalAiRecommendationAdapter.removeItem(item);
         showAiRecommendationReason(item, false);
         refreshPersonalRecommendations();
-    }
-
-    private void bindRelatedVideoRow(List<TmdbVideo> items) {
-        if (items != null && !items.isEmpty()) {
-            headerRoot.findViewById(R.id.tmdbRelatedVideosLabel).setVisibility(View.VISIBLE);
-            headerRoot.findViewById(R.id.tmdbRelatedVideos).setVisibility(View.VISIBLE);
-            relatedVideoAdapter.setItems(items);
-        } else {
-            relatedVideoAdapter.setItems(new ArrayList<>());
-            headerRoot.findViewById(R.id.tmdbRelatedVideosLabel).setVisibility(View.GONE);
-            headerRoot.findViewById(R.id.tmdbRelatedVideos).setVisibility(View.GONE);
-        }
     }
 
     private void bindRecommendationRow(int labelId, int recyclerId, com.fongmi.android.tv.ui.adapter.TmdbRecommendationAdapter adapter, List<TmdbItem> items) {

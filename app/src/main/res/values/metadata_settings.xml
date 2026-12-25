@@ -5,7 +5,7 @@
     <string name="setting_metadata_enabled">External metadata enhancement</string>
     <string name="setting_metadata_douban">Douban (unofficial)</string>
     <string name="setting_metadata_bangumi">Bangumi</string>
-    <string name="setting_metadata_privacy_hint">Field selections determine which sources are used, including IMDb for ratings. When online enhancement is on, media titles or identifiers may be sent to the selected sources; Wikidata is controlled separately below. Douban uses an unofficial endpoint with limited availability.</string>
+    <string name="setting_metadata_privacy_hint">When online enhancement is on, selected sources may receive titles or IDs. MDBList uses IDs for details, trailers and ratings. Select IMDb under Ratings. Wikidata is controlled separately below. Douban uses an unofficial endpoint with limited availability.</string>
     <string name="setting_metadata_group_tmdb">Data sources</string>
     <string name="setting_metadata_tmdb_hint">TMDB matching still works when online enhancement is off.</string>
     <string name="setting_omdb_api_key" translatable="false">OMDb API Key</string>

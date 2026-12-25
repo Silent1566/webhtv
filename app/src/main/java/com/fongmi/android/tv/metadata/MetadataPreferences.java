@@ -59,6 +59,11 @@ public final class MetadataPreferences implements MetadataRepository.Bindings {
     public static void setWikidataEnabled(boolean enabled) { setPolicy("detail_metadata_wikidata", enabled); }
     public static long policyRevision() { return POLICY_REVISION.get(); }
 
+    public static boolean affectsDetailPolicy(String key) {
+        return FIELD_RULES.equals(key) || ENABLED.equals(key) || "tmdb_config".equals(key)
+                || "detail_metadata_wikidata".equals(key) || sourceKey(Source.TMDB).equals(key);
+    }
+
     public static synchronized MetadataFieldRules fieldRules() {
         String json = Prefers.getString(FIELD_RULES);
         if (json == null) json = "";

@@ -152,9 +152,12 @@ public class TmdbMetadataProviderTest {
         assertEquals(0, service.searchCalls.get());
         assertEquals(0, service.detailCalls.get());
 
+        // A disabled site must not look reusable by MDBList even without TMDB credentials.
+        siteAllowed.set(false);
+        assertEquals(Availability.SITE_DISABLED, provider.availability(RESOURCE));
+
         // 2. Configured, but site disabled
         configRef.set(config(true, "", ""));
-        siteAllowed.set(false);
         assertEquals(Availability.SITE_DISABLED, provider.availability(RESOURCE));
         assertTrue(provider.search(RESOURCE, new Query("Inception", 2010, MediaType.MOVIE, "zh-CN")).isEmpty());
         assertNull(provider.detail(RESOURCE, new Identity(Source.TMDB, MediaType.MOVIE, "27205"), "zh-CN"));
