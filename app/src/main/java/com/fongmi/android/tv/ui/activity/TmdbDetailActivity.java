@@ -116,6 +116,7 @@ import com.fongmi.android.tv.event.ConfigEvent;
 import com.fongmi.android.tv.setting.DetailRuntimeModePolicy;
 import com.fongmi.android.tv.setting.TmdbSourceState;
 import com.fongmi.android.tv.theme.WebHtvAlertDialogBuilder;
+import com.fongmi.android.tv.ui.custom.MobileRatingStrip;
 import com.fongmi.android.tv.ui.detail.DetailModeHost;
 import com.fongmi.android.tv.ui.detail.EnhancedDetailController;
 import com.fongmi.android.tv.ui.detail.FusionDetailController;
@@ -448,6 +449,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
     private String relatedVideoContextKey = "";
     private int relatedVideoGeneration;
     private boolean overviewExpanded;
+    private MobileRatingStrip mobileRatingStrip;
     private boolean useParse;
     private boolean inlineStarted;
     private boolean inlinePlaybackPending;
@@ -1021,6 +1023,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         binding.followingTop.setVisibility(View.GONE);
         binding.rematchTop.setVisibility(View.GONE);
         binding.headerBar.setVisibility(Util.isMobile() ? View.VISIBLE : View.GONE);
+        if (Util.isMobile()) setupMobileRatings();
         updateDetailThemeButtonVisibility();
         applyDetailTemplate();
         installCardRowFocusMargin();
@@ -1230,6 +1233,15 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
     private void bindModeController() {
         modeController.bind();
         modeController.applyInitialLayout();
+    }
+
+    private void setupMobileRatings() {
+        binding.detailInfo.removeView(binding.ratingsContainer);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.topMargin = ResUtil.dp2px(12);
+        binding.contentInner.addView(binding.ratingsContainer, binding.contentInner.indexOfChild(binding.detailActions), params);
+        mobileRatingStrip = new MobileRatingStrip(binding.ratingsContainer);
+        mobileRatingStrip.setLightTheme(lightTheme);
     }
 
     private void setupOverviewInteraction() {
@@ -4164,31 +4176,33 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
                 String value = com.fongmi.android.tv.ui.helper.MetadataRatingPresentation.formatValue(rating);
                 if (TextUtils.isEmpty(value)) continue;
                 String platform = "metadata:" + rating.source().name();
-                addRatingChip(key, platform, value, ratingSourceColor(rating.source()));
-                TextView chip = findRatingChip(platform);
-                if (chip != null) chip.setText(ratingSourceLabel(rating.source()) + "  " + value);
+                addRatingChip(key, platform, ratingSourceLabel(rating.source()), value, ratingSourceColor(rating.source()));
             }
         }
         syncLegacyRatingVisibility();
-        boolean hasVisible = false;
-        for (int i = 0; i < binding.ratingsContainer.getChildCount(); i++) {
-            if (binding.ratingsContainer.getChildAt(i).getVisibility() == View.VISIBLE) {
-                hasVisible = true;
-                break;
-            }
-        }
-        binding.ratingsContainer.setVisibility(hasVisible ? View.VISIBLE : View.GONE);
     }
 
     private void syncLegacyRatingVisibility() {
         boolean hasOverlay = metadataOverlay != null;
         boolean sessionBound = metadataSession != null && metadataSession.isBound();
+        List<TextView> eligible = new ArrayList<>();
         for (int i = 0; i < binding.ratingsContainer.getChildCount(); i++) {
             View chip = binding.ratingsContainer.getChildAt(i);
-            if (!(chip.getTag() instanceof RatingChipTag tag) || tag.platform().startsWith("metadata:")) continue;
-            boolean allowed = com.fongmi.android.tv.ui.helper.MetadataRatingPresentation.allowLegacyChip(tag.platform(), hasOverlay, sessionBound);
-            if (allowed && "IMDB".equalsIgnoreCase(tag.platform()) && !showImdbRating()) allowed = false;
-            chip.setVisibility(allowed ? View.VISIBLE : View.GONE);
+            if (!(chip instanceof TextView text) || !(chip.getTag() instanceof RatingChipTag tag)) continue;
+            // Disclosure is a presentation state, not a source filter. Count even collapsed scores.
+            if (!tag.platform().startsWith("metadata:")) {
+                boolean allowed = com.fongmi.android.tv.ui.helper.MetadataRatingPresentation.allowLegacyChip(tag.platform(), hasOverlay, sessionBound);
+                if (allowed && "IMDB".equalsIgnoreCase(tag.platform()) && !showImdbRating()) allowed = false;
+                chip.setVisibility(allowed ? View.VISIBLE : View.GONE);
+                if (!allowed) continue;
+            }
+            eligible.add(text);
+        }
+        if (mobileRatingStrip != null) {
+            String key = getKeyText() + "|" + getIdText() + "|" + binding.ratingsContainer.getTag();
+            mobileRatingStrip.bind(key, eligible);
+        } else {
+            binding.ratingsContainer.setVisibility(eligible.isEmpty() ? View.GONE : View.VISIBLE);
         }
     }
 
@@ -5032,6 +5046,10 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         addMetaChip(displayGenre());
         addMetaChip(displayRegion());
         addMetaChip(certificationLabel());
+        if (mobileRatingStrip != null) {
+            String boxOffice = boxOfficeValue();
+            if (!boxOffice.isEmpty()) addMetaChip("票房  " + boxOffice);
+        }
         applyOverlayRating(metadataOverlay);
     }
 
@@ -5069,7 +5087,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         binding.ratingsContainer.setVisibility(View.GONE);
         String tmdb = tmdbRatingValue();
         if (!TextUtils.isEmpty(tmdb)) addRatingChip(key, "TMDB", tmdb + "/10", 0xFF21D07A);
-        addBoxOfficeChip(key);
+        if (mobileRatingStrip == null) addRatingChip(key, "票房", boxOfficeValue(), 0xFF9C27B0);
         boolean sessionBound = metadataSession != null && metadataSession.isBound();
         if (!isTmdbSourceOnly()) {
             if (!sessionBound) {
@@ -5214,19 +5232,29 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
     }
 
     private void addRatingChip(String key, String platform, String value, int color) {
+        int previousLines = overviewPreviewLines();
+        addRatingChip(key, platform, platform, value, color);
+        syncLegacyRatingVisibility();
+        // Legacy sources can deliver the fourth score after the initial overview layout.
+        if (previousLines != overviewPreviewLines()) bindOverview();
+    }
+
+    private void addRatingChip(String key, String platform, String label, String value, int color) {
         if (TextUtils.isEmpty(platform) || TextUtils.isEmpty(value)) return;
         if (!(binding.ratingsContainer.getTag() instanceof String) || !key.equals(binding.ratingsContainer.getTag())) return;
-        TextView existing = findRatingChip(platform);
-        if (existing != null) {
-            existing.setTag(new RatingChipTag(platform, color));
-            existing.setText(platform + "  " + value);
-            styleDetailRatingChip(existing, color);
-            syncLegacyRatingVisibility();
-            return;
-        }
-        TextView chip = new TextView(this);
+        TextView chip = findRatingChip(platform);
+        if (chip == null) chip = new TextView(this);
         chip.setTag(new RatingChipTag(platform, color));
-        chip.setText(platform + "  " + value);
+        if (mobileRatingStrip != null) {
+            MobileRatingStrip.setScore(chip, label, value);
+        } else {
+            chip.setText(label + "  " + value);
+            configureRatingChip(chip, color);
+        }
+        if (chip.getParent() == null) binding.ratingsContainer.addView(chip);
+    }
+
+    private void configureRatingChip(TextView chip, int color) {
         chip.setTextSize(12f);
         chip.setTypeface(null, android.graphics.Typeface.BOLD);
         chip.setIncludeFontPadding(false);
@@ -5237,13 +5265,14 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         FlexboxLayout.LayoutParams params = new FlexboxLayout.LayoutParams(FlexboxLayout.LayoutParams.WRAP_CONTENT, FlexboxLayout.LayoutParams.WRAP_CONTENT);
         params.setMargins(0, 0, ResUtil.dp2px(8), ResUtil.dp2px(8));
         chip.setLayoutParams(params);
-        binding.ratingsContainer.addView(chip);
-        binding.ratingsContainer.setVisibility(View.VISIBLE);
-        syncLegacyRatingVisibility();
     }
 
     private void styleDetailRatingChips() {
         if (binding == null || binding.ratingsContainer == null) return;
+        if (mobileRatingStrip != null) {
+            mobileRatingStrip.setLightTheme(lightTheme);
+            return;
+        }
         for (int i = 0; i < binding.ratingsContainer.getChildCount(); i++) {
             View child = binding.ratingsContainer.getChildAt(i);
             if (child instanceof TextView text && child.getTag() instanceof RatingChipTag tag) styleDetailRatingChip(text, tag.color());
@@ -5347,9 +5376,9 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         }
     }
 
-    private void addBoxOfficeChip(String key) {
-        if (matchedTmdbDetail == null || matchedTmdbItem == null) return;
-        if (!"movie".equalsIgnoreCase(matchedTmdbItem.getMediaType())) return;
+    private String boxOfficeValue() {
+        if (matchedTmdbDetail == null || matchedTmdbItem == null) return "";
+        if (!"movie".equalsIgnoreCase(matchedTmdbItem.getMediaType())) return "";
 
         long revenue = 0;
         try {
@@ -5359,10 +5388,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         } catch (Exception ignored) {
         }
 
-        if (revenue <= 0) return;
-
-        String formatted = formatBoxOffice(revenue);
-        addRatingChip(key, "票房", formatted, 0xFF9C27B0);
+        return revenue > 0 ? formatBoxOffice(revenue) : "";
     }
 
     private String formatBoxOffice(long revenue) {
@@ -5457,8 +5483,12 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         applyOverviewState();
     }
 
+    private int overviewPreviewLines() {
+        return mobileRatingStrip != null && mobileRatingStrip.hasOverflow() && isCompactWidth() ? 3 : 5;
+    }
+
     private void applyOverviewState() {
-        binding.overview.setMaxLines(overviewExpanded ? Integer.MAX_VALUE : 5);
+        binding.overview.setMaxLines(overviewExpanded ? Integer.MAX_VALUE : overviewPreviewLines());
         binding.overview.setEllipsize(overviewExpanded ? null : TextUtils.TruncateAt.END);
         binding.overviewToggle.setText(overviewExpanded ? R.string.detail_collapse : R.string.detail_expand);
     }
@@ -5468,9 +5498,10 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
     }
 
     private boolean isOverviewOverflowing() {
-        if (binding.overview.getLineCount() > 5) return true;
+        int lines = overviewPreviewLines();
+        if (binding.overview.getLineCount() > lines) return true;
         android.text.Layout layout = binding.overview.getLayout();
-        return layout != null && layout.getLineCount() >= 5 && layout.getEllipsisCount(layout.getLineCount() - 1) > 0;
+        return layout != null && layout.getLineCount() >= lines && layout.getEllipsisCount(layout.getLineCount() - 1) > 0;
     }
 
     private void bindSource() {

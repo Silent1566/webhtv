@@ -2518,6 +2518,8 @@
     <string name="detail_close">关闭</string>
     <string name="detail_expand">展开</string>
     <string name="detail_collapse">收起</string>
+    <string name="detail_all_ratings">全部评分 · %1$d</string>
+    <string name="detail_collapse_ratings">收起评分</string>
     <string name="detail_flag">线路</string>
     <string name="detail_plugin">插件</string>
     <string name="detail_quality">画质</string>

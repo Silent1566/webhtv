@@ -2352,6 +2352,8 @@
     <string name="detail_close">關閉</string>
     <string name="detail_expand">展開</string>
     <string name="detail_collapse">收起</string>
+    <string name="detail_all_ratings">全部評分 · %1$d</string>
+    <string name="detail_collapse_ratings">收起評分</string>
     <string name="detail_flag">線路</string>
     <string name="detail_quality">畫質</string>
     <string name="detail_play_now">立即播放</string>

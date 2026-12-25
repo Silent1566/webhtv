@@ -2570,6 +2570,8 @@
     <string name="detail_close">Close</string>
     <string name="detail_expand">Read more</string>
     <string name="detail_collapse">Collapse</string>
+    <string name="detail_all_ratings">All ratings · %1$d</string>
+    <string name="detail_collapse_ratings">Collapse ratings</string>
     <string name="detail_flag">Line</string>
     <string name="detail_plugin">Plugins</string>
     <string name="detail_quality">Quality</string>
