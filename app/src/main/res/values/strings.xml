@@ -2441,11 +2441,13 @@
     <string name="dialog_tmdb_image_host_label">TMDB image route</string>
     <string name="dialog_tmdb_image_host_hint">For example https://images.tmdb.org</string>
     <string name="dialog_tmdb_section_data">Data source</string>
-    <string name="dialog_tmdb_section_ratings">Ratings</string>
     <string name="dialog_tmdb_section_rules">Source rules</string>
-    <string name="dialog_omdb_api_key_label">OMDb API Key (Optional, for IMDB ratings)</string>
+    <string name="dialog_omdb_api_key_label">Optional. Adds missing IMDb, Rotten Tomatoes and Metacritic ratings.</string>
     <string name="dialog_omdb_api_key_hint">Enter OMDb API Key</string>
     <string name="dialog_omdb_api_key_tip">Get free API Key (1000/day): https://www.omdbapi.com/apikey.aspx</string>
+    <string name="dialog_mdblist_api_key_label">Optional. Fetches ratings from multiple platforms.</string>
+    <string name="dialog_mdblist_api_key_hint">Enter MDBList API Key</string>
+    <string name="dialog_mdblist_api_key_tip">Get free API Key (1000/day): https://mdblist.com/preferences/</string>
     <string name="dialog_tmdb_enable_label">Enable TMDB metadata</string>
     <string name="dialog_tmdb_enable_tip">This dialog only configures TMDB data, language, image host, and source rules. Detail page mode controls whether TMDB is used.</string>
     <string name="dialog_tmdb_enabled_sites_label">Enabled sources</string>

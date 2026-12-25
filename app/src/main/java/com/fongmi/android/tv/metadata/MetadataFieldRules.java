@@ -14,7 +14,12 @@ import java.util.Set;
 
 public final class MetadataFieldRules {
     public enum Field { TITLE, OVERVIEW, POSTER, BACKDROP, YEAR, GENRE, REGION, ACTORS, DIRECTORS, RATING, PHOTOS, COMMENTS, PEOPLE }
-    public enum Origin { TMDB, DOUBAN, BANGUMI, IMDB, SOURCE }
+    public enum Origin {
+        TMDB, DOUBAN, BANGUMI, IMDB, SOURCE, ROTTEN_TOMATOES, ROTTEN_TOMATOES_AUDIENCE,
+        METACRITIC, TRAKT, LETTERBOXD, MY_ANIME_LIST, ROGER_EBERT, MDBLIST;
+
+        public boolean isRatingOnly() { return this == IMDB || MULTI_PLATFORM_RATING_SOURCES.contains(this); }
+    }
     public enum Mode { PRIORITY, AGGREGATE }
     public record Rule(Mode mode, List<Origin> order) {
         public Rule {
@@ -25,8 +30,13 @@ public final class MetadataFieldRules {
 
     private static final Rule TEXT_DEFAULT = new Rule(Mode.PRIORITY,
             List.of(Origin.TMDB, Origin.DOUBAN, Origin.BANGUMI, Origin.SOURCE));
+    public static final List<Origin> MULTI_PLATFORM_RATING_SOURCES = List.of(Origin.ROTTEN_TOMATOES,
+            Origin.ROTTEN_TOMATOES_AUDIENCE, Origin.METACRITIC, Origin.TRAKT, Origin.LETTERBOXD,
+            Origin.MY_ANIME_LIST, Origin.ROGER_EBERT, Origin.MDBLIST);
     private static final Rule RATING_DEFAULT = new Rule(Mode.AGGREGATE,
-            List.of(Origin.TMDB, Origin.DOUBAN, Origin.BANGUMI, Origin.IMDB));
+            List.of(Origin.TMDB, Origin.DOUBAN, Origin.BANGUMI, Origin.IMDB, Origin.ROTTEN_TOMATOES,
+                    Origin.ROTTEN_TOMATOES_AUDIENCE, Origin.METACRITIC, Origin.TRAKT, Origin.LETTERBOXD,
+                    Origin.MY_ANIME_LIST, Origin.ROGER_EBERT, Origin.MDBLIST));
     private static final Rule PHOTOS_DEFAULT = new Rule(Mode.AGGREGATE,
             List.of(Origin.TMDB, Origin.DOUBAN));
     private static final Rule PEOPLE_DEFAULT = new Rule(Mode.PRIORITY, List.of(Origin.TMDB, Origin.DOUBAN, Origin.BANGUMI));
@@ -111,7 +121,8 @@ public final class MetadataFieldRules {
     }
 
     public static boolean supports(Field field, Origin origin) {
-        if (origin == Origin.IMDB) return field == Field.RATING;
+        if (field == null || origin == null) return false;
+        if (origin.isRatingOnly()) return field == Field.RATING;
         if (field == Field.PEOPLE) return origin != Origin.SOURCE;
         if (field == Field.COMMENTS) return origin == Origin.DOUBAN;
         if (field == Field.RATING) return origin != Origin.SOURCE;

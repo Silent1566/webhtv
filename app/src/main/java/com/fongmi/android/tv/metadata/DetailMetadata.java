@@ -2,9 +2,13 @@ package com.fongmi.android.tv.metadata;
 
 import java.util.Objects;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.LinkedHashMap;
 
 public record DetailMetadata(String title, String overview, String poster, String backdrop, int year,
-                             String genre, String region, String actors, String directors, Rating rating, List<Rating> ratings, List<String> photos) {
+                             String genre, String region, String actors, String directors, Rating rating, List<Rating> ratings,
+                             List<String> photos, Map<RatingSource, String> ratingLinks) {
     public static final DetailMetadata EMPTY = new DetailMetadata("", "", "", "", 0, "", "", "", "", null);
 
     public DetailMetadata {
@@ -23,6 +27,13 @@ public record DetailMetadata(String title, String overview, String poster, Strin
         ratings = List.copyOf(bySource.values());
         rating = ratings.isEmpty() ? null : ratings.get(0);
         photos = normalizePhotos(photos);
+        ratingLinks = normalizeRatingLinks(ratingLinks);
+    }
+
+    public DetailMetadata(String title, String overview, String poster, String backdrop, int year,
+                          String genre, String region, String actors, String directors, Rating rating,
+                          List<Rating> ratings, List<String> photos) {
+        this(title, overview, poster, backdrop, year, genre, region, actors, directors, rating, ratings, photos, Map.of());
     }
 
     public DetailMetadata(String title, String overview, String poster, String backdrop, int year,
@@ -42,7 +53,7 @@ public record DetailMetadata(String title, String overview, String poster, Strin
                 first(poster, fallback.poster), first(backdrop, fallback.backdrop), year == 0 ? fallback.year : year,
                 first(genre, fallback.genre), first(region, fallback.region), first(actors, fallback.actors),
                 first(directors, fallback.directors), null, ratings.isEmpty() ? fallback.ratings : ratings,
-                photos.isEmpty() ? fallback.photos : photos);
+                photos.isEmpty() ? fallback.photos : photos, ratingLinks.isEmpty() ? fallback.ratingLinks : ratingLinks);
     }
 
     private static String first(String value, String fallback) {
@@ -93,14 +104,78 @@ public record DetailMetadata(String title, String overview, String poster, Strin
         }
     }
 
-    public enum RatingSource { TMDB, DOUBAN, BANGUMI, IMDB }
+    public enum RatingSource {
+        TMDB, DOUBAN, BANGUMI, IMDB, ROTTEN_TOMATOES, ROTTEN_TOMATOES_AUDIENCE,
+        METACRITIC, TRAKT, LETTERBOXD, MY_ANIME_LIST, ROGER_EBERT, MDBLIST
+    }
 
-    public record Rating(RatingSource source, double value, int scale) {
+    public record Rating(RatingSource source, double value, int scale, long votes, String url) {
+        public Rating(RatingSource source, double value, int scale) { this(source, value, scale, 0, ""); }
         public Rating(Source source, double value, int scale) { this(RatingSource.valueOf(source.name()), value, scale); }
         public Rating {
             Objects.requireNonNull(source);
-            if (!Double.isFinite(value) || value < 0 || scale < value) throw new IllegalArgumentException("Invalid rating");
+            if (!Double.isFinite(value) || value < 0 || scale <= 0 || scale < value)
+                throw new IllegalArgumentException("Invalid rating");
+            votes = Math.max(0, votes);
+            url = safeRatingUrl(url);
         }
+    }
+
+    /** A single aggregate lookup; links can exist even when a platform has no score. */
+    public record RatingResult(List<Rating> ratings, Map<RatingSource, String> links) {
+        public static final RatingResult EMPTY = new RatingResult(List.of(), Map.of());
+        public RatingResult {
+            LinkedHashMap<RatingSource, Rating> unique = new LinkedHashMap<>();
+            if (ratings != null) for (Rating rating : ratings)
+                if (rating != null && rating.value() > 0) unique.putIfAbsent(rating.source(), rating);
+            ratings = List.copyOf(unique.values());
+            LinkedHashMap<RatingSource, String> allLinks = new LinkedHashMap<>(normalizeRatingLinks(links));
+            for (Rating rating : ratings) if (!rating.url().isEmpty()) allLinks.putIfAbsent(rating.source(), rating.url());
+            links = Map.copyOf(allLinks);
+        }
+
+        public RatingResult filtered(Set<RatingSource> enabled) {
+            return new RatingResult(ratings.stream().filter(rating -> enabled.contains(rating.source())).toList(), links);
+        }
+
+        public RatingResult mergeMissing(RatingResult fallback) {
+            if (fallback == null) return this;
+            java.util.ArrayList<Rating> merged = new java.util.ArrayList<>(ratings);
+            merged.addAll(fallback.ratings);
+            LinkedHashMap<RatingSource, String> mergedLinks = new LinkedHashMap<>(links);
+            fallback.links.forEach(mergedLinks::putIfAbsent);
+            return new RatingResult(merged, mergedLinks);
+        }
+    }
+
+    public static String safeRatingUrl(String raw) {
+        String url = text(raw);
+        if (url.isEmpty() || url.length() > 4096) return "";
+        try {
+            java.net.URI parsed = java.net.URI.create(url);
+            if (!("http".equalsIgnoreCase(parsed.getScheme()) || "https".equalsIgnoreCase(parsed.getScheme()))
+                    || parsed.getHost() == null || parsed.getHost().isEmpty() || parsed.getUserInfo() != null)
+                return "";
+            String decoded = url;
+            for (int i = 0; i < 3; i++) decoded = java.net.URLDecoder.decode(decoded, java.nio.charset.StandardCharsets.UTF_8);
+            if (decoded.codePoints().anyMatch(value -> Character.isISOControl(value) || value == 92)) return "";
+            String path = parsed.getRawPath();
+            for (int i = 0; i < 3 && path != null; i++)
+                path = java.net.URLDecoder.decode(path, java.nio.charset.StandardCharsets.UTF_8);
+            if (path != null) for (String segment : path.split("/"))
+                if (segment.equals(".") || segment.equals("..")) return "";
+            return url;
+        } catch (IllegalArgumentException ignored) { return ""; }
+    }
+
+    public static Map<RatingSource, String> normalizeRatingLinks(Map<RatingSource, String> links) {
+        if (links == null || links.isEmpty()) return Map.of();
+        LinkedHashMap<RatingSource, String> clean = new LinkedHashMap<>();
+        links.forEach((source, raw) -> {
+            String url = safeRatingUrl(raw);
+            if (source != null && !url.isEmpty()) clean.put(source, url);
+        });
+        return Map.copyOf(clean);
     }
 
     public static String text(String value) {

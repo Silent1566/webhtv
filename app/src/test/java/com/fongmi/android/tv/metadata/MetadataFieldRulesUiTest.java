@@ -122,8 +122,13 @@ public class MetadataFieldRulesUiTest {
             for (var origin : MetadataFieldRules.Origin.values())
                 assertEquals(field + ":" + origin, MetadataFieldRules.supports(field, origin), rows.contains(origin));
         }
-        assertEquals(List.of(MetadataFieldRules.Origin.IMDB, MetadataFieldRules.Origin.DOUBAN,
-                MetadataFieldRules.Origin.TMDB, MetadataFieldRules.Origin.BANGUMI),
+        List<MetadataFieldRules.Origin> expectedDisplayed = new java.util.ArrayList<>();
+        expectedDisplayed.add(MetadataFieldRules.Origin.IMDB);
+        expectedDisplayed.add(MetadataFieldRules.Origin.DOUBAN);
+        for (var origin : MetadataFieldRules.defaults().rule(MetadataFieldRules.Field.RATING).order()) {
+            if (!expectedDisplayed.contains(origin)) expectedDisplayed.add(origin);
+        }
+        assertEquals(expectedDisplayed,
                 displayed(MetadataFieldRules.Field.RATING, new MetadataFieldRules.Rule(MetadataFieldRules.Mode.PRIORITY,
                         List.of(MetadataFieldRules.Origin.IMDB, MetadataFieldRules.Origin.DOUBAN))));
     }
@@ -217,29 +222,31 @@ public class MetadataFieldRulesUiTest {
                 assertEquals(MetadataFieldRules.supportsAggregate(field) ? android.view.View.VISIBLE : android.view.View.GONE, section.modeControls.getVisibility());
             }
             var rating = (com.fongmi.android.tv.databinding.ItemMetadataFieldSectionBinding) member(sections.get(MetadataFieldRules.Field.RATING), "views");
-            var holder = rating.sources.findViewHolderForAdapterPosition(3);
+            var holder = rating.sources.findViewHolderForAdapterPosition(2);
             var row = (com.fongmi.android.tv.databinding.AdapterMetadataFieldSourceBinding) member(holder, "views");
-            assertTrue(row.sourceEnabled.getText().toString().contains("IMDb"));
+            assertTrue(row.sourceEnabled.getText().toString().contains("Bangumi"));
             assertTrue(row.sourceEnabled.isChecked());
             row.sourceEnabled.performClick();
             layout(binding.getRoot(), 760, 640);
-            assertFalse(MetadataPreferences.fieldRules().rule(MetadataFieldRules.Field.RATING).order().contains(MetadataFieldRules.Origin.IMDB));
+            assertFalse(MetadataPreferences.fieldRules().rule(MetadataFieldRules.Field.RATING).order().contains(MetadataFieldRules.Origin.BANGUMI));
             row.sourceEnabled.performClick();
             layout(binding.getRoot(), 760, 640);
-            assertEquals(MetadataFieldRules.Origin.IMDB, MetadataPreferences.fieldRules().rule(MetadataFieldRules.Field.RATING).order().get(3));
-            row.moveUp.requestFocus();
-            assertTrue(row.moveUp.hasFocus());
-            row.moveUp.performClick();
+            var recheckedOrder = MetadataPreferences.fieldRules().rule(MetadataFieldRules.Field.RATING).order();
+            assertEquals(MetadataFieldRules.Origin.BANGUMI, recheckedOrder.get(recheckedOrder.size() - 1));
+            var imdbHolder = rating.sources.findViewHolderForAdapterPosition(2);
+            var imdbRow = (com.fongmi.android.tv.databinding.AdapterMetadataFieldSourceBinding) member(imdbHolder, "views");
+            assertTrue(imdbRow.sourceEnabled.getText().toString().contains("IMDb"));
+            imdbRow.moveUp.requestFocus();
+            assertTrue(imdbRow.moveUp.hasFocus());
+            imdbRow.moveUp.performClick();
             layout(binding.getRoot(), 760, 640);
-            assertEquals(MetadataFieldRules.Origin.IMDB, MetadataPreferences.fieldRules().rule(MetadataFieldRules.Field.RATING).order().get(2));
-            assertTrue("Focus follows moved IMDb row", row.moveUp.hasFocus());
-            assertEquals(holder, rating.sources.findViewHolderForAdapterPosition(2));
-            row.moveUp.performClick();
+            assertEquals(MetadataFieldRules.Origin.IMDB, MetadataPreferences.fieldRules().rule(MetadataFieldRules.Field.RATING).order().get(1));
+            assertTrue("Focus follows moved IMDb row", imdbRow.moveUp.hasFocus());
+            assertEquals(imdbHolder, rating.sources.findViewHolderForAdapterPosition(1));
+            imdbRow.moveUp.performClick();
             layout(binding.getRoot(), 760, 640);
-            row.moveUp.performClick();
-            layout(binding.getRoot(), 760, 640);
-            assertTrue("At the upper boundary focus stays on the origin checkbox", row.sourceEnabled.hasFocus());
-            assertFalse(row.moveUp.isEnabled());
+            assertTrue("At the upper boundary focus stays on the origin checkbox", imdbRow.sourceEnabled.hasFocus());
+            assertFalse(imdbRow.moveUp.isEnabled());
             rating.priority.performClick();
             assertEquals(MetadataFieldRules.Mode.PRIORITY, MetadataPreferences.fieldRules().rule(MetadataFieldRules.Field.RATING).mode());
             for (var field : MetadataFieldRules.Field.values()) {

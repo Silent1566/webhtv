@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="metadata_fields_title">Field sources and ratings</string>
-    <string name="metadata_fields_hint">Changes save immediately. Field selections determine which sources are used; IMDb is selected in Ratings. Priority mode uses the first available source. Drag checked sources or use the arrows to reorder within a field. With no sources selected for a field, original site data stays.</string>
+    <string name="metadata_fields_hint">Changes save immediately. Field selections determine which sources are used; IMDb, Rotten Tomatoes, Metacritic, MDBList, and other rating-only platforms are selected in Ratings. Priority mode uses the first available source. Drag checked sources or use the arrows to reorder within a field. With no sources selected for a field, original site data stays.</string>
     <string name="metadata_fields_offline">Online enhancement is off. You can still edit rules without turning it on.</string>
     <string name="metadata_fields_source">Site source</string>
     <string name="metadata_fields_field">Field: %1$s</string>
@@ -34,4 +34,16 @@
     <string name="metadata_fields_drag_label">Drag %1$s within %2$s</string>
     <string name="metadata_fields_empty">No field sources selected. Original site data stays.</string>
     <string name="metadata_fields_mode_label">%1$s · %2$s</string>
+    <string name="metadata_rating_source_tmdb">TMDB</string>
+    <string name="metadata_rating_source_douban">Douban</string>
+    <string name="metadata_rating_source_bangumi">Bangumi</string>
+    <string name="metadata_rating_source_imdb">IMDb</string>
+    <string name="metadata_rating_source_rotten_tomatoes">Rotten Tomatoes</string>
+    <string name="metadata_rating_source_rotten_tomatoes_audience">Popcornmeter</string>
+    <string name="metadata_rating_source_metacritic">Metacritic</string>
+    <string name="metadata_rating_source_trakt">Trakt</string>
+    <string name="metadata_rating_source_letterboxd">Letterboxd</string>
+    <string name="metadata_rating_source_my_anime_list">MAL</string>
+    <string name="metadata_rating_source_roger_ebert">RogerEbert</string>
+    <string name="metadata_rating_source_mdblist">MDBList</string>
 </resources>

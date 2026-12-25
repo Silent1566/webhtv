@@ -3528,16 +3528,12 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     private String metadataRatingText(DetailMetadata metadata) {
         StringBuilder text = new StringBuilder();
         for (DetailMetadata.Rating rating : metadata.ratings()) {
+            String formatted = com.fongmi.android.tv.ui.helper.MetadataRatingPresentation.formatValue(rating);
+            if (formatted.isEmpty()) continue;
             if (text.length() > 0) text.append("\n");
-            int label = switch (rating.source()) {
-                case TMDB -> R.string.metadata_match_source_tmdb;
-                case DOUBAN -> R.string.metadata_match_source_douban;
-                case BANGUMI -> R.string.metadata_match_source_bangumi;
-                    case IMDB -> R.string.metadata_rating_imdb;
-            };
-            text.append(getString(label)).append(" ")
-                    .append(java.math.BigDecimal.valueOf(rating.value()).stripTrailingZeros().toPlainString())
-                    .append("/").append(rating.scale());
+            text.append(com.fongmi.android.tv.ui.helper.MetadataRatingPresentation.shortLabel(rating.source()))
+                    .append(" ")
+                    .append(formatted);
         }
         return text.toString();
     }
@@ -3571,12 +3567,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     }
 
     private boolean matchesMetadataRatingSource(String label, DetailMetadata.RatingSource source) {
-        return switch (source) {
-            case TMDB -> "TMDB".equalsIgnoreCase(label);
-            case DOUBAN -> "豆瓣".equals(label) || "Douban".equalsIgnoreCase(label);
-            case BANGUMI -> "Bangumi".equalsIgnoreCase(label);
-            case IMDB -> "IMDB".equalsIgnoreCase(label);
-        };
+        return com.fongmi.android.tv.ui.helper.MetadataRatingPresentation.matchesLegacyLabel(label, source);
     }
 
     private void suppressMetadataRatingChip(View child, DetailMetadata metadata) {
@@ -3587,7 +3578,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
                 && group.getChildAt(0) instanceof TextView text) {
             label = text.getText().toString();
         }
-        if ("IMDB".equalsIgnoreCase(label) && isMetadataSessionBound()) {
+        if (isMetadataSessionBound() && com.fongmi.android.tv.ui.helper.MetadataRatingPresentation.isManagedLegacyLabel(label)) {
             int visibility = child.getVisibility();
             mMetadataRestore.add(() -> child.setVisibility(visibility));
             child.setVisibility(View.GONE);
@@ -3653,7 +3644,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
             if (!display.directors().isEmpty()) summary += "\n" + getString(R.string.detail_director, display.directors());
             overlayMetadataText(root.findViewById(R.id.tmdbOverview), summary.trim());
             overlayMetadataText(root.findViewById(R.id.tmdbFusionOverview), summary.trim());
-            if (!rating.isEmpty()) {
+            if (!rating.isEmpty() || isMetadataSessionBound()) {
                 View fusion = root.findViewById(R.id.tmdbFusionInfoCard);
                 if (fusion != null && fusion.getVisibility() == View.VISIBLE) {
                     TextView subtitle = root.findViewById(R.id.tmdbFusionSubtitle);

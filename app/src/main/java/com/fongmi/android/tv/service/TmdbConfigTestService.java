@@ -147,6 +147,10 @@ public final class TmdbConfigTestService {
         }
     }
 
+    public static Check testOmdb(String apiKey) {
+        return timed(() -> testOmdb(CLIENT, apiKey, "https://www.omdbapi.com/"));
+    }
+
     static Check testOmdb(OkHttpClient client, String apiKey, String baseUrl) {
         if (apiKey == null || apiKey.trim().isEmpty()) return Check.failed("OMDb API Key is empty");
         try {

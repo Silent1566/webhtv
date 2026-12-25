@@ -3108,8 +3108,10 @@ private boolean runtimeHasSourceBundle;
         mTmdbDetailFieldsApplied = false;
         View ratingsLabel = mBinding.getRoot().findViewById(R.id.tmdbOmdbRatingsLabel);
         View ratings = mBinding.getRoot().findViewById(R.id.tmdbOmdbRatings);
+        View ratingsScroll = mBinding.getRoot().findViewById(R.id.tmdbOmdbRatingsScroll);
         if (ratingsLabel != null) ratingsLabel.setVisibility(View.GONE);
         if (ratings != null) ratings.setVisibility(View.GONE);
+        if (ratingsScroll != null) ratingsScroll.setVisibility(View.GONE);
         setTmdbRematchVisible(false);
     }
 
@@ -3818,6 +3820,8 @@ private boolean runtimeHasSourceBundle;
             mMetadataRatingViews.clear();
             for (Map.Entry<View, Integer> entry : mLegacyRatingVisibility.entrySet()) entry.getKey().setVisibility(entry.getValue());
             mLegacyRatingVisibility.clear();
+            ViewGroup container = mBinding == null ? null : mBinding.getRoot().findViewById(R.id.tmdbOmdbRatings);
+            syncTmdbRatingsScrollVisibility(container);
             updateRatingChipFocus();
             applyTmdbRowFocusChain();
         });
@@ -3825,52 +3829,81 @@ private boolean runtimeHasSourceBundle;
 
     private boolean matchesMetadataRatingSource(Object label, DetailMetadata.RatingSource source) {
         if (!(label instanceof String name)) return false;
-        return switch (source) {
-            case TMDB -> "TMDB".equalsIgnoreCase(name);
-            case DOUBAN -> "豆瓣".equals(name) || "Douban".equalsIgnoreCase(name);
-            case BANGUMI -> "Bangumi".equalsIgnoreCase(name);
-            case IMDB -> "IMDB".equalsIgnoreCase(name);
-        };
+        return com.fongmi.android.tv.ui.helper.MetadataRatingPresentation.matchesLegacyLabel(name, source);
     }
 
     private void applyMetadataRatingDisplay() {
         withPreservedRatingFocus(() -> {
             restoreMetadataRatingDisplay();
-            if (mDetailMetadataOverlay == null || mDetailMetadataOverlay.ratings().isEmpty()) return;
+            if (mDetailMetadataOverlay == null) return;
             ViewGroup container = mBinding.getRoot().findViewById(R.id.tmdbOmdbRatings);
             if (container == null) return;
             mLegacyRatingVisibility.put(container, container.getVisibility());
             View label = mBinding.getRoot().findViewById(R.id.tmdbOmdbRatingsLabel);
             if (label != null) {
                 mLegacyRatingVisibility.put(label, label.getVisibility());
-                label.setVisibility(View.VISIBLE);
             }
+            boolean sessionBound = isMetadataSessionBound();
             for (int i = 0; i < container.getChildCount(); i++) {
                 View child = container.getChildAt(i);
+                Object tag = child.getTag(R.id.tmdbOmdbRatings);
+                if (sessionBound && tag instanceof String name
+                        && com.fongmi.android.tv.ui.helper.MetadataRatingPresentation.isManagedLegacyLabel(name)) {
+                    mLegacyRatingVisibility.put(child, child.getVisibility());
+                    child.setVisibility(View.GONE);
+                    continue;
+                }
                 for (DetailMetadata.Rating rating : mDetailMetadataOverlay.ratings()) {
-                    if (!matchesMetadataRatingSource(child.getTag(R.id.tmdbOmdbRatings), rating.source())) continue;
+                    if (!matchesMetadataRatingSource(tag, rating.source())) continue;
                     mLegacyRatingVisibility.put(child, child.getVisibility());
                     child.setVisibility(View.GONE);
                     break;
                 }
             }
             for (DetailMetadata.Rating rating : mDetailMetadataOverlay.ratings()) {
-                int source = switch (rating.source()) {
-                    case TMDB -> R.string.metadata_match_source_tmdb;
-                    case DOUBAN -> R.string.metadata_match_source_douban;
-                    case BANGUMI -> R.string.metadata_match_source_bangumi;
-                    case IMDB -> R.string.metadata_rating_imdb;
-                };
-                String value = java.math.BigDecimal.valueOf(rating.value()).stripTrailingZeros().toPlainString()
-                        + "/" + rating.scale();
-                View chip = createOmdbRatingChip(getString(source), value, "#21D07A");
+                String value = com.fongmi.android.tv.ui.helper.MetadataRatingPresentation.formatValue(rating);
+                if (TextUtils.isEmpty(value)) continue;
+                String platformLabel = com.fongmi.android.tv.ui.helper.MetadataRatingPresentation.shortLabel(rating.source());
+                String color = com.fongmi.android.tv.ui.helper.MetadataRatingPresentation.colorHex(rating.source());
+                View chip = createOmdbRatingChip(platformLabel, value, color);
+                String ratingUrl = com.fongmi.android.tv.ui.helper.MetadataRatingPresentation.resolveRatingUrl(rating, mDetailMetadataOverlay.ratingLinks());
+                if (!TextUtils.isEmpty(ratingUrl)) {
+                    chip.setClickable(true);
+                    chip.setOnClickListener(v -> openRatingLink(ratingUrl));
+                }
                 mMetadataRatingViews.add(chip);
                 container.addView(chip);
             }
-            container.setVisibility(View.VISIBLE);
+            boolean hasVisible = false;
+            for (int i = 0; i < container.getChildCount(); i++) {
+                if (container.getChildAt(i).getVisibility() == View.VISIBLE) {
+                    hasVisible = true;
+                    break;
+                }
+            }
+            container.setVisibility(hasVisible ? View.VISIBLE : View.GONE);
+            if (label != null) label.setVisibility(hasVisible ? View.VISIBLE : View.GONE);
+            syncTmdbRatingsScrollVisibility(container);
             updateRatingChipFocus();
             applyTmdbRowFocusChain();
         });
+    }
+
+    private void openRatingLink(String rawUrl) {
+        String safeUrl = com.fongmi.android.tv.ui.helper.MetadataRatingPresentation.safeHttpUrl(rawUrl);
+        if (TextUtils.isEmpty(safeUrl)) return;
+        try {
+            Intent intent = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(safeUrl));
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(intent);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void syncTmdbRatingsScrollVisibility(ViewGroup container) {
+        if (mBinding == null || container == null) return;
+        View scroll = mBinding.getRoot().findViewById(R.id.tmdbOmdbRatingsScroll);
+        if (scroll != null) scroll.setVisibility(container.getVisibility());
     }
 
     private boolean canUseManualTmdbMatch() {
@@ -8846,6 +8879,10 @@ private boolean runtimeHasSourceBundle;
         }
 
         java.util.List<String[]> baseChips = buildTmdbRatingChips();
+        if (isMetadataSessionBound()) {
+            renderTmdbRatingChips(label, container, baseChips);
+            return;
+        }
         fetchTmdbDoubanRating();
 
         com.google.gson.JsonObject externalIds = detail.has("external_ids") && !detail.get("external_ids").isJsonNull()
@@ -8857,6 +8894,10 @@ private boolean runtimeHasSourceBundle;
         }
         String imdbId = externalIds.get("imdb_id").getAsString();
         if (TextUtils.isEmpty(imdbId)) {
+            renderTmdbRatingChips(label, container, baseChips);
+            return;
+        }
+        if (!com.fongmi.android.tv.ui.helper.MetadataRatingPresentation.allowAnyLegacyOmdb(false)) {
             renderTmdbRatingChips(label, container, baseChips);
             return;
         }
@@ -9192,6 +9233,7 @@ private boolean runtimeHasSourceBundle;
             if (label != null) label.setVisibility(View.GONE);
             if (container == null) return;
             container.setVisibility(View.GONE);
+            syncTmdbRatingsScrollVisibility(container);
             container.setTag(null);
             container.removeAllViews();
             updateRatingChipFocus();
@@ -9214,17 +9256,21 @@ private boolean runtimeHasSourceBundle;
             if (chips == null || chips.isEmpty()) {
                 if (label != null) label.setVisibility(View.GONE);
                 container.setVisibility(View.GONE);
+                syncTmdbRatingsScrollVisibility(container);
                 updateRatingChipFocus();
                 applyTmdbRowFocusChain();
                 applyMetadataRatingDisplay();
                 return;
             }
+            boolean sessionBound = isMetadataSessionBound();
             for (String[] chip : chips) {
-                if ("IMDB".equals(chip[0]) && (isMetadataSessionBound() || !MetadataPreferences.isImdbEnabled())) continue;
+                if (!com.fongmi.android.tv.ui.helper.MetadataRatingPresentation.allowLegacyChip(chip[0], false, sessionBound)) continue;
                 container.addView(createOmdbRatingChip(chip[0], chip[1], chip[2]));
             }
-            if (label != null) label.setVisibility(View.VISIBLE);
-            container.setVisibility(View.VISIBLE);
+            boolean hasAny = container.getChildCount() > 0;
+            if (label != null) label.setVisibility(hasAny ? View.VISIBLE : View.GONE);
+            container.setVisibility(hasAny ? View.VISIBLE : View.GONE);
+            syncTmdbRatingsScrollVisibility(container);
             // 卡片是异步到达的（OMDB 回包），到达后必须重算焦点链，
             // 否则选集下方仍然指向旧的下一行。
             updateRatingChipFocus();
@@ -9355,13 +9401,14 @@ private boolean runtimeHasSourceBundle;
      */
     private java.util.List<String[]> buildOmdbRatingChips(com.google.gson.JsonObject jsonObj) {
         java.util.List<String[]> chips = new java.util.ArrayList<>();
+        boolean sessionBound = isMetadataSessionBound();
 
         String imdbRating = optOmdbString(jsonObj, "imdbRating");
-        if (OmdbService.rating(jsonObj) != null && !isMetadataSessionBound() && MetadataPreferences.isImdbEnabled()
-                && MetadataPreferences.fieldRules().rule(com.fongmi.android.tv.metadata.MetadataFieldRules.Field.RATING).order().contains(com.fongmi.android.tv.metadata.MetadataFieldRules.Origin.IMDB)) {
+        if (OmdbService.rating(jsonObj) != null
+                && com.fongmi.android.tv.ui.helper.MetadataRatingPresentation.allowLegacyOmdbSource(DetailMetadata.RatingSource.IMDB, sessionBound)) {
             String votes = optOmdbString(jsonObj, "imdbVotes");
             String text = buildImdbRatingText(imdbRating, votes);
-            chips.add(new String[]{"IMDB", text, "#F5C518"});
+            chips.add(new String[]{"IMDb", text, "#F5C518"});
         }
 
         if (jsonObj.has("Ratings") && jsonObj.get("Ratings").isJsonArray()) {
@@ -9372,17 +9419,26 @@ private boolean runtimeHasSourceBundle;
                 String value = optOmdbString(rating, "Value");
                 if (TextUtils.isEmpty(source) || TextUtils.isEmpty(value)) continue;
                 if ("Internet Movie Database".equals(source)) continue;
-                if ("Rotten Tomatoes".equals(source)) chips.add(new String[]{"烂番茄", value, "#FA320A"});
-                else if ("Metacritic".equals(source)) chips.add(new String[]{"Metacritic", value, "#FFCC33"});
-                else chips.add(new String[]{source, value, "#21D07A"});
+                if ("Rotten Tomatoes".equals(source)) {
+                    if (com.fongmi.android.tv.ui.helper.MetadataRatingPresentation.allowLegacyOmdbSource(DetailMetadata.RatingSource.ROTTEN_TOMATOES, sessionBound)) {
+                        chips.add(new String[]{"烂番茄", value, "#FA320A"});
+                    }
+                } else if ("Metacritic".equals(source)) {
+                    if (com.fongmi.android.tv.ui.helper.MetadataRatingPresentation.allowLegacyOmdbSource(DetailMetadata.RatingSource.METACRITIC, sessionBound)) {
+                        chips.add(new String[]{"Metacritic", value, "#FFCC33"});
+                    }
+                } else {
+                    chips.add(new String[]{source, value, "#21D07A"});
+                }
             }
         }
 
         String metascore = optOmdbString(jsonObj, "Metascore");
         boolean hasMetacritic = false;
         for (String[] chip : chips) if ("Metacritic".equals(chip[0])) hasMetacritic = true;
-        if (!TextUtils.isEmpty(metascore) && !hasMetacritic) {
-            chips.add(new String[]{"Metascore", metascore + "/100", "#FFCC33"});
+        if (!TextUtils.isEmpty(metascore) && !hasMetacritic
+                && com.fongmi.android.tv.ui.helper.MetadataRatingPresentation.allowLegacyOmdbSource(DetailMetadata.RatingSource.METACRITIC, sessionBound)) {
+            chips.add(new String[]{"Metacritic", metascore + "/100", "#FFCC33"});
         }
 
         return chips;
@@ -9470,7 +9526,14 @@ private boolean runtimeHasSourceBundle;
         params.setMarginEnd(ResUtil.dp2px(12));
         chip.setLayoutParams(params);
         styleRatingChipBackground(chip, false);
-        chip.setOnFocusChangeListener((view, focused) -> styleRatingChipBackground(view, focused));
+        chip.setOnFocusChangeListener((view, focused) -> {
+            styleRatingChipBackground(view, focused);
+            if (focused && view.getParent() instanceof ViewGroup parent
+                    && parent.getParent() instanceof android.widget.HorizontalScrollView scroll) {
+                scroll.requestChildRectangleOnScreen(parent,
+                        new android.graphics.Rect(view.getLeft(), view.getTop(), view.getRight(), view.getBottom()), false);
+            }
+        });
         return chip;
     }
 

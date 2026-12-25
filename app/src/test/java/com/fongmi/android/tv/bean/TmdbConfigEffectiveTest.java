@@ -89,4 +89,42 @@ public class TmdbConfigEffectiveTest {
         assertFalse(effective.isProxyEnabled());
     }
 
+    @Test
+    public void transientCredentialPreservesUserMdblistKeyAndDoesNotTreatMdblistAsTmdbReady() {
+        TmdbConfig configured = TmdbConfig.objectFrom("{\"mdblistApiKey\":\"user-mdblist-key\",\"omdbApiKey\":\"user-omdb-key\",\"language\":\"zh-CN\"}");
+        assertFalse(configured.isReady());
+        SubscriptionTmdbCredentialStore.Scope scope = SubscriptionTmdbCredentialStore.beginSubscription(5, "https://source.example/config", "test");
+        assertTrue(SubscriptionTmdbCredentialStore.accept(SOURCE_KEY, 5, "https://source.example/config", scope.getEpoch(), "site", "vod"));
+
+        TmdbConfig effective = TmdbConfig.effective(configured, SubscriptionTmdbCredentialStore.snapshot(scope));
+
+        assertTrue(effective.isReady());
+        assertTrue(effective.isTransientSubscriptionCredential());
+        assertEquals(SOURCE_KEY, effective.getApiKey());
+        assertEquals("user-mdblist-key", effective.getMdblistApiKey());
+        assertEquals("user-omdb-key", effective.getOmdbApiKey());
+        String persisted = effective.toJson();
+        assertFalse(persisted.contains(SOURCE_KEY));
+        TmdbConfig reparsed = TmdbConfig.objectFrom(persisted);
+        assertEquals("", reparsed.getApiKey());
+        assertEquals("user-mdblist-key", reparsed.getMdblistApiKey());
+        assertEquals("user-omdb-key", reparsed.getOmdbApiKey());
+    }
+
+    @Test
+    public void transientExportStripsOmdbAndMdblistKeysMatchingTransientMarker() {
+        TmdbConfig configured = TmdbConfig.objectFrom("{\"omdbApiKey\":\"" + SOURCE_KEY + "\",\"mdblistApiKey\":\"" + SOURCE_KEY + "\"}");
+        SubscriptionTmdbCredentialStore.Scope scope = SubscriptionTmdbCredentialStore.beginSubscription(6, "https://source.example/config", "test");
+        assertTrue(SubscriptionTmdbCredentialStore.accept(SOURCE_KEY, 6, "https://source.example/config", scope.getEpoch(), "site", "vod"));
+
+        TmdbConfig effective = TmdbConfig.effective(configured, SubscriptionTmdbCredentialStore.snapshot(scope));
+
+        String persisted = effective.toJson();
+        assertFalse(persisted.contains(SOURCE_KEY));
+        TmdbConfig reparsed = TmdbConfig.objectFrom(persisted);
+        assertEquals("", reparsed.getApiKey());
+        assertEquals("", reparsed.getOmdbApiKey());
+        assertEquals("", reparsed.getMdblistApiKey());
+    }
+
 }
