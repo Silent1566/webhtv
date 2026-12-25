@@ -5,7 +5,6 @@ import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
 import android.text.SpannableString;
 import android.text.Spanned;
 import android.text.style.RelativeSizeSpan;
@@ -13,64 +12,41 @@ import android.text.style.ReplacementSpan;
 import android.text.style.StyleSpan;
 import android.view.Gravity;
 import android.view.View;
-import android.widget.Button;
 import android.widget.TextView;
 
 import androidx.appcompat.widget.TooltipCompat;
 import androidx.core.graphics.PathParser;
 
-import com.fongmi.android.tv.R;
 import com.fongmi.android.tv.metadata.DetailMetadata.RatingSource;
 import com.fongmi.android.tv.ui.helper.MetadataRatingPresentation;
 import com.google.android.flexbox.FlexboxLayout;
 import com.google.android.flexbox.JustifyContent;
 
 import java.util.List;
-import java.util.Objects;
 
-import static android.view.ViewGroup.LayoutParams.MATCH_PARENT;
 import static android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
 
 /** Mobile-only presentation of the detail page’s existing, policy-filtered rating views. */
 public final class MobileRatingStrip {
     private static final int COLUMNS = 3;
-    private static final int PREVIEW = 2 * COLUMNS;
     private final FlexboxLayout row;
-    private final Button toggle;
     private List<TextView> scores = List.of();
-    private String displayKey;
-    private boolean expanded;
     private int textColor;
-    private int pillColor;
 
     public MobileRatingStrip(FlexboxLayout row) {
         this.row = row;
         row.setBackground(null);
         row.setJustifyContent(JustifyContent.CENTER);
-        toggle = new Button(row.getContext(), null, android.R.attr.borderlessButtonStyle);
-        toggle.setTextSize(13);
-        toggle.setAllCaps(false);
-        toggle.setMinHeight(dp(48));
-        toggle.setLayoutParams(new FlexboxLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-        toggle.setOnClickListener(view -> {
-            expanded = !expanded;
-            showScores();
-        });
     }
 
     public void setLightTheme(boolean light) {
         textColor = light ? 0xFF12202D : 0xFFF3F6F9;
-        pillColor = light ? 0x70FFFFFF : 0x20FFFFFF;
         for (TextView score : scores) styleScore(score);
-        toggle.setTextColor(light ? 0xFF084B32 : 0xFF99EFC2);
     }
 
     private void styleScore(TextView score) {
         score.setTextColor(textColor);
-        GradientDrawable pill = new GradientDrawable();
-        pill.setColor(pillColor);
-        pill.setCornerRadius(dp(16));
-        score.setBackground(pill);
+        score.setBackground(null);
     }
 
     public static void setScore(TextView view, String label, String value, int accentColor) {
@@ -96,38 +72,20 @@ public final class MobileRatingStrip {
         return scores.size() > COLUMNS;
     }
 
-    public boolean hasOverflow() {
-        return scores.size() > PREVIEW;
-    }
-
-    public void bind(String key, List<TextView> eligible) {
-        if (!Objects.equals(displayKey, key)) expanded = false;
-        displayKey = key;
+    public void bind(List<TextView> eligible) {
         scores = eligible;
-        row.removeView(toggle);
         row.setVisibility(scores.isEmpty() ? View.GONE : View.VISIBLE);
         for (TextView score : scores) {
+            score.setVisibility(View.VISIBLE);
             styleScore(score);
             // Measure at natural width first: widening a wrapped cell later retains its two-line height.
             score.setMinWidth(dp(86));
-            score.setMinHeight(dp(28));
-            score.setPadding(dp(6), dp(4), dp(6), dp(4));
+            score.setMinHeight(dp(24));
+            score.setPadding(dp(6), dp(2), dp(6), dp(2));
             FlexboxLayout.LayoutParams cell = new FlexboxLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
             cell.setMargins(dp(3), dp(2), dp(3), dp(2));
             score.setLayoutParams(cell);
         }
-        if (hasOverflow()) {
-            // Keep the control at the same position when the remaining rows appear.
-            row.addView(toggle, row.indexOfChild(scores.get(PREVIEW - 1)) + 1);
-        }
-        showScores();
-    }
-
-    private void showScores() {
-        for (int i = 0; i < scores.size(); i++)
-            scores.get(i).setVisibility(expanded || i < PREVIEW ? View.VISIBLE : View.GONE);
-        toggle.setText(expanded ? row.getContext().getString(R.string.detail_collapse_ratings)
-                : row.getContext().getString(R.string.detail_all_ratings, scores.size()));
     }
 
     private int dp(int value) {

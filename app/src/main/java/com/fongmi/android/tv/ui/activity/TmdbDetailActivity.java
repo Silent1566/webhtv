@@ -4189,7 +4189,6 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         for (int i = 0; i < binding.ratingsContainer.getChildCount(); i++) {
             View chip = binding.ratingsContainer.getChildAt(i);
             if (!(chip instanceof TextView text) || !(chip.getTag() instanceof RatingChipTag tag)) continue;
-            // Disclosure is a presentation state, not a source filter. Count even collapsed scores.
             if (!tag.platform().startsWith("metadata:")) {
                 boolean allowed = com.fongmi.android.tv.ui.helper.MetadataRatingPresentation.allowLegacyChip(tag.platform(), hasOverlay, sessionBound);
                 if (allowed && "IMDB".equalsIgnoreCase(tag.platform()) && !showImdbRating()) allowed = false;
@@ -4199,8 +4198,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
             eligible.add(text);
         }
         if (mobileRatingStrip != null) {
-            String key = getKeyText() + "|" + getIdText() + "|" + binding.ratingsContainer.getTag();
-            mobileRatingStrip.bind(key, eligible);
+            mobileRatingStrip.bind(eligible);
         } else {
             binding.ratingsContainer.setVisibility(eligible.isEmpty() ? View.GONE : View.VISIBLE);
         }

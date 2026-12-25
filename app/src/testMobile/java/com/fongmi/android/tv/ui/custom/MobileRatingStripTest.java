@@ -7,7 +7,6 @@ import android.graphics.Canvas;
 import android.text.Spanned;
 import android.text.style.ReplacementSpan;
 import android.view.View;
-import android.widget.Button;
 import android.widget.TextView;
 
 import com.fongmi.android.tv.R;
@@ -82,42 +81,25 @@ public class MobileRatingStripTest {
         add("MDBList", "8.7/10");
     }
 
-    @Test public void twelveKeepNativeUnitsAndExpandInPlace() throws IOException {
+    @Test public void twelveScoresShowImmediatelyInOrderWithNativeUnits() throws IOException {
         addTwelve();
-        strip.bind("movie", scores);
-        assertTrue(strip.hasOverflow());
+        strip.bind(scores);
         layout(296);
-        assertVisible(6);
+        assertAllShown();
         assertEquals(scores.get(0).getTop(), scores.get(2).getTop());
+        assertEquals(scores.get(3).getTop(), scores.get(5).getTop());
+        assertTrue(scores.get(6).getTop() >= scores.get(5).getBottom());
+        assertTrue(row.getHeight() <= 112);
         assertEquals("IMDb 8.9/10", scores.get(0).getText().toString());
         assertEquals("烂番茄 92%", scores.get(1).getText().toString());
         assertEquals("TMDB 8.416/10", scores.get(2).getText().toString());
-        assertEquals(scores.get(3).getTop(), scores.get(5).getTop());
-        Button toggle = (Button) row.getChildAt(6);
-        assertTrue(toggle.getTop() >= scores.get(5).getBottom());
-        assertEquals("全部评分 · 12", toggle.getText().toString());
-        assertTrue(toggle.getHeight() >= 48);
-        int top = toggle.getTop();
-        int height = row.getHeight();
-        capture("twelve-collapsed.png", 0xFFF2F4F6);
-        assertTrue(toggle.performClick());
-        layout(296);
-        assertEquals(top, toggle.getTop());
-        assertTrue(strip.hasOverflow());
-        assertEquals("收起评分", toggle.getText().toString());
-        assertVisible(12);
-        assertTrue(scores.get(6).getTop() >= toggle.getBottom());
         assertEquals("Metacritic 92/100", scores.get(4).getText().toString());
         assertEquals("Letterboxd 4.5/5", scores.get(5).getText().toString());
         assertEquals("RogerEbert 4.0/4", scores.get(8).getText().toString());
-        capture("twelve-expanded.png", 0xFFF2F4F6);
-        toggle.performClick();
-        layout(296);
-        assertVisible(6);
-        assertEquals(height, row.getHeight());
+        capture("twelve-light.png", 0xFFF2F4F6);
     }
 
-    @Test public void elevenScoresKeepTheLastPairCenteredAndTheToggleInPlace() throws IOException {
+    @Test public void elevenScoresKeepTheLastPairCentered() throws IOException {
         add("TMDB", "8.5/10");
         add("豆瓣", "9.1/10");
         add("Bangumi", "8.2/10");
@@ -130,67 +112,48 @@ public class MobileRatingStripTest {
         add("RogerEbert", "3.0/4");
         add("MDBList", "8.7/10");
         strip.setLightTheme(false);
-        strip.bind("movie", scores);
+        strip.bind(scores);
         layout(296);
-        assertVisible(6);
-        Button toggle = (Button) row.getChildAt(6);
-        assertEquals("全部评分 · 11", toggle.getText().toString());
-        int top = toggle.getTop();
-        capture("eleven-collapsed.png", 0xFF202934);
-        assertTrue(toggle.performClick());
-        layout(296);
-        assertVisible(11);
-        assertEquals(top, toggle.getTop());
+        assertAllShown();
         assertEquals(scores.get(9).getTop(), scores.get(10).getTop());
         assertTrue(scores.get(9).getTop() >= scores.get(8).getBottom());
         assertEquals(scores.get(9).getLeft(), row.getWidth() - scores.get(10).getRight(), 1);
-        capture("eleven-expanded.png", 0xFF202934);
+        capture("eleven-dark.png", 0xFF202934);
     }
 
-    @Test public void sameTitleRefreshKeepsDisclosureButNewSourceOrTitleResetsIt() {
+    @Test public void refreshRestoresEligibleScoresWithoutRevealingFilteredViews() {
         addTwelve();
-        strip.bind("site1/movie", scores);
-        row.getChildAt(6).performClick();
-        strip.bind("site1/movie", scores);
-        assertVisible(12);
-        strip.bind("site2/movie", scores);
-        assertVisible(6);
-        row.getChildAt(6).performClick();
-        strip.bind("site2/other", scores);
-        assertVisible(6);
+        TextView filtered = scores.remove(0);
+        filtered.setVisibility(View.GONE);
+        strip.bind(scores);
+        scores.get(6).setVisibility(View.GONE);
+        strip.bind(scores);
+        assertEquals(View.GONE, filtered.getVisibility());
+        for (TextView score : scores) assertEquals(View.VISIBLE, score.getVisibility());
     }
 
-    @Test public void noEmptyGapOrRedundantControlAndLateScoresAreCountedOnce() {
-        strip.bind("a", scores);
+    @Test public void lateScoresAppearImmediatelyAndEmptyRatingsLeaveNoGap() {
+        strip.bind(scores);
         assertEquals(View.GONE, row.getVisibility());
-        for (String name : List.of("IMDb", "豆瓣", "TMDB", "Trakt", "MAL", "MDBList")) {
+        for (String name : List.of("IMDb", "豆瓣", "TMDB", "Trakt", "MAL", "MDBList", "Letterboxd")) {
             add(name, "8.0/10");
-            strip.bind("a", scores);
-            assertEquals(View.VISIBLE, row.getVisibility());
-            assertEquals(scores.size(), row.getChildCount());
-            assertFalse(strip.hasOverflow());
+            strip.bind(scores);
+            assertAllShown();
             assertEquals(scores.size() > 3, strip.hasMultipleRows());
         }
-        add("Letterboxd", "4.5/5");
-        strip.bind("a", scores);
-        assertVisible(6);
-        assertEquals("全部评分 · 7", ((Button) row.getChildAt(6)).getText().toString());
-        assertTrue(strip.hasOverflow());
         row.removeAllViews();
         scores.clear();
-        strip.bind("a", scores);
-        assertFalse(strip.hasOverflow());
+        strip.bind(scores);
         assertEquals(View.GONE, row.getVisibility());
     }
 
     @Test public void narrowLargeTypeWrapsWithoutClippingOrChangingOrder() {
         addTwelve();
         for (TextView score : scores) score.setTextSize(24);
-        strip.bind("a", scores);
+        strip.bind(scores);
         strip.setLightTheme(false);
-        row.getChildAt(6).performClick();
         layout(256);
-        assertVisible(12);
+        assertAllShown();
         for (TextView score : scores) {
             assertTrue(score.getLeft() >= 0 && score.getRight() <= row.getWidth());
             assertEquals(1, score.getLineCount());
@@ -203,12 +166,11 @@ public class MobileRatingStripTest {
 
     @Test public void inlineMarksKeepPlatformNamesAccessibleAndThemeSwitchesInPlace() throws IOException {
         addTwelve();
-        strip.bind("movie", scores);
-        row.getChildAt(6).performClick();
+        strip.bind(scores);
         layout(296);
         assertNull(row.getBackground());
         for (TextView score : scores) {
-            assertNotNull(score.getBackground());
+            assertNull(score.getBackground());
             assertEquals(1, score.getLineCount());
             Spanned text = (Spanned) score.getText();
             assertEquals(text.toString(), score.getContentDescription());
@@ -220,7 +182,7 @@ public class MobileRatingStripTest {
         layout(296);
         assertNull(row.getBackground());
         assertNotEquals(lightText, scores.get(0).getCurrentTextColor());
-        assertVisible(12);
+        assertAllShown();
         capture("twelve-dark.png", 0xFF202934);
     }
 
@@ -230,10 +192,9 @@ public class MobileRatingStripTest {
         add("IMDb", "5.9/10");
         add("Trakt", "77%");
         add("MDBList", "3.9/10");
-        strip.bind("tv", scores);
+        strip.bind(scores);
         layout(296);
-        assertEquals(5, row.getChildCount());
-        assertVisible(5);
+        assertAllShown();
         for (TextView score : scores) {
             assertEquals(1, score.getLineCount());
             assertEquals(scores.get(0).getHeight(), score.getHeight());
@@ -243,15 +204,21 @@ public class MobileRatingStripTest {
         assertTrue(scores.get(3).getTop() >= scores.get(2).getBottom());
         assertEquals("TMDB 7.167/10", scores.get(0).getContentDescription());
         assertTrue(strip.hasMultipleRows());
-        assertFalse(strip.hasOverflow());
-        assertTrue(row.getHeight() <= 72);
+        assertTrue(row.getHeight() <= 56);
         strip.setLightTheme(false);
         capture("five-dark.png", 0xFF202934);
     }
 
-    private void assertVisible(int count) {
-        for (int i = 0; i < scores.size(); i++)
-            assertEquals("index " + i, i < count ? View.VISIBLE : View.GONE, scores.get(i).getVisibility());
+    private void assertAllShown() {
+        assertEquals(View.VISIBLE, row.getVisibility());
+        assertNull(row.getBackground());
+        assertEquals(scores.size(), row.getChildCount());
+        for (int i = 0; i < scores.size(); i++) {
+            TextView score = scores.get(i);
+            assertSame(score, row.getChildAt(i));
+            assertEquals(View.VISIBLE, score.getVisibility());
+            assertNull(score.getBackground());
+        }
     }
 
     private void layout(int width) {
