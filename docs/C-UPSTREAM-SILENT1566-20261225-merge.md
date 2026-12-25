@@ -33,3 +33,12 @@
 - 合并时修正 XML 重复属性及恢复列表所需的 Path 导入；保留工具栏原样式。备份回归验证了拒绝权限错误回调、原归档保留、目录保护和删除失败反馈。
 - 中文夜间模式 600×760 dp 的电视弹幕设置合并后截图见 `app/build/reports/danmaku-ui/`；没有可靠同场景的合并前截图。已检查外观页；未进行真机遥控复测。
 - 此任务未推送，也未合并不同来源的 `origin/dev1` 提交。
+
+## Checkpoint: beta PR
+
+- `origin/beta` 最新 tip：`00434cd31b7554f0277578725d327b406257c1c0`，包含 PR #689 和 #690；已将其合入本地 `dev1`，无冲突。
+- 本次净新增 beta 改动：移动端键盘弹窗可见性、原生视频回退设备测试及配套主题/布局变更；保留本地弹幕焦点、备份和权限适配。
+- 审查：`beta-pr-review` status `ready`，无 actionable findings；只读检查确认无未合并路径且暂存差异无空白错误。
+- 验证：仓库不变量、45 项脚本测试、治理检查，以及 Leanback 64 项 / Mobile 42 项定向测试通过；Mobile 另有 1 项 TV-only 测试跳过。完整日志：`app/build/silent1566-sync/beta-pr-checks.log`。
+- 未覆盖：原生视频回退 instrumentation 尚未在设备运行；真实 IME resize 和物理遥控器复测仍待 CI/设备。
+- 下一步：创建本地合并提交，推送 `dev1`，创建中文 PR 到 `beta`，随后监听流水线并处理失败。
