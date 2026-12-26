@@ -142,6 +142,28 @@
     <string name="danmaku_rich_style_strength_static">靜態</string>
     <string name="danmaku_rich_style_strength_local">局部微動</string>
     <string name="danmaku_rich_style_strength_enhanced">流光增強</string>
+    <string name="danmaku_rich_style_strength_prism">炫動幻彩</string>
+    <string name="danmaku_prism_random">隨機特效</string>
+    <string name="danmaku_prism_effect_range">隨機範圍（%1$d/%2$d）</string>
+    <string name="danmaku_prism_effect_title">隨機範圍（至少選一項）</string>
+    <string name="danmaku_prism_select_all">全選</string>
+    <!-- Item index is the persisted prism effect bit. -->
+    <string-array name="danmaku_prism_effects">
+        <item>極光幻彩</item>
+        <item>星河追光</item>
+        <item>賽博電弧</item>
+        <item>烈焰爆燃</item>
+        <item>Q彈波浪</item>
+        <item>流星拖尾</item>
+        <item>水晶雷射</item>
+        <item>超能爆發</item>
+        <item>摺扇開合</item>
+        <item>音浪節拍</item>
+        <item>泡泡上浮</item>
+        <item>星環繞字</item>
+    </string-array>
+    <string name="danmaku_rich_preview_headline">前方高能</string>
+    <string name="danmaku_rich_preview_reply">哈哈哈哈哈</string>
     <string name="danmaku_rich_style_ratio">帶框比例</string>
     <string name="danmaku_color_default">原色</string>
     <string name="danmaku_color_colorful">彩色</string>

@@ -1,0 +1,551 @@
+diff --git a/libraries/ui_danmaku/src/main/java/androidx/media3/ui/danmaku/DanmakuConfig.java b/libraries/ui_danmaku/src/main/java/androidx/media3/ui/danmaku/DanmakuConfig.java
+--- a/libraries/ui_danmaku/src/main/java/androidx/media3/ui/danmaku/DanmakuConfig.java
++++ b/libraries/ui_danmaku/src/main/java/androidx/media3/ui/danmaku/DanmakuConfig.java
+@@ -43,6 +43,7 @@
+   public static final int RICH_STRENGTH_STATIC = 0;
+   public static final int RICH_STRENGTH_LOCAL_MOTION = 1;
+   public static final int RICH_STRENGTH_ENHANCED = 2;
++  public static final int RICH_STRENGTH_PRISM = 3;
+   public static final DanmakuConfig DEFAULT = new Builder().build();
+   public final long durationMs;
+   public final long fixedDurationMs;
+@@ -451,7 +452,7 @@
+     }
+ 
+     public Builder setRichStyleStrength(int strength) {
+-      this.richStyleStrength = Math.max(RICH_STRENGTH_STATIC, Math.min(RICH_STRENGTH_ENHANCED, strength));
++      this.richStyleStrength = Math.max(RICH_STRENGTH_STATIC, Math.min(RICH_STRENGTH_PRISM, strength));
+       return this;
+     }
+ 
+diff --git a/libraries/ui_danmaku/src/main/java/androidx/media3/ui/danmaku/DanmakuView.java b/libraries/ui_danmaku/src/main/java/androidx/media3/ui/danmaku/DanmakuView.java
+--- a/libraries/ui_danmaku/src/main/java/androidx/media3/ui/danmaku/DanmakuView.java
++++ b/libraries/ui_danmaku/src/main/java/androidx/media3/ui/danmaku/DanmakuView.java
+@@ -213,7 +213,9 @@
+     if (oldConfig.textSizeSp != config.textSizeSp || oldConfig.textScale != config.textScale
+         || oldConfig.textBold != config.textBold || oldConfig.typeface != config.typeface
+         || oldConfig.richStyleEnabled != config.richStyleEnabled
+-        || (config.richStyleEnabled && (oldConfig.richStyleRatio != config.richStyleRatio
++        || (config.richStyleEnabled && ((oldConfig.richStyleStrength == DanmakuConfig.RICH_STRENGTH_PRISM)
++                != (config.richStyleStrength == DanmakuConfig.RICH_STRENGTH_PRISM)
++            || oldConfig.richStyleRatio != config.richStyleRatio
+             || oldConfig.scrollAreaRatio != config.scrollAreaRatio))) {
+       layoutRevision++;
+       remeasureActiveItems();
+@@ -989,7 +991,8 @@
+     paint.setTypeface(snapshot.typeface != null ? snapshot.typeface : Typeface.DEFAULT);
+     paint.setFakeBoldText(snapshot.textBold);
+     RichDanmakuStyle style = snapshot.richStyleEnabled
+-        ? RichDanmakuStyle.parse(d, snapshot.richStyleRatio) : null;
++        ? RichDanmakuStyle.parse(d, snapshot.richStyleRatio,
++            snapshot.richStyleStrength == DanmakuConfig.RICH_STRENGTH_PRISM) : null;
+     float width = style == null ? paint.measureText(d.text)
+         : RichDanmakuRenderer.measure(paint, style, size);
+     if (style != null && (width > viewWidth
+@@ -1029,15 +1032,19 @@
+     if (!config.richStyleEnabled || config.richStyleStrength == DanmakuConfig.RICH_STRENGTH_STATIC) {
+       return false;
+     }
++    return motionEnabled(getContext());
++  }
++
++  static boolean motionEnabled(Context context) {
+     if (Build.VERSION.SDK_INT >= 26) {
+       return ValueAnimator.areAnimatorsEnabled();
+     }
+-    return Settings.Global.getFloat(getContext().getContentResolver(),
++    return Settings.Global.getFloat(context.getContentResolver(),
+         Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f;
+   }
+ 
+   private void drawRichDanmaku(Canvas canvas, Danmaku d, RichDanmakuStyle style, float x, float size, long elapsed) {
+-    boolean enhanced = config.richStyleStrength == DanmakuConfig.RICH_STRENGTH_ENHANCED;
++    boolean enhanced = config.richStyleStrength >= DanmakuConfig.RICH_STRENGTH_ENHANCED;
+     float progress = 0f;
+     boolean animate = richMotionAllowed && recoverRichFrames == 0;
+     if (animate && activeRichMotionsThisFrame < (enhanced ? 2 : 1)) {
+@@ -1056,6 +1063,12 @@
+           activeRichMotionsThisFrame++;
+         }
+       }
++    }
++    if (progress == 0f && !style.hasFrame() && style.getCount() == null) {
++      // Unframed candidates use the original text and user colour mode outside their motion slot.
++      float y = (d.trackIndex + 0.5f) * scrollTrackHeight - (defaultDescent + defaultAscent) * 0.5f;
++      drawPlainText(canvas, d, x, y, size, elapsed);
++      return;
+     }
+     int alpha = (int) (Color.alpha(d.color) * (1f - config.transparency));
+     int textColor = style.hasFrame() || shouldForceWhite(d) ? Color.WHITE : resolveColor(d);
+diff --git a/libraries/ui_danmaku/src/main/java/androidx/media3/ui/danmaku/RichDanmakuStyle.java b/libraries/ui_danmaku/src/main/java/androidx/media3/ui/danmaku/RichDanmakuStyle.java
+--- a/libraries/ui_danmaku/src/main/java/androidx/media3/ui/danmaku/RichDanmakuStyle.java
++++ b/libraries/ui_danmaku/src/main/java/androidx/media3/ui/danmaku/RichDanmakuStyle.java
+@@ -29,6 +29,25 @@
+   public static final int STYLE_HEX_FRAME = 3;
+   public static final int STYLE_HOT = 4;
+ 
++  // Select once during measurement, not from stream order or wall time. Never invent a count.
++  enum Effect { AURORA, STARS, ARC, EMBERS, WAVE, METEOR, CRYSTAL, IMPACT }
++
++  private static Effect choose(String body, boolean hot, boolean liked, boolean frame,
++      boolean cyan, int color, int seed) {
++    if (hot) return Effect.EMBERS;
++    if (liked) return Effect.STARS;
++    if (body.contains("哈哈") || body.contains("笑死") || body.contains("可爱")
++        || body.contains("可愛") || body.contains("Haha")) return Effect.WAVE;
++    if (body.contains("高能") || body.contains("来了来了") || body.contains("來了來了")) {
++      return Effect.ARC;
++    }
++    if (body.contains("起立") || body.contains("太帅") || body.contains("太帥")
++        || body.contains("燃起来") || body.contains("燃起來")) return Effect.IMPACT;
++    if (frame) return cyan ? Effect.ARC : Effect.CRYSTAL;
++    if (color != 0) return Effect.AURORA;
++    return (seed & 1) == 0 ? Effect.METEOR : Effect.AURORA;
++  }
++
+   private static final int GROUP_SIZE = 20;
+   private static final Pattern MARKER =
+       Pattern.compile("\u200A(?:\uFE0F?♡|🔥)([0-9]{1,8}(?:[.][0-9])?[kw]?)\\z");
+@@ -40,9 +59,13 @@
+   @Nullable private final String count;
+   private final boolean frame;
+   private final int accent;
++  @Nullable final Effect effect;
++  @Nullable float[] advances;
+   float countWidth; // Set once by measurement; not computed in onDraw.
+ 
+-  private RichDanmakuStyle(int type, String text, @Nullable String count, boolean frame, int accent) {
++  private RichDanmakuStyle(int type, String text, @Nullable String count, boolean frame, int accent,
++      @Nullable Effect effect) {
++    this.effect = effect;
+     this.type = type;
+     this.text = text;
+     this.count = count;
+@@ -125,6 +148,18 @@
+ 
+   @Nullable
+   public static RichDanmakuStyle parse(Danmaku d, int ratio) {
++    return parse(d, ratio, false);
++  }
++
++  // A plain comment still needs a row in the settings preview when framing is disabled.
++  static RichDanmakuStyle preview(Danmaku d, int ratio, boolean prism) {
++    RichDanmakuStyle style = parse(d, ratio, prism);
++    return style != null ? style
++        : new RichDanmakuStyle(STYLE_PILL, d.text, null, false, d.color, null);
++  }
++
++  @Nullable
++  static RichDanmakuStyle parse(Danmaku d, int ratio, boolean prism) {
+     if (!eligible(d)) {
+       return null;
+     }
+@@ -136,11 +171,12 @@
+       // Standalone items without a controller or arrival sequence use a stable percentile.
+       threshold = 1 + (hash(d) & Integer.MAX_VALUE) % 100;
+       if (color == 0 && marker == null && threshold > 10) {
+-        return null;
++        threshold = 101;
+       }
+     }
+     boolean frame = threshold <= Math.min(100, ratio) && (!hot || color != 0);
+-    if (!frame && marker == null) {
++    boolean animateBody = prism && d.text.length() <= 32;
++    if (!frame && marker == null && !animateBody) {
+       return null;
+     }
+     String body = marker == null ? d.text : d.text.substring(0, marker.start());
+@@ -153,7 +189,8 @@
+         : count != null ? STYLE_HEART_PILL : STYLE_PILL;
+     int accent = hot ? 0xffffbd56 : cyan ? 0xff67eee6
+         : blue > green && blue > red || color == 0 && count == null ? 0xffc69afa : 0xffff85b1;
+-    return new RichDanmakuStyle(type, body, count, frame, accent);
++    Effect effect = animateBody ? choose(body, hot, count != null, frame, cyan, color, hash(d)) : null;
++    return new RichDanmakuStyle(type, body, count, frame, accent, effect);
+   }
+ 
+   @Nullable
+diff --git a/libraries/ui_danmaku/src/main/java/androidx/media3/ui/danmaku/RichDanmakuRenderer.java b/libraries/ui_danmaku/src/main/java/androidx/media3/ui/danmaku/RichDanmakuRenderer.java
+--- a/libraries/ui_danmaku/src/main/java/androidx/media3/ui/danmaku/RichDanmakuRenderer.java
++++ b/libraries/ui_danmaku/src/main/java/androidx/media3/ui/danmaku/RichDanmakuRenderer.java
+@@ -31,6 +31,7 @@
+   private static final float ICON_SLOT = 1.13f;
+   private static final float COUNT_SCALE = 0.84f;
+   private static final float GAP = 0.22f;
++  private PrismDanmakuRenderer prism;
+   private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
+   private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+   private final Path frame = new Path();
+@@ -49,12 +50,25 @@
+ 
+   private static float padding(RichDanmakuStyle style) {
+     if (!style.hasFrame()) {
+-      return 0.12f;
++      return style.getCount() == null ? 0f : 0.12f;
+     }
+     return style.getStyleType() == RichDanmakuStyle.STYLE_HEX_FRAME ? 1.02f : 0.49f;
+   }
+ 
+   static float measure(Paint paint, RichDanmakuStyle style, float size) {
++    if (style.effect == RichDanmakuStyle.Effect.WAVE || style.effect == RichDanmakuStyle.Effect.ARC) {
++      String value = style.getText();
++      // Keep emoji, ligatures, combining marks and bidi runs together.
++      boolean simple = value.length() > 1 && value.length() <= 12;
++      for (int i = 0; simple && i < value.length(); i++) {
++        char c = value.charAt(i);
++        simple = c >= 0x4e00 && c <= 0x9fff;
++      }
++      if (simple) {
++        style.advances = new float[value.length()];
++        paint.getTextWidths(value, style.advances);
++      }
++    }
+     float width = paint.measureText(style.getText()) + size * 2 * padding(style);
+     if (style.getCount() != null) {
+       paint.setTextSize(size * COUNT_SCALE);
+@@ -73,8 +87,19 @@
+     float pulse = progress > 0 ? (float) Math.sin(Math.PI * progress) : 0f;
+     int save = canvas.save();
+     canvas.translate(x, center);
++    boolean prismatic = style.effect != null && progress > 0f;
++    if (prismatic && prism == null) {
++      prism = new PrismDanmakuRenderer();
++    }
++    if (prismatic) {
++      float h = size * LINE_HEIGHT * 0.5f;
++      canvas.clipRect(0, -h, width, h);
++    }
+     if (style.hasFrame()) {
+-      drawFrame(canvas, style, size, width, alpha, hex, hot, progress, pulse, enhanced);
++      drawFrame(canvas, style, size, width, alpha, hex, hot, prismatic ? 0f : progress, pulse, enhanced);
++    }
++    if (prismatic) {
++      prism.drawAccent(canvas, style, frame, width, size, alpha, progress);
+     }
+     text.setFakeBoldText(config.textBold);
+     text.setTypeface(config.typeface != null ? config.typeface : android.graphics.Typeface.DEFAULT);
+@@ -85,17 +110,22 @@
+     float inset = padding(style) * size;
+     float baseline = -(text.ascent() + text.descent()) * 0.5f;
+     float bodyStart = inset + (badge ? ICON_SLOT * size : 0);
+-    if (!style.hasFrame()) {
+-      drawOutline(canvas, style.getText(), bodyStart, baseline, alpha, size);
+-    }
+-    canvas.drawText(style.getText(), bodyStart, baseline, text);
++    if (prismatic) {
++      prism.drawBody(canvas, style, text, bodyStart, baseline, width, size, alpha, progress);
++    } else {
++      if (!style.hasFrame()) {
++        drawOutline(canvas, style.getText(), bodyStart, baseline, alpha, size);
++      }
++      canvas.drawText(style.getText(), bodyStart, baseline, text);
++    }
+     if (style.getCount() != null) {
+       text.setTextAlign(Paint.Align.RIGHT);
+       text.setTextSize(size * COUNT_SCALE);
+       float end = width - inset;
+       float iconX = badge ? inset + size * 0.38f
+           : end - style.countWidth - ICON_SLOT * size * 0.5f;
+-      drawIcon(canvas, iconX, size, hot, badge, alpha, pulse, enhanced);
++      float beat = prismatic ? prism.iconPulse(hot, progress) : pulse;
++      drawIcon(canvas, iconX, size, hot, badge, alpha, beat, enhanced);
+       if (!style.hasFrame()) {
+         drawOutline(canvas, style.getCount(), end, baseline, alpha, size);
+       }
+diff --git a/libraries/ui_danmaku/src/main/java/androidx/media3/ui/danmaku/PrismDanmakuRenderer.java b/libraries/ui_danmaku/src/main/java/androidx/media3/ui/danmaku/PrismDanmakuRenderer.java
+new file mode 100644
+--- /dev/null
++++ b/libraries/ui_danmaku/src/main/java/androidx/media3/ui/danmaku/PrismDanmakuRenderer.java
+@@ -0,0 +1,186 @@
++/*
++ * Copyright (C) 2026 WebHTV contributors
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ *
++ */
++package androidx.media3.ui.danmaku;
++
++import android.graphics.Canvas;
++import android.graphics.Color;
++import android.graphics.LinearGradient;
++import android.graphics.Matrix;
++import android.graphics.Paint;
++import android.graphics.Path;
++import android.graphics.Shader;
++import androidx.media3.ui.danmaku.RichDanmakuStyle.Effect;
++
++/** Track-local accents. Time is always supplied by the playback window, never a new animator. */
++final class PrismDanmakuRenderer {
++  private final Paint ink = new Paint(Paint.ANTI_ALIAS_FLAG);
++  private final Matrix matrix = new Matrix();
++  private final LinearGradient aurora = spectrum(0xff61f7ff, 0xffc2acff, 0xffffa4d1, 0xfffff1a6);
++  private final LinearGradient solar = spectrum(0xffff8054, 0xffffce58, 0xffffffff, 0xffffd761);
++  private final LinearGradient ice = spectrum(0xff59edff, 0xffcefffa, 0xffffffff, 0xffbba4ff);
++  private final LinearGradient pearl = spectrum(0xfffec8ee, 0xffffffff, 0xffffebaf, 0xffffffff);
++
++  private static LinearGradient spectrum(int a, int b, int c, int d) {
++    return new LinearGradient(0, 0, 1, 0.15f, new int[] {a, b, c, d, a}, null, Shader.TileMode.REPEAT);
++  }
++
++  private static float pulse(float p) {
++    return p <= 0f || p >= 1f ? 0f : (float) Math.sin(Math.PI * p);
++  }
++
++  float iconPulse(boolean hot, float p) {
++    return hot ? pulse(p) * (0.85f + 0.5f * pulse((p * 4f) % 1f))
++        : 1.45f * pulse(p * 3.5f) + 1.2f * pulse((p - 0.31f) * 2.8f);
++  }
++
++  void drawBody(Canvas canvas, RichDanmakuStyle style, Paint text, float x, float y,
++      float width, float size, int alpha, float p) {
++    String value = style.getText();
++    Effect effect = style.effect;
++    int original = text.getColor();
++    int saved = canvas.save();
++    if (effect == Effect.IMPACT) {
++      float mass = 1f - 0.18f * pulse(p * 4f) + 0.12f * pulse((p - 0.24f) * 3.5f);
++      canvas.scale(Math.min(1f, mass), mass, width * 0.5f, 0f);
++    }
++    if (effect == Effect.ARC) {
++      float split = size * 0.095f * pulse((p - 0.14f) * 3f);
++      if (split > 0f) {
++        text.setColor(0xffff47ac);
++        text.setAlpha(alpha * 2 / 3);
++        canvas.drawText(value, x - split, y, text);
++        text.setColor(0xff00ecff);
++        text.setAlpha(alpha * 2 / 3);
++        canvas.drawText(value, x + split, y, text);
++      }
++    }
++    LinearGradient tint = effect == Effect.EMBERS || effect == Effect.IMPACT ? solar
++        : effect == Effect.ARC || effect == Effect.METEOR ? ice
++        : effect == Effect.STARS ? pearl : aurora;
++    float band = Math.max(1f, Math.min(width, size * 5f));
++    matrix.setScale(band, band);
++    matrix.postTranslate(p * band, 0);
++    tint.setLocalMatrix(matrix);
++    float[] advances = style.advances;
++    // Apply the same offsets in both passes. Never split shaped text into UTF-16 units.
++    for (int pass = 0; pass < 2; pass++) {
++      boolean outline = pass == 0;
++      text.setStyle(outline ? Paint.Style.STROKE : Paint.Style.FILL);
++      text.setStrokeWidth(size * (style.hasFrame() ? 0.068f : 0.11f));
++      text.setColor(outline ? 0xff16142c : Color.WHITE);
++      text.setAlpha(outline ? alpha * 4 / 5 : alpha);
++      text.setShader(outline ? null : tint);
++      if (advances == null) {
++        canvas.drawText(value, x, y, text);
++      } else {
++        float left = x;
++        for (int i = 0; i < advances.length; i++) {
++          float phase = (p * (advances.length + 2f) - i) / 3f;
++          float lift = pulse(phase) * size * (effect == Effect.WAVE ? 0.21f : 0.13f);
++          canvas.drawText(value, i, i + 1, left, y - lift, text);
++          left += advances[i];
++        }
++      }
++    }
++    text.setShader(null);
++    text.setColor(original);
++    canvas.restoreToCount(saved);
++  }
++
++  void drawAccent(Canvas canvas, RichDanmakuStyle style, Path frame, float w, float s,
++      int alpha, float p) {
++    Effect effect = style.effect;
++    int a = (int) (alpha * pulse(p));
++    float y = s * 0.61f;
++    float x = w * p;
++    ink.setStyle(Paint.Style.FILL);
++    ink.setStrokeWidth(Math.max(1f, 0.045f * s));
++    if (effect == Effect.CRYSTAL || effect == Effect.ARC) {
++      if (style.hasFrame()) {
++        if (effect == Effect.CRYSTAL) {
++          int save = canvas.save();
++          canvas.clipPath(frame);
++          ink.setColor(Color.WHITE);
++          ink.setAlpha(a / 3);
++          ink.setStrokeWidth(0.34f * s);
++          canvas.drawLine(x - s, s, x, -s, ink);
++          ink.setStrokeWidth(0.08f * s);
++          canvas.drawLine(x - 0.59f * s, s, x + 0.41f * s, -s, ink);
++          canvas.restoreToCount(save);
++        }
++        matrix.setScale(w, w);
++        matrix.postTranslate(x, 0f);
++        aurora.setLocalMatrix(matrix);
++        ink.setShader(aurora);
++        ink.setStyle(Paint.Style.STROKE);
++        ink.setStrokeWidth(s * 0.075f);
++        ink.setAlpha(a);
++        canvas.drawPath(frame, ink);
++        ink.setShader(null);
++        ink.setStyle(Paint.Style.FILL);
++      }
++      if (effect == Effect.ARC) {
++        ink.setColor(0xff78ffff);
++        ink.setAlpha(a);
++        ink.setStrokeWidth(s * 0.05f);
++        canvas.drawLine(Math.max(0f, x - s), y, x, y, ink);
++        canvas.drawLine(w - x, -y, Math.min(w, w - x + s), -y, ink);
++      }
++      star(canvas, x, y, s * 0.18f, a);
++      star(canvas, w - x, -y, s * 0.13f, a);
++    } else if (effect == Effect.STARS || effect == Effect.EMBERS) {
++      for (int i = 0; i < 6; i++) {
++        float t = (p + i * 0.17f) % 1f;
++        int light = (int) (a * pulse(t));
++        if (effect == Effect.STARS) {
++          star(canvas, t * w, (i % 2 == 0 ? y : -y), s * (0.08f + 0.09f * pulse(t)), light);
++        } else {
++          ink.setColor(i % 2 == 0 ? 0xffff8744 : 0xffffda71);
++          ink.setAlpha(light);
++          float dx = (i + 0.25f) * w / 6f + t * s * 0.36f;
++          canvas.drawCircle(dx, y * (1f - 2f * t), s * 0.084f * (1f - t), ink);
++        }
++      }
++    } else if (effect == Effect.IMPACT) {
++      ink.setColor(0xffffb764);
++      ink.setStyle(Paint.Style.STROKE);
++      ink.setAlpha(a);
++      float r = w * (0.1f + 0.39f * p);
++      canvas.drawOval(w / 2f - r, -y * p, w / 2f + r, y * p, ink);
++      ink.setStyle(Paint.Style.FILL);
++      star(canvas, w / 2f - r, -y * 0.75f, s * 0.15f, a);
++      star(canvas, w / 2f + r, y * 0.75f, s * 0.15f, a);
++    } else if (effect == Effect.METEOR) {
++      float head = w - x;
++      for (int i = 0; i < 9; i++) {
++        ink.setColor(0xff6beaff);
++        ink.setAlpha(a * (9 - i) / 9);
++        float dx = head + i * s * 0.18f;
++        canvas.drawLine(dx, y, dx + s * 0.18f, y, ink);
++      }
++      star(canvas, head, y, s * 0.17f, a);
++    }
++  }
++
++  private void star(Canvas canvas, float x, float y, float r, int alpha) {
++    ink.setColor(0xfffff6d4);
++    ink.setAlpha(alpha);
++    ink.setStrokeWidth(Math.max(1f, r * 0.32f));
++    canvas.drawLine(x - r, y, x + r, y, ink);
++    canvas.drawLine(x, y - r, x, y + r, ink);
++  }
++}
+diff --git a/libraries/ui_danmaku/src/main/java/androidx/media3/ui/danmaku/RichDanmakuPreview.java b/libraries/ui_danmaku/src/main/java/androidx/media3/ui/danmaku/RichDanmakuPreview.java
+new file mode 100644
+--- /dev/null
++++ b/libraries/ui_danmaku/src/main/java/androidx/media3/ui/danmaku/RichDanmakuPreview.java
+@@ -0,0 +1,101 @@
++/*
++ * Copyright (C) 2026 WebHTV contributors
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ *
++ */
++package androidx.media3.ui.danmaku;
++
++import android.content.Context;
++import android.graphics.Canvas;
++import android.graphics.Paint;
++import android.os.SystemClock;
++import android.util.AttributeSet;
++import android.view.View;
++
++/** Compact, local-only sample. It never creates a player, playback clock, or worker thread. */
++public final class RichDanmakuPreview extends View {
++  private final RichDanmakuRenderer renderer = new RichDanmakuRenderer();
++  private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
++  private final RichDanmakuStyle[] rows = new RichDanmakuStyle[2];
++  private final float[] widths = new float[2];
++  private DanmakuConfig config = DanmakuConfig.DEFAULT;
++  private float size;
++  private long startMs;
++  private boolean animate;
++
++  public RichDanmakuPreview(Context context, AttributeSet attrs) {
++    super(context, attrs);
++  }
++
++  public void setSamples(DanmakuConfig config, String headline, String reply) {
++    boolean enabled = DanmakuView.motionEnabled(getContext())
++        && config.richStyleStrength != DanmakuConfig.RICH_STRENGTH_STATIC;
++    if (rows[0] != null && animate == enabled && this.config.textBold == config.textBold
++        && this.config.typeface == config.typeface && this.config.richStyleRatio == config.richStyleRatio
++        && this.config.richStyleStrength == config.richStyleStrength
++        && rows[0].getText().equals(headline) && rows[1].getText().equals(reply)) {
++      return;
++    }
++    this.config = config;
++    animate = enabled;
++    startMs = SystemClock.uptimeMillis();
++    boolean prism = config.richStyleStrength == DanmakuConfig.RICH_STRENGTH_PRISM;
++    for (int i = 0; i < rows.length; i++) {
++      Danmaku d = new Danmaku(i == 0 ? headline : reply, 0, Danmaku.TYPE_SCROLL,
++          i == 0 ? 0xff55eef9 : 0xffffffff);
++      d.richRank = i == 0 ? 5 : 101;
++      rows[i] = RichDanmakuStyle.preview(d, config.richStyleRatio, prism);
++    }
++    measureSamples();
++    invalidate();
++  }
++
++  @Override
++  protected void onSizeChanged(int w, int h, int oldw, int oldh) {
++    measureSamples();
++  }
++
++  private void measureSamples() {
++    size = getHeight() * 0.235f;
++    if (size <= 0f) return;
++    paint.setTextSize(size);
++    paint.setFakeBoldText(config.textBold);
++    paint.setTypeface(config.typeface);
++    for (int i = 0; i < rows.length; i++) {
++      if (rows[i] != null) widths[i] = RichDanmakuRenderer.measure(paint, rows[i], size);
++    }
++  }
++
++  @Override
++  protected void onDraw(Canvas canvas) {
++    super.onDraw(canvas);
++    if (!config.richStyleEnabled || size <= 0f) return;
++    long elapsed = SystemClock.uptimeMillis() - startMs;
++    boolean enhanced = config.richStyleStrength >= DanmakuConfig.RICH_STRENGTH_ENHANCED;
++    for (int i = 0; i < rows.length; i++) {
++      if (rows[i] == null || widths[i] <= 0f) continue;
++      long cycle = (elapsed + 260L + i * 190L) % (enhanced ? 2100L : 2300L);
++      float window = enhanced ? 1000f : 1200f;
++      float progress = animate && cycle < window ? cycle / window : 0f;
++      float scale = Math.min(1f, getWidth() * 0.94f / widths[i]);
++      int save = canvas.save();
++      canvas.translate(getWidth() / 2f, getHeight() * (0.25f + 0.5f * i));
++      canvas.scale(scale, scale);
++      renderer.draw(canvas, rows[i], config, -widths[i] / 2f, 0, widths[i], size,
++          0xffffffff, 255, progress, enhanced && animate);
++      canvas.restoreToCount(save);
++    }
++    if (animate && isShown() && getWindowVisibility() == VISIBLE) postInvalidateDelayed(33L);
++  }
++}

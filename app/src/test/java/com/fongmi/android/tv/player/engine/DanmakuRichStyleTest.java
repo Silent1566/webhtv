@@ -56,6 +56,238 @@ public final class DanmakuRichStyleTest {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void prismAnimatesWhiteTextWithoutChangingSourceOrTrack() throws Exception {
+        DanmakuView view = view();
+        try {
+            DanmakuConfig.Builder config = new DanmakuConfig.Builder().setTextSizeSp(30).setDurationMs(5000)
+                    .setScrollAreaRatio(1f).setRichStyleRatio(0).setRichStyleEnabled(true);
+            view.setConfig(config.setRichStyleStrength(2).build());
+            Danmaku item = comment("哈哈哈哈哈", 0xffffffff, 0);
+            view.sendNow(item);
+            float plain = width(item);
+            Bitmap before = frame(view, 1200);
+            capture("prism-before", before);
+            view.setConfig(config.setRichStyleStrength(3).build());
+            Bitmap after = frame(view, 1200);
+            capture("prism-after", after);
+            assertFalse("fourth tier must animate ordinary white comments without frames", before.sameAs(after));
+            assertEquals(plain, width(item), 0.01f);
+            RichDanmakuStyle style = ReflectionHelpers.getField(item, "richStyle");
+            assertNotNull(style);
+            assertFalse(style.hasFrame());
+            assertNull(style.getCount());
+            assertEquals("哈哈哈哈哈", item.text);
+            assertEquals(item.text, style.getText());
+            long start = Math.round(5000f * plain / (1280f + plain));
+            Bitmap moving = richFrame(view, item, start + 400, 0);
+            assertFalse(moving.sameAs(richFrame(view, item, start + 650, 0)));
+            assertTrue(moving.sameAs(richFrame(view, item, start + 400, 0)));
+            Bitmap still = richFrame(view, item, start + 400, 2);
+            ReflectionHelpers.setField(view, "recoverRichFrames", 45);
+            assertTrue(still.sameAs(richFrame(view, item, start + 400, 0)));
+            view.setConfig(config.setRichStyleStrength(2).build());
+            assertNull(ReflectionHelpers.getField(item, "richStyle"));
+            assertTrue(before.sameAs(frame(view, 1200)));
+        } finally {
+            view.release();
+        }
+    }
+
+    private static String effectOf(RichDanmakuStyle style) {
+        Object value = ReflectionHelpers.getField(style, "effect");
+        return value == null ? null : value.toString();
+    }
+
+    private static DanmakuConfig.Builder mixConfig() {
+        return new DanmakuConfig.Builder().setTextSizeSp(36).setDurationMs(6000)
+                .setRichStyleEnabled(true).setRichStyleRatio(0).setScrollAreaRatio(1f)
+                .setRichStyleStrength(DanmakuConfig.RICH_STRENGTH_PRISM).setPrismRandom(true);
+    }
+
+    @Test
+    public void mixMasksAreBoundedAndSurviveCopy() {
+        int all = DanmakuConfig.PRISM_ALL_EFFECTS;
+        assertEquals(0xfff, all);
+        assertFalse(DanmakuConfig.DEFAULT.prismRandom);
+        assertEquals(all, DanmakuConfig.DEFAULT.prismEffectMask);
+        for (int mask : new int[] {0, 1 << 24, -1}) {
+            assertEquals(all, mixConfig().setPrismEffectMask(mask).build().prismEffectMask);
+        }
+        DanmakuConfig copy = mixConfig().setPrismEffectMask(0x40000402).build().buildUpon().build();
+        assertTrue(copy.prismRandom);
+        assertEquals(0x402, copy.prismEffectMask);
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void mixSingleChoiceOverridesKeywordsAndMarkersOnActiveItems() {
+        String[] expected = {"AURORA", "STARS", "ARC", "EMBERS", "WAVE", "METEOR",
+                "CRYSTAL", "IMPACT", "FAN", "BEAT", "BUBBLES", "ORBIT"};
+        DanmakuView view = view();
+        try {
+            DanmakuConfig.Builder config = mixConfig();
+            view.setConfig(config.setPrismEffectMask(1).build());
+            Danmaku heart = comment("前方高能\u200A♡23", -1, 0);
+            Danmaku hot = comment("哈哈哈\u200A🔥8", -1, 0);
+            view.sendNow(heart);
+            view.sendNow(hot);
+            float width = width(heart);
+            for (int bit = 0; bit < expected.length; bit++) {
+                view.setConfig(config.setPrismEffectMask(1 << bit).build());
+                RichDanmakuStyle liked = ReflectionHelpers.getField(heart, "richStyle");
+                RichDanmakuStyle flame = ReflectionHelpers.getField(hot, "richStyle");
+                assertEquals(expected[bit], effectOf(liked));
+                assertEquals(expected[bit], effectOf(flame));
+                assertEquals("23", liked.getCount());
+                assertEquals("8", flame.getCount());
+                assertEquals(RichDanmakuStyle.STYLE_HOT, flame.getStyleType());
+                assertFalse(liked.hasFrame());
+                assertEquals(width, width(heart), 0.01f);
+            }
+            view.setConfig(config.setPrismRandom(false).build());
+            assertEquals("STARS", effectOf(ReflectionHelpers.getField(heart, "richStyle")));
+            assertEquals("EMBERS", effectOf(ReflectionHelpers.getField(hot, "richStyle")));
+            view.setConfig(config.setPrismRandom(true).setRichStyleStrength(2).build());
+            assertNull(effectOf(ReflectionHelpers.getField(hot, "richStyle")));
+        } finally {
+            view.release();
+        }
+    }
+
+    @Test
+    public void mixRepeatsUseOnlyTheSelectedSubsetAndRespectShaping() {
+        DanmakuConfig config = mixConfig().setPrismEffectMask((1 << 8) | (1 << 11)).build();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (int i = 0; i < 32; i++) {
+            Danmaku d = new Danmaku("哈哈哈", 850, Danmaku.TYPE_SCROLL, -1, 0f, Danmaku.POOL_NORMAL, "", i);
+            RichDanmakuStyle style = mixedStyle(d, config);
+            String selected = effectOf(style);
+            assertTrue("FAN".equals(selected) || "ORBIT".equals(selected));
+            assertEquals(selected, effectOf(mixedStyle(d, config)));
+            seen.add(selected);
+        }
+        assertEquals(2, seen.size());
+        assertNull(mixedStyle(new Danmaku("固定", 0, Danmaku.TYPE_TOP, -1), config));
+        assertNull(mixedStyle(comment("123456789012345678901234567890123", -1, 0), config));
+        DanmakuView view = view();
+        try {
+            view.setConfig(config.buildUpon().setPrismEffectMask(1 << 8).build());
+            Danmaku d = comment("哈哈👩‍🚀e\u0301", -1, 0);
+            view.sendNow(d);
+            RichDanmakuStyle shaped = ReflectionHelpers.getField(d, "richStyle");
+            assertEquals("FAN", effectOf(shaped));
+            assertEquals(d.text, shaped.getText());
+            assertNull(ReflectionHelpers.getField(shaped, "advances"));
+        } finally {
+            view.release();
+        }
+    }
+
+    private static RichDanmakuStyle mixedStyle(Danmaku d, DanmakuConfig config) {
+        return ReflectionHelpers.callStaticMethod(RichDanmakuStyle.class, "parse",
+                ReflectionHelpers.ClassParameter.from(Danmaku.class, d),
+                ReflectionHelpers.ClassParameter.from(int.class, config.richStyleRatio),
+                ReflectionHelpers.ClassParameter.from(boolean.class, true),
+                ReflectionHelpers.ClassParameter.from(int.class, config.prismEffectMask));
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void mixPreviewReactsToMaskChangesWithoutLeakingDisabledEffects() throws Exception {
+        androidx.media3.ui.danmaku.RichDanmakuPreview preview = new androidx.media3.ui.danmaku.RichDanmakuPreview(
+                RuntimeEnvironment.getApplication(), null);
+        preview.layout(0, 0, 640, 160);
+        DanmakuConfig.Builder config = mixConfig();
+        preview.setSamples(config.setPrismEffectMask(1 << 10).build(), "前方高能", "哈哈哈哈哈");
+        RichDanmakuStyle[] rows = ReflectionHelpers.getField(preview, "rows");
+        for (RichDanmakuStyle row : rows) assertEquals("BUBBLES", effectOf(row));
+        preview.setSamples(config.setPrismEffectMask((1 << 8) | (1 << 9)).build(), "前方高能", "哈哈哈哈哈");
+        rows = ReflectionHelpers.getField(preview, "rows");
+        assertEquals("FAN", effectOf(rows[0]));
+        assertEquals("BEAT", effectOf(rows[1]));
+        capture("mix-preview", drawPreview(preview));
+        preview.setSamples(config.setPrismRandom(false).build(), "前方高能", "哈哈哈哈哈");
+        rows = ReflectionHelpers.getField(preview, "rows");
+        assertEquals("ARC", effectOf(rows[0]));
+        assertEquals("WAVE", effectOf(rows[1]));
+    }
+
+    private static Bitmap drawPreview(android.view.View preview) {
+        Bitmap bitmap = Bitmap.createBitmap(640, 160, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(bitmap);
+        canvas.drawColor(0xff193247);
+        preview.draw(canvas);
+        return bitmap;
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void mixNewEffectsHaveDistinctMotionWithoutLeavingTheTrack() throws Exception {
+        String[] samples = {"折扇开合", "节拍来了", "泡泡上浮", "星环绕字"};
+        String[] effects = {"FAN", "BEAT", "BUBBLES", "ORBIT"};
+        for (int i = 0; i < samples.length; i++) {
+            DanmakuView view = view();
+            try {
+                view.setConfig(new DanmakuConfig.Builder().setTextSizeSp(50).setDurationMs(6000)
+                        .setRichStyleEnabled(true).setRichStyleRatio(0).setScrollAreaRatio(1f)
+                        .setRichStyleStrength(DanmakuConfig.RICH_STRENGTH_PRISM).build());
+                Danmaku d = comment(samples[i], -1, 0);
+                view.sendNow(d);
+                RichDanmakuStyle style = ReflectionHelpers.getField(d, "richStyle");
+                Object effect = ReflectionHelpers.getField(style, "effect");
+                assertEquals(samples[i], effects[i], effect.toString());
+                long start = Math.round(6000f * width(d) / (1280f + width(d)));
+                Bitmap a = richFrame(view, d, start + 245, 0);
+                Bitmap b = richFrame(view, d, start + 625, 0);
+                assertFalse(effects[i], a.sameAs(b));
+                assertTrue(effects[i], a.sameAs(richFrame(view, d, start + 245, 0)));
+                capture("mix-" + effects[i] + "-a", a);
+                capture("mix-" + effects[i] + "-b", b);
+            } finally {
+                view.release();
+            }
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void prismEffectsStayDeterministicAndKeepShapedTextIntact() throws Exception {
+        String[] messages = {"前方高能", "成都前来围观\u200A♡9", "好燃\u200A🔥12", "太帅了",
+                "哈哈哈哈", "彩色弹幕", "水晶", "哈哈👩‍🚀e\u0301", "普通白字"};
+        int[] colors = {0xff55eef9, 0xffff498a, 0xffff7700, -1, -1, 0xffff9955, 0xffff77bb, -1, -1};
+        String[] expected = {"ARC", "STARS", "EMBERS", "IMPACT", "WAVE", "AURORA", "CRYSTAL", "WAVE", "METEOR"};
+        for (int i = 0; i < messages.length; i++) {
+            DanmakuView view = view();
+            try {
+                int ratio = i < 3 || i == 6 ? 100 : 0;
+                DanmakuConfig config = new DanmakuConfig.Builder().setTextSizeSp(50).setDurationMs(6000)
+                        .setRichStyleEnabled(true).setRichStyleRatio(ratio).setScrollAreaRatio(1f)
+                        .setRichStyleStrength(DanmakuConfig.RICH_STRENGTH_PRISM).build();
+                view.setConfig(config);
+                Danmaku item = comment(messages[i], colors[i], 0);
+                view.sendNow(item);
+                RichDanmakuStyle style = ReflectionHelpers.getField(item, "richStyle");
+                assertNotNull(messages[i], style);
+                Object effect = ReflectionHelpers.getField(style, "effect");
+                assertEquals(messages[i], expected[i], effect.toString());
+                assertEquals(i == 1 ? "9" : i == 2 ? "12" : null, style.getCount());
+                if (i == 7) assertNull(ReflectionHelpers.getField(style, "advances"));
+                if (i == 4) assertNotNull(ReflectionHelpers.getField(style, "advances"));
+                long t = Math.round(config.durationMs * width(item) / (1280f + width(item)));
+                Bitmap first = richFrame(view, item, t + 310, 0);
+                Bitmap second = richFrame(view, item, t + 620, 0);
+                assertFalse(messages[i], first.sameAs(second));
+                assertTrue(messages[i], first.sameAs(richFrame(view, item, t + 310, 0)));
+                capture("prism-" + i + "-a", first);
+                capture("prism-" + i + "-b", second);
+            } finally {
+                view.release();
+            }
+        }
+    }
+
+    @Test
     public void configClampsStrengthAndRatioToSupportedRange() {
         DanmakuConfig config = new DanmakuConfig.Builder()
                 .setRichStyleEnabled(true)
@@ -63,7 +295,7 @@ public final class DanmakuRichStyleTest {
                 .setRichStyleRatio(120)
                 .build();
         assertTrue(config.richStyleEnabled);
-        assertEquals(DanmakuConfig.RICH_STRENGTH_ENHANCED, config.richStyleStrength);
+        assertEquals(DanmakuConfig.RICH_STRENGTH_PRISM, config.richStyleStrength);
         assertEquals(100, config.richStyleRatio);
         DanmakuConfig copy = config.buildUpon().setRichStyleStrength(0).build();
         assertTrue(copy.richStyleEnabled);
