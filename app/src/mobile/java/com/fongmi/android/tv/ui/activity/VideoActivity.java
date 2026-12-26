@@ -165,6 +165,7 @@ import com.fongmi.android.tv.ui.base.ViewType;
 import com.fongmi.android.tv.ui.custom.CustomKeyDown;
 import com.fongmi.android.tv.ui.custom.CustomMovement;
 import com.fongmi.android.tv.ui.custom.CustomSeekView;
+import com.fongmi.android.tv.ui.custom.DetailMoreMenu;
 import com.fongmi.android.tv.ui.custom.IntroSkipUndo;
 import com.fongmi.android.tv.ui.helper.IntroSkipIdentityResolver;
 import com.fongmi.android.tv.ui.custom.PlayerOsdController;
@@ -1567,13 +1568,18 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     private void applySourceOnlyActionVisibility() {
         refreshMetadataContent();
         if (mTmdbHeaderView == null || mTmdbHeaderView.getHeaderRoot() == null) return;
-        View rematch = mTmdbHeaderView.getHeaderRoot().findViewById(R.id.tmdbRematch);
-        boolean available = metadataEligible() && mMetadataSession != null && mMetadataSession.isBound();
-        if (rematch != null) {
-            rematch.setVisibility(available || !runtimeSourceOnly ? View.VISIBLE : View.GONE);
-            rematch.setClickable(available || !runtimeSourceOnly);
-            rematch.setContentDescription(getString(R.string.metadata_match_action));
-        }
+        boolean available = isMetadataSessionBound();
+        mTmdbHeaderView.setActionVisibility(available || !runtimeSourceOnly, canSwitchPlaybackTheme());
+    }
+
+    private void showPlaybackMore(View anchor) {
+        boolean available = isMetadataSessionBound();
+        boolean canMatchSeason = !runtimeSourceOnly && mTmdbUIAdapter != null && mTmdbUIAdapter.isLoaded()
+                && mTmdbUIAdapter.hasSeasonOptions();
+        DetailMoreMenu.show(anchor, isTmdbPlaybackLightTheme(),
+                available || !runtimeSourceOnly ? DetailMoreMenu.match(available, this::showMetadataMatch) : null,
+                canMatchSeason ? DetailMoreMenu.season(this::showManualTmdbSeasonDialog) : null,
+                canSwitchPlaybackTheme() ? DetailMoreMenu.theme(isFusionLightTheme(), this::cycleFusionTheme) : null);
     }
 
     private boolean isTmdbSourceEnabled() {
@@ -9959,6 +9965,8 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         mTmdbHeaderView.setMetadataRatingsOwned(this::isMetadataSessionBound);
         mTmdbHeaderView.setDetailThemeMode(getFusionDetailThemeMode());
         mTmdbHeaderView.inflate();
+        mTmdbHeaderView.getHeaderRoot().findViewById(R.id.tmdbMore).setOnClickListener(this::showPlaybackMore);
+        updateFusionThemeButtonVisibility();
         mTmdbHeaderView.setActionListener(new com.fongmi.android.tv.ui.custom.TmdbHeaderView.ActionListener() {
             @Override
             public void onChangeSource() {
@@ -10173,7 +10181,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
 
     private void applyFusionPlayerBelowSpacing() {
         if (!isRuntimeFusionMode() || mTmdbHeaderView == null || mTmdbHeaderView.getHeaderRoot() == null) return;
-        View actions = mTmdbHeaderView.getHeaderRoot().findViewById(R.id.tmdbActionsScroll);
+        View actions = mTmdbHeaderView.getHeaderRoot().findViewById(R.id.tmdbActionsContainer);
         if (actions == null || !(actions.getLayoutParams() instanceof ViewGroup.MarginLayoutParams params)) return;
         params.topMargin = 0;
         actions.setLayoutParams(params);
@@ -10280,10 +10288,13 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         updateFusionThemeButtonVisibility();
     }
 
+    private boolean canSwitchPlaybackTheme() {
+        return DetailThemeVisibility.showFusionThemeButton(isRuntimeFusionMode(), isFullscreen(), isInPictureInPictureMode());
+    }
+
     private void updateFusionThemeButtonVisibility() {
-        if (mFusionThemeButton == null) return;
-        boolean show = DetailThemeVisibility.showFusionThemeButton(isRuntimeFusionMode(), isFullscreen(), isInPictureInPictureMode());
-        mFusionThemeButton.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (mTmdbHeaderView == null || mTmdbHeaderView.getHeaderRoot() == null) return;
+        mTmdbHeaderView.setActionVisibility(isMetadataSessionBound() || !runtimeSourceOnly, canSwitchPlaybackTheme());
     }
 
     private String fusionThemeLabel() {
