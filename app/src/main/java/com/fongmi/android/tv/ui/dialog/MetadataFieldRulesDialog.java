@@ -373,13 +373,7 @@ public final class MetadataFieldRulesDialog {
 
     private int dp(int value) { return Math.round(value * activity.getResources().getDisplayMetrics().density); }
     private String sourceName(Origin origin) {
-        return activity.getString(switch (origin) {
-            case TMDB -> R.string.metadata_match_source_tmdb;
-            case DOUBAN -> R.string.metadata_match_source_douban;
-            case BANGUMI -> R.string.metadata_match_source_bangumi;
-            case IMDB -> R.string.metadata_rating_imdb;
-            case SOURCE -> R.string.metadata_fields_source;
-        });
+        return com.fongmi.android.tv.ui.helper.MetadataRatingPresentation.label(activity, origin);
     }
     private int fieldLabel(Field value) {
         return switch (value) {

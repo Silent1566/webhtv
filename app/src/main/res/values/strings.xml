@@ -145,6 +145,12 @@
     <string name="danmaku_color_colorful">Colorful</string>
     <string name="danmaku_color_gradient">Gradient</string>
     <string name="danmaku_color_override_hint">Original colors will be ignored</string>
+    <string name="danmaku_rich_style">Rich styles</string>
+    <string name="danmaku_rich_style_strength">Style strength</string>
+    <string name="danmaku_rich_style_strength_static">Static</string>
+    <string name="danmaku_rich_style_strength_local">Local motion</string>
+    <string name="danmaku_rich_style_strength_enhanced">Enhanced</string>
+    <string name="danmaku_rich_style_ratio">Framed ratio</string>
     <string name="danmaku_auto">Auto</string>
     <string name="danmaku_duration">Scroll duration</string>
     <string name="danmaku_fixed_duration">Fixed duration</string>
@@ -325,6 +331,25 @@
     <string name="setting_intro_skip_kinds">Segments to skip</string>
     <string name="intro_skip_kinds_none">None</string>
     <string name="intro_skip_kinds_all">All</string>
+    <string name="setting_intro_skip_sources">Segment sources</string>
+    <string name="intro_skip_sources_summary">Customized: %1$d/%2$d</string>
+    <string name="intro_skip_sources_global">Global priority</string>
+    <string name="intro_skip_sources_ids">IntroDB needs an IMDb ID, season and episode. TheIntroDB and TODB need a TMDB ID.</string>
+    <string name="intro_skip_sources_hint">Check a segment to set its own priority. Uncheck it to follow the global order.</string>
+    <string name="intro_skip_sources_customize">Customize %1$s</string>
+    <string name="intro_skip_sources_inherit">Global: %1$s</string>
+    <string name="intro_skip_sources_off">All sources off</string>
+    <string name="intro_skip_sources_blocked">%1$s (off globally)</string>
+    <string name="intro_skip_sources_up">Move up</string>
+    <string name="intro_skip_sources_down">Move down</string>
+    <string name="intro_skip_sources_reset">Reset all sources</string>
+    <string name="setting_intro_skip_highlights">Show segments on timeline</string>
+    <string name="setting_intro_skip_colors">Segment colors</string>
+    <string name="setting_intro_skip_undo">Undo auto-skip (5 s)</string>
+    <string name="intro_skip_reset_colors">Reset colors</string>
+    <string name="intro_skip_edit_colors">Edit</string>
+    <string name="intro_skip_undo_action">Skipped %1$s  ·  Undo</string>
+    <string name="intro_skip_undo_remote">Skipped %1$s  ·  OK to undo</string>
     <!-- Shown after an automatic skip; %1$s is the segment type -->
     <string name="intro_skip_notice_seeked">Skipped %1$s</string>
     <string name="intro_skip_notice_ended">Skipped %1$s, going to the next episode</string>
@@ -1182,6 +1207,7 @@
     <string name="backup_success">Backup successful</string>
     <string name="backup_fail">Backup failed</string>
     <string name="backup_permission_denied">Storage permission is required to back up or restore data</string>
+    <string name="backup_delete_fail">Failed to delete backup</string>
 
     <!-- Device Sync -->
     <string name="device_select">Select devices</string>
@@ -2416,11 +2442,13 @@
     <string name="dialog_tmdb_image_host_label">TMDB image route</string>
     <string name="dialog_tmdb_image_host_hint">For example https://images.tmdb.org</string>
     <string name="dialog_tmdb_section_data">Data source</string>
-    <string name="dialog_tmdb_section_ratings">Ratings</string>
     <string name="dialog_tmdb_section_rules">Source rules</string>
-    <string name="dialog_omdb_api_key_label">OMDb API Key (Optional, for IMDB ratings)</string>
+    <string name="dialog_omdb_api_key_label">Optional. Adds missing IMDb, Rotten Tomatoes and Metacritic ratings.</string>
     <string name="dialog_omdb_api_key_hint">Enter OMDb API Key</string>
     <string name="dialog_omdb_api_key_tip">Get free API Key (1000/day): https://www.omdbapi.com/apikey.aspx</string>
+    <string name="dialog_mdblist_api_key_label">Optional. Fetches ratings from multiple platforms.</string>
+    <string name="dialog_mdblist_api_key_hint">Enter MDBList API Key</string>
+    <string name="dialog_mdblist_api_key_tip">Get free API Key (1000/day): https://mdblist.com/preferences/</string>
     <string name="dialog_tmdb_enable_label">Enable TMDB metadata</string>
     <string name="dialog_tmdb_enable_tip">This dialog only configures TMDB data, language, image host, and source rules. Detail page mode controls whether TMDB is used.</string>
     <string name="dialog_tmdb_enabled_sites_label">Enabled sources</string>

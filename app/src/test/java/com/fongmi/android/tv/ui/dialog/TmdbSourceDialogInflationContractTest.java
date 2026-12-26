@@ -12,6 +12,14 @@ import static org.junit.Assert.assertTrue;
 public class TmdbSourceDialogInflationContractTest {
 
     @Test
+    public void tmdbDialogNoLongerOwnsTheRatingKeyEditors() throws Exception {
+        String layout = read(sourcePath().resolve(Path.of("..", "..", "main", "res", "layout", "dialog_tmdb_source.xml")));
+        assertFalse(layout.contains("omdbApiKeyInput"));
+        assertFalse(layout.contains("mdblistApiKeyInput"));
+        assertFalse(layout.contains("dialog_tmdb_section_ratings"));
+    }
+
+    @Test
     public void materialButtonLabelsAreAppliedAfterInflation() throws Exception {
         String layout = read(sourcePath().resolve(Path.of("..", "..", "main", "res", "layout", "dialog_tmdb_source.xml")));
         String source = read(sourcePath().resolve(Path.of("com", "fongmi", "android", "tv", "ui", "dialog", "TmdbSourceDialog.java")));
@@ -44,7 +52,7 @@ public class TmdbSourceDialogInflationContractTest {
         assertTrue(source.contains("wireRouteDpadFocus(imageHostInput, imageOptionLabels(),\n"
                 + "                activity.getString(R.string.dialog_tmdb_image_host_label),\n"
                 + "                isCustomVisible(apiCustomInput) ? apiCustomInput : apiHostInput,\n"
-                + "                isCustomVisible(imageCustomInput) ? imageCustomInput : omdbApiKeyInput)"));
+                + "                isCustomVisible(imageCustomInput) ? imageCustomInput : ruleInput)"));
         assertTrue("route focus wiring must preserve the route activation key handler",
                 source.indexOf("wireRouteDpadFocus(apiHostInput", source.indexOf("private void wireConfigDialogFocus")) > 0);
         assertTrue(source.contains("showRoutePicker(input, labels, title)"));
@@ -76,7 +84,7 @@ public class TmdbSourceDialogInflationContractTest {
         assertTrue(source.contains("customInput.post(() -> {"));
         assertTrue("custom inputs must join the D-pad focus chain",
                 source.contains("wireTextDpadFocus(apiCustomInput, apiHostInput, imageHostInput, null, null)"));
-        assertTrue(source.contains("wireTextDpadFocus(imageCustomInput, imageHostInput, omdbApiKeyInput, null, null)"));
+        assertTrue(source.contains("wireTextDpadFocus(imageCustomInput, imageHostInput, ruleInput, null, null)"));
         assertTrue("saved custom route must be normalized through TmdbProxy",
                 source.contains("isApiCustomMode()"));
         assertTrue(source.contains("isImageCustomMode()"));

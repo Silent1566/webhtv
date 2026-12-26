@@ -8,13 +8,15 @@ import android.view.View;
 import androidx.viewbinding.ViewBinding;
 
 import com.fongmi.android.tv.R;
+import com.fongmi.android.tv.bean.TmdbConfig;
 import com.fongmi.android.tv.databinding.ActivitySettingTmdbBinding;
 import com.fongmi.android.tv.event.RefreshEvent;
 import com.fongmi.android.tv.metadata.MetadataPreferences;
 import com.fongmi.android.tv.setting.Setting;
 import com.fongmi.android.tv.ui.base.BaseActivity;
-import com.fongmi.android.tv.ui.dialog.TmdbSourceDialog;
 import com.fongmi.android.tv.ui.dialog.MetadataFieldRulesDialog;
+import com.fongmi.android.tv.ui.dialog.RatingApiKeyDialog;
+import com.fongmi.android.tv.ui.dialog.TmdbSourceDialog;
 
 public class SettingTmdbActivity extends BaseActivity {
 
@@ -47,6 +49,8 @@ public class SettingTmdbActivity extends BaseActivity {
         mBinding.metadataTerms.setOnClickListener(v -> new androidx.appcompat.app.AlertDialog.Builder(this).setTitle(R.string.metadata_enrichment_terms).setMessage(R.string.metadata_enrichment_terms_body).setPositiveButton(android.R.string.ok, null).show());
         mBinding.metadataFieldRules.setOnClickListener(v -> MetadataFieldRulesDialog.show(this));
         mBinding.tmdbSource.setOnClickListener(this::setTmdbSource);
+        mBinding.omdbApiKey.setOnClickListener(v -> RatingApiKeyDialog.OMDB.show(this, this::setText));
+        mBinding.mdblistApiKey.setOnClickListener(v -> RatingApiKeyDialog.MDBLIST.show(this, this::setText));
         mBinding.tmdbMatchMode.setOnClickListener(this::setTmdbMatchMode);
         mBinding.historyAggregation.setOnClickListener(this::setHistoryAggregation);
     }
@@ -65,10 +69,13 @@ public class SettingTmdbActivity extends BaseActivity {
         mBinding.metadataFieldRules.setNextFocusDownId(enabled ? R.id.metadataWikidata : R.id.metadataTerms);
         mBinding.metadataTerms.setNextFocusUpId(enabled ? R.id.metadataWikidata : R.id.metadataFieldRules);
         mBinding.tmdbSource.setNextFocusUpId(R.id.metadataTerms);
-        mBinding.tmdbMatchMode.setNextFocusDownId(Setting.isTmdbReady() ? R.id.historyAggregation : R.id.tmdbMatchMode);
-        mBinding.tmdbSourceText.setText(getString(Setting.isTmdbReady() ? R.string.setting_configured : R.string.setting_unconfigured));
+        TmdbConfig config = TmdbConfig.objectFrom(Setting.getTmdbConfig());
+        mBinding.tmdbMatchMode.setNextFocusDownId(config.isReady() ? R.id.historyAggregation : R.id.tmdbMatchMode);
+        mBinding.tmdbSourceText.setText(config.isReady() ? R.string.setting_configured : R.string.setting_unconfigured);
+        mBinding.omdbApiKeyText.setText(RatingApiKeyDialog.OMDB.status(config));
+        mBinding.mdblistApiKeyText.setText(RatingApiKeyDialog.MDBLIST.status(config));
         mBinding.tmdbMatchModeText.setText((tmdbMatchMode = getResources().getStringArray(R.array.select_tmdb_match_mode))[Setting.getTmdbMatchMode()]);
-        mBinding.historyAggregation.setVisibility(Setting.isTmdbReady() ? View.VISIBLE : View.GONE);
+        mBinding.historyAggregation.setVisibility(config.isReady() ? View.VISIBLE : View.GONE);
         mBinding.historyAggregationText.setText(getSwitch(Setting.isHistoryAggregationByTmdb()));
     }
 

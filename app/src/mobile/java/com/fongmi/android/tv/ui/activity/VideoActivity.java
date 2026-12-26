@@ -165,6 +165,8 @@ import com.fongmi.android.tv.ui.base.ViewType;
 import com.fongmi.android.tv.ui.custom.CustomKeyDown;
 import com.fongmi.android.tv.ui.custom.CustomMovement;
 import com.fongmi.android.tv.ui.custom.CustomSeekView;
+import com.fongmi.android.tv.ui.custom.IntroSkipUndo;
+import com.fongmi.android.tv.ui.helper.IntroSkipIdentityResolver;
 import com.fongmi.android.tv.ui.custom.PlayerOsdController;
 import com.fongmi.android.tv.ui.custom.SpaceItemDecoration;
 import com.fongmi.android.tv.ui.custom.VerticalPageSwitcher;
@@ -452,6 +454,8 @@ private int mAudioBackgroundRandomNonce;
     private String mDetailArea;
     private String mDetailTypeName;
     private final VodArtworkState mPlaybackArtwork = new VodArtworkState();
+    private int mExpectedPlayerTaskId;
+    private boolean mPendingPlayerDirect;
     private Map<String, View> mActionButtons;
     private final List<View> mCustomActionViews = new ArrayList<>();
     private HorizontalScrollView mCustomLeftButtons;
@@ -465,6 +469,9 @@ private int mAudioBackgroundRandomNonce;
     private VodPlayerUiController mPlayerUi;
     private PlayerOsdController mOsd;
     private final IntroSkipPlayback mIntroSkipPlayback = new IntroSkipPlayback();
+    private final IntroSkipUndo introSkipUndo = new IntroSkipUndo(this);
+    private final IntroSkipIdentityResolver mIntroSkipIdentity = IntroSkipIdentityResolver.createDefault();
+    private TmdbBundle mDirectIntroSkipSourceBundle;
     private final SubtitlePlaybackSession subtitlePlaybackSession = new SubtitlePlaybackSession(this);
     private androidx.appcompat.app.AlertDialog mIntroSkipConfirmDialog;
     private ValueAnimator mAnimator;
@@ -1976,6 +1983,18 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
             return true;
         });
         mIntroSkipPlayback.setSkipNoticeListener(IntroSkipKinds::notifySkipped);
+        mIntroSkipPlayback.setUndoListener((segment, undo) -> {
+            if (!hasWindowFocus() || !isOwner()) return false;
+            PlayerManager owner = player();
+            return introSkipUndo.show(IntroSkipKinds.name(segment), () -> {
+                if (!isFinishing() && !isDestroyed() && isOwner() && player() == owner) undo.run();
+            });
+        });
+        mIntroSkipPlayback.setResetListener(() -> {
+            introSkipUndo.dismiss();
+            if (mBinding != null && !isDestroyed() && getSeekView() != null)
+                getSeekView().setIntroSkipTimeline(mIntroSkipPlayback.getPlan(), 0, 0);
+        });
         mIntroSkipPlayback.setSkipConfirmDismisser(this::dismissIntroSkipConfirm);
     }
 
@@ -2785,6 +2804,9 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         resetMetadata();
         if (isOriginSession()) { mOrigin.requestDetail(); return; }
         invalidateAutoDanmaku();
+        onSpeedEnd();
+        mExpectedPlayerTaskId = 0;
+        mPendingDetailVod = null;
         mPendingPlayerResult = null;
         detailStartTime = System.currentTimeMillis();
         detailHealthRecorded = false;
@@ -2794,6 +2816,8 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         // 变回「先整页转一次、再在播放器窗口里转一次」的两层加载。
         if (!shouldRevealShellWhileLoading()) mBinding.progressLayout.showProgress();
         prefetchDirectTmdbDetail();
+        boolean preservePlayback = mRestoringConfigurationPlayback && service() != null && !player().isEmpty();
+        if (!preservePlayback) mViewModel.stopPlayer();
         mViewModel.detailContent(getKey(), getId(), refresh);
     }
 
@@ -3065,6 +3089,8 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         invalidateVodRequests();
         invalidateAutoDanmaku();
         revealManualSearch = false;
+        mExpectedPlayerTaskId = 0;
+        mViewModel.stopPlayer();
         if (!isAutoMode()) mViewModel.stopSearch();
         saveHistory();
         if (mViewModel != null) mViewModel.cancelPlayerContent();
@@ -3096,6 +3122,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     }
 
     private void setDetail(Result result) {
+        if (result == null || isFinishing() || isDestroyed()) return;
         long cost = System.currentTimeMillis() - detailStartTime;
         SpiderDebug.log("video-flow", "detail finish cost=%dms empty=%s msg=%s", cost, result.getList().isEmpty(), result.getMsg());
         recordDetailHealth(result, cost);
@@ -3170,6 +3197,8 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         TmdbConfig tmdbConfig = TmdbConfig.effectiveCurrent();
         TmdbSourcePayload sourcePayload = TmdbSourcePayloadParser.parse(item.getTmdb());
         TmdbBundle sourceBundle = TmdbSourceAdapter.toBundle(sourcePayload, item, tmdbConfig);
+        mIntroSkipIdentity.reset();
+        mDirectIntroSkipSourceBundle = sourceBundle;
         if (mMetadataSession != null && sourceBundle != null) mMetadataSession.updateTmdb(TmdbMetadataProvider.fromBundle(sourceBundle), sourceBundle.item(), sourceBundle.detail());
         TmdbSourceState sourceState = TmdbSourceAvailability.classify(item, sourcePayload, sourceBundle);
         DetailRuntimeModePolicy.Decision decision = DetailRuntimeModePolicy.resolve(new DetailRuntimeModePolicy.Input(
@@ -3197,6 +3226,8 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
             scheduleTmdbDetailFallback();
         } else {
             cancelTmdbDetailFallback();
+            // 排除站点或缺少凭据且没有可展示的内嵌资料时，不会触发匹配失败回调。
+            if (runtimeSourceOnly) enterNativeDetailFallback();
             restoreDefaultVideoLayout();
             restoreFlagAndEpisodeFromTmdb();
             setNativeDetailInfoVisible(true);
@@ -3251,6 +3282,8 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
                     mTmdbUIAdapter.autoMatch(item.getName(), item, getSearchKeyword());
                 }
             }
+        } else {
+            requestDirectIntroSkipIdentityIfNeeded();
         }
     }
 
@@ -3537,16 +3570,12 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     private String metadataRatingText(DetailMetadata metadata) {
         StringBuilder text = new StringBuilder();
         for (DetailMetadata.Rating rating : metadata.ratings()) {
+            String formatted = com.fongmi.android.tv.ui.helper.MetadataRatingPresentation.formatValue(rating);
+            if (formatted.isEmpty()) continue;
             if (text.length() > 0) text.append("\n");
-            int label = switch (rating.source()) {
-                case TMDB -> R.string.metadata_match_source_tmdb;
-                case DOUBAN -> R.string.metadata_match_source_douban;
-                case BANGUMI -> R.string.metadata_match_source_bangumi;
-                    case IMDB -> R.string.metadata_rating_imdb;
-            };
-            text.append(getString(label)).append(" ")
-                    .append(java.math.BigDecimal.valueOf(rating.value()).stripTrailingZeros().toPlainString())
-                    .append("/").append(rating.scale());
+            text.append(com.fongmi.android.tv.ui.helper.MetadataRatingPresentation.shortLabel(rating.source()))
+                    .append(" ")
+                    .append(formatted);
         }
         return text.toString();
     }
@@ -3580,12 +3609,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     }
 
     private boolean matchesMetadataRatingSource(String label, DetailMetadata.RatingSource source) {
-        return switch (source) {
-            case TMDB -> "TMDB".equalsIgnoreCase(label);
-            case DOUBAN -> "豆瓣".equals(label) || "Douban".equalsIgnoreCase(label);
-            case BANGUMI -> "Bangumi".equalsIgnoreCase(label);
-            case IMDB -> "IMDB".equalsIgnoreCase(label);
-        };
+        return com.fongmi.android.tv.ui.helper.MetadataRatingPresentation.matchesLegacyLabel(label, source);
     }
 
     private void suppressMetadataRatingChip(View child, DetailMetadata metadata) {
@@ -3596,7 +3620,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
                 && group.getChildAt(0) instanceof TextView text) {
             label = text.getText().toString();
         }
-        if ("IMDB".equalsIgnoreCase(label) && isMetadataSessionBound()) {
+        if (isMetadataSessionBound() && com.fongmi.android.tv.ui.helper.MetadataRatingPresentation.isManagedLegacyLabel(label)) {
             int visibility = child.getVisibility();
             mMetadataRestore.add(() -> child.setVisibility(visibility));
             child.setVisibility(View.GONE);
@@ -3629,6 +3653,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         restoreMetadataViews();
         mMetadataOverlay = metadata;
         refreshMetadataContent();
+        if (!shouldLoadTmdbDetail() && mVod != null) requestDirectIntroSkipIdentityIfNeeded();
         if (metadata == null || !metadataEligible()) return;
         DetailMetadata display = metadata;
         StringBuilder other = new StringBuilder();
@@ -3661,7 +3686,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
             if (!display.directors().isEmpty()) summary += "\n" + getString(R.string.detail_director, display.directors());
             overlayMetadataText(root.findViewById(R.id.tmdbOverview), summary.trim());
             overlayMetadataText(root.findViewById(R.id.tmdbFusionOverview), summary.trim());
-            if (!rating.isEmpty()) {
+            if (!rating.isEmpty() || isMetadataSessionBound()) {
                 View fusion = root.findViewById(R.id.tmdbFusionInfoCard);
                 if (fusion != null && fusion.getVisibility() == View.VISIBLE) {
                     TextView subtitle = root.findViewById(R.id.tmdbFusionSubtitle);
@@ -3818,15 +3843,16 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         beginPlayerContentRequest(getKey(), playFlag, episode.getUrl());
         mPlaybackFlagKey = playbackFlagKey(flag);
         if (isOriginSession()) {
+            mExpectedPlayerTaskId = 0;
             if (!mOrigin.requestPlay(flag, episode)) {
                 invalidatePlayerContent();
                 showOriginError("原源会话已结束，请返回后重新打开");
                 return;
             }
-        } else if (prepared == null) {
-            mViewModel.playerContent(getKey(), playFlag, episode.getUrl(), applyHistoryPlayerKernel());
         } else {
-            mViewModel.playerContent(getKey(), playFlag, episode.getUrl(), applyHistoryPlayerKernel(), prepared);
+            if (prepared == null) mViewModel.playerContent(getKey(), playFlag, episode.getUrl(), applyHistoryPlayerKernel());
+            else mViewModel.playerContent(getKey(), playFlag, episode.getUrl(), applyHistoryPlayerKernel(), prepared);
+            mExpectedPlayerTaskId = mViewModel.getCurrentPlayerTaskId();
         }
         mBinding.control.title.setSelected(true);
         updateHistory(episode);
@@ -4221,13 +4247,29 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     }
 
     private void setPlayer(Result result) {
-        if (result == null) return;
-        boolean prepared = mVodEpisodeQueue.isApplying(result) || result == mApplyingOffsetPreloadResult;
-        if (prepared && (service() == null || !player().isCurrentVodResult(result))) return;
-        invalidateAutoDanmaku();
+        setPlayer(result, mImmersiveAudioResolved != null && result == mImmersiveAudioResolved.getResult());
+    }
+
+    // Only the original-site callback and the exact immersive launch result bypass SiteViewModel.
+    private void setPlayer(Result result, boolean direct) {
         if (result == null || isFinishing() || isDestroyed()) return;
+        boolean prepared = mVodEpisodeQueue.isApplying(result) || result == mApplyingOffsetPreloadResult;
+        if (prepared) {
+            if (service() == null || !player().isCurrentVodResult(result)) return;
+            if (mViewModel != null) {
+                int taskId = mViewModel.getCurrentPlayerTaskId();
+                if (taskId != 0 && result != mViewModel.getActivePlayerValue()) return;
+                // Queue and offset handoffs publish synchronously, without a getPlayer request.
+                mExpectedPlayerTaskId = taskId;
+            }
+        } else if (!direct && mViewModel != null) {
+            int taskId = mViewModel.getCurrentPlayerTaskId();
+            if (taskId != 0 && (mExpectedPlayerTaskId == 0 || mExpectedPlayerTaskId != taskId || result != mViewModel.getActivePlayerValue())) return;
+        }
+        invalidateAutoDanmaku();
         if (service() == null) {
             mPendingPlayerResult = result;
+            mPendingPlayerDirect = direct;
             return;
         }
         SpiderDebug.log("video-flow", "player finish cost=%dms useParse=%s multi=%s msg=%s", System.currentTimeMillis() - playerStartTime, result.shouldUseParse(), result.getUrl().isMulti(), result.getMsg());
@@ -4751,7 +4793,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         mBinding.quality.setVisibility(visible ? View.VISIBLE : View.GONE);
         PlayerButtonSetting.apply(mBinding.control.action.actionQuality, PlayerButtonSetting.QUALITY, visible);
         applyActionButtonVisibility();
-        updateActionQuality(mViewModel.getPlayer().getValue());
+        updateActionQuality(mViewModel.getActivePlayerValue());
         // 短剧 dock 的画质图标与 action 栏按钮同源。未 dock 时这个图标还在顶部栏里，
         // 此时置 VISIBLE 会让非短剧场景多出一个图标，所以只在已 dock 时同步。
         // dock 建立时会由 syncShortDramaControlLayout 用 mQualityVisible 补齐。
@@ -4777,7 +4819,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     }
 
     private void onQuality() {
-        Result result = mViewModel.getPlayer().getValue();
+        Result result = mViewModel.getActivePlayerValue();
         if (result == null || !result.getUrl().isMulti()) return;
         new WebHtvAlertDialogBuilder(this)
                 .setTitle(R.string.detail_quality)
@@ -6504,6 +6546,9 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
      */
     private void setOpeningEndingText() {
         if (mBinding == null || mHistory == null) return;
+        CustomSeekView seek = getSeekView();
+        if (seek != null) seek.setIntroSkipTimeline(mIntroSkipPlayback.getPlan(),
+                mHistory.getOpening(), mHistory.getEnding());
         mBinding.control.action.opening.setText(openingLabel());
         mBinding.control.action.ending.setText(endingLabel());
     }
@@ -6947,6 +6992,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
+        if (introSkipUndo.dispatchKeyEvent(event)) return true;
         if (dispatchDiscMenuKey(event)) return true;
         if (isVisible(mBinding.control.getRoot()) && PlayerControlFocusHelper.handleKey(mBinding.control.getRoot(), mBinding.control.play, event)) return true;
         return super.dispatchKeyEvent(event);
@@ -7963,7 +8009,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         if (mOrigin == null && OriginHistoryPlayback.hasPayload(getIntent())) {
             mOrigin = OriginHistoryPlayback.open(this, getIntent(), new OriginHistoryPlayback.Listener() {
                 @Override public void onOriginDetail(Vod vod) { setDetail(vod); }
-                @Override public void onOriginResult(Result result) { setPlayer(result); }
+                @Override public void onOriginResult(Result result) { setPlayer(result, true); }
                 @Override public void onOriginFallback(History history, String reason) {
                     mOriginFallbackPending = Setting.isGlobalHistoryEnabled();
                     mOriginFallbackHistory = history;
@@ -9232,7 +9278,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         }
         if (PlayerManager.RELOAD_PREPARED_REFUSED.equals(msg)) {
             if (player() != null && mViewModel != null && isOwner()
-                    && player().isCurrentVodResult(mViewModel.getPlayer().getValue())) {
+                    && player().isCurrentVodResult(mViewModel.getActivePlayerValue())) {
                 if (mHistory != null && player().getPlayer() != null) {
                     long pos = player().getPosition();
                     if (pos > 0) mHistory.setPosition(pos);
@@ -9253,7 +9299,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
 
     @Override
     protected void onReclaim() {
-        Result result = mViewModel.getPlayer().getValue();
+        Result result = mViewModel.getActivePlayerValue();
         if (result != null) setPlayer(result);
     }
 
@@ -9470,7 +9516,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
 
 
     private void requestIntroSkipPlan() {
-        if (!Setting.isIntroSkipEnabled() || player() == null) {
+        if (!Setting.shouldLoadIntroSkipPlan() || player() == null) {
             mIntroSkipPlayback.reset();
             setOpeningEndingText();
             return;
@@ -9478,7 +9524,10 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         IntroSkipService.Query query = buildIntroSkipQuery();
         // 切集后 plan 已被 reset，这里先刷一次，避免 query 拿不到时残留上一集的探测值
         setOpeningEndingText();
-        if (query == null) return;
+        if (query == null) {
+            if (!shouldLoadTmdbDetail()) requestDirectIntroSkipIdentityIfNeeded();
+            return;
+        }
         mIntroSkipPlayback.request(query, this::onIntroSkipPlanLoaded);
     }
 
@@ -9506,16 +9555,22 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
 
     private IntroSkipService.Query buildIntroSkipQuery(Episode episode, long duration) {
         TmdbItem item = getIntroSkipTmdbItem();
-        if (item == null || item.getTmdbId() <= 0) return null;
+        int tmdbId = item == null ? 0 : Math.max(0, item.getTmdbId());
+        String imdbId = getIntroSkipImdbId();
+        String mediaType = tmdbId > 0 ? item.getMediaType() : mIntroSkipIdentity.mediaType();
+        if (tmdbId <= 0 && TextUtils.isEmpty(imdbId)) return null;
         int season = 0;
         int number = 0;
-        if (item.isTv()) {
+        boolean tv = "tv".equalsIgnoreCase(mediaType) || (TextUtils.isEmpty(mediaType) && episode != null);
+        if (tv) {
             TmdbEpisode tmdbEpisode = episode == null ? null : episode.getTmdbEpisode();
-            season = tmdbEpisode == null ? 1 : tmdbEpisode.getSeasonNumber();
+            int sourceSeason = currentSourceSeasonNumber();
+            season = tmdbEpisode == null ? (sourceSeason >= 0 ? sourceSeason : 1) : tmdbEpisode.getSeasonNumber();
             number = tmdbEpisode == null ? (episode == null ? 0 : episode.getNumber()) : tmdbEpisode.getNumber();
             if (season < 0 || number <= 0) return null;
         }
-        return new IntroSkipService.Query(item.getTmdbId(), getIntroSkipImdbId(), item.getMediaType(), season, number, Math.max(0, duration));
+        IntroSkipService.Query query = new IntroSkipService.Query(tmdbId, imdbId, mediaType, season, number, Math.max(0, duration));
+        return query.hasLookupKey() ? query : null;
     }
 
     /**
@@ -9525,8 +9580,10 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     private void preloadAdjacentIntroSkipPlans() {
         if (!Setting.isIntroSkipEnabled()) return;
         TmdbItem item = getIntroSkipTmdbItem();
-        if (item == null || item.getTmdbId() <= 0 || !item.isTv()) return;
+        int tmdbId = item == null ? 0 : Math.max(0, item.getTmdbId());
         String imdbId = getIntroSkipImdbId();
+        String mediaType = tmdbId > 0 ? item.getMediaType() : mIntroSkipIdentity.mediaType();
+        if ((tmdbId <= 0 && TextUtils.isEmpty(imdbId)) || "movie".equalsIgnoreCase(mediaType)) return;
         Episode current = getEpisode();
         for (int offset : new int[]{1, -1}) {
             Episode neighbour = getAdjacentEpisode(offset);
@@ -9540,20 +9597,28 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
 
     private TmdbItem getIntroSkipTmdbItem() {
         TmdbItem item = mTmdbUIAdapter == null ? null : mTmdbUIAdapter.getTmdbItem();
-        return item == null ? getTmdbItem() : item;
+        if (item == null) item = getTmdbItem();
+        return item == null ? mIntroSkipIdentity.item() : item;
     }
 
     private String getIntroSkipImdbId() {
         JsonObject detail = mTmdbUIAdapter == null ? null : mTmdbUIAdapter.getTmdbDetail();
-        JsonObject externalIds = detail != null && detail.has("external_ids") && !detail.get("external_ids").isJsonNull()
-                ? detail.getAsJsonObject("external_ids") : null;
-        if (externalIds == null || !externalIds.has("imdb_id") || externalIds.get("imdb_id").isJsonNull()) return "";
-        return externalIds.get("imdb_id").getAsString();
+        String imdb = IntroSkipIdentityResolver.extractImdbId(detail);
+        return !imdb.isEmpty() ? imdb : mIntroSkipIdentity.imdbId();
+    }
+
+    private void requestDirectIntroSkipIdentityIfNeeded() {
+        if (!Setting.shouldLoadIntroSkipPlan() || shouldLoadTmdbDetail() || !metadataEligible() || mVod == null) return;
+        mIntroSkipIdentity.request(getKey(), getId(), mVod, getTmdbItem(), mDirectIntroSkipSourceBundle, () -> {
+            if (isFinishing() || isDestroyed()) return;
+            requestIntroSkipPlan();
+        });
     }
 
     @Subscribe(threadMode = ThreadMode.MAIN)
     public void onConfigEvent(ConfigEvent event) {
         if (isRedirect() || !event.isVod()) return;
+        mIntroSkipIdentity.reset();
         if (mTmdbUIAdapter != null) mTmdbUIAdapter.invalidateSubscription();
         if (mParseAdapter != null) mParseAdapter.reload();
         if (player() != null) player().dropStaleBundleDanmaku();
@@ -10232,10 +10297,12 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     }
 
     private boolean isTmdbPlaybackLightTheme() {
+        if (mTmdbFallbackToNative) return false;
         return mTmdbHeaderView == null ? isFusionLightTheme() : mTmdbHeaderView.isCurrentDetailLightTheme();
     }
 
     private int tmdbPlaybackControlColor(boolean light) {
+        if (mTmdbFallbackToNative) return Color.WHITE;
         if (mTmdbHeaderView != null) return mTmdbHeaderView.getFusionSectionTitleColor();
         return light ? 0xFF12202D : Color.WHITE;
     }
@@ -10317,10 +10384,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
 
     private void showNativeDetailFallback(Vod item) {
         cancelTmdbDetailFallback();
-        mTmdbFallbackToNative = true;
-        mTmdbContentLoaded = true;
-        hideTmdbHeader();
-        applyNativeFallbackWallpaperSurface();
+        enterNativeDetailFallback();
         restoreFlagAndEpisodeFromTmdb();
         updateEpisodeGroupVisibility();
         restoreDefaultVideoLayout();
@@ -10334,6 +10398,14 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         mBinding.progressLayout.showContent();
         loadNativePersonalRecommendations(item);
         hideProgress();
+    }
+
+    private void enterNativeDetailFallback() {
+        mTmdbFallbackToNative = true;
+        mTmdbContentLoaded = true;
+        hideTmdbHeader();
+        applyNativeFallbackWallpaperSurface();
+        applyTmdbPlaybackControlColors();
     }
 
     private void applyNativeFallbackWallpaperSurface() {
@@ -11177,7 +11249,10 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         if (!isServiceReady() || !isOwner() || isPlaybackExiting() || isFinishing() || isDestroyed()
                 || player().isReleased() || player().isEmpty() || !player().isPlaying()) return;
         PlayerManager manager = player();
-        long token = manager.beginTemporarySpeed(PlayerSetting.getSpeed());
+        float currentSpeed = manager.getSpeed();
+        long token = currentSpeed > PlayerSetting.getSpeed()
+                ? manager.beginTemporarySpeed(currentSpeed)
+                : manager.beginTemporarySpeed(PlayerSetting.getSpeed());
         if (token == 0) return;
         mTemporarySpeedManager = manager;
         mTemporarySpeedToken = token;
@@ -11364,6 +11439,12 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         AudioMiniSession.INSTANCE.clear(this);
         super.onResume();
         if(isTmdbSourceEnabled() && mTmdbUIAdapter!=null)mTmdbUIAdapter.refreshManualEpisodeMatches();
+        if (mIntroSkipPlayback.refreshSourceRules()) {
+            if (!shouldLoadTmdbDetail()) requestDirectIntroSkipIdentityIfNeeded();
+            requestIntroSkipPlan();
+        } else if (Setting.shouldLoadIntroSkipPlan() && !shouldLoadTmdbDetail() && mVod != null) {
+            requestDirectIntroSkipIdentityIfNeeded();
+        }
         republishPluginEpisodeContext();
         if (wasMini) updateAudioOnlyState();
         restoreContextWall();
@@ -11498,6 +11579,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     }
     @Override
     protected void onPause() {
+        introSkipUndo.dismiss();
         onSpeedEnd();
         if (isFinishing() && !isChangingConfigurations()) persistOriginProgress(true);
         super.onPause();
@@ -11521,6 +11603,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
             mDiscMenuPlayer = null;
         }
         invalidateShortDramaQueue("destroy");
+        mIntroSkipIdentity.reset();
         mIntroSkipPlayback.reset();
         cancelAiSeasonAnalysis(false);
         dismissKaraokeResultDialogForRecreation();
@@ -11992,7 +12075,7 @@ private boolean consumePendingPlaybackResult() {
         Result result = mPendingPlayerResult;
         if (result != null) {
             mPendingPlayerResult = null;
-            if (player().isEmpty()) setPlayer(result);
+            if (player().isEmpty()) setPlayer(result, mPendingPlayerDirect);
             consumed = true;
         }
         if (consumed && !player().isEmpty()) {

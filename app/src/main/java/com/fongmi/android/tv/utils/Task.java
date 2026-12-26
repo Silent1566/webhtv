@@ -24,19 +24,16 @@ import java.util.function.Consumer;
 
 public class Task {
 
-    private static final ListeningExecutorService executor = MoreExecutors.listeningDecorator(Executors.newFixedThreadPool(5));
-    private static final ListeningExecutorService largeExecutor = MoreExecutors.listeningDecorator(Executors.newFixedThreadPool(20));
+    private static final int CPU_COUNT = Math.max(2, Runtime.getRuntime().availableProcessors());
+    private static final ListeningExecutorService executor = MoreExecutors.listeningDecorator(newPool(Math.max(4, Math.min(6, CPU_COUNT + 1))));
+    private static final ListeningExecutorService largeExecutor = MoreExecutors.listeningDecorator(newPool(Math.max(12, Math.min(20, CPU_COUNT * 4))));
     private static final ListeningExecutorService loaderExecutor = MoreExecutors.listeningDecorator(Executors.newSingleThreadExecutor());
     private static final ListeningExecutorService recommendationExecutor = MoreExecutors.listeningDecorator(Executors.newFixedThreadPool(3));
-    private static final ThreadPoolExecutor searchPool = createSearchPool();
+    private static final ThreadPoolExecutor searchPool = newPool(20);
     private static final ListeningExecutorService searchExecutor = MoreExecutors.listeningDecorator(searchPool);
     private static final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
 
-    private static ThreadPoolExecutor createSearchPool() {
-        return createSearchPool(20);
-    }
-
-    private static ThreadPoolExecutor createSearchPool(int threads) {
+    private static ThreadPoolExecutor newPool(int threads) {
         ThreadPoolExecutor pool = new ThreadPoolExecutor(threads, threads, 60L, TimeUnit.SECONDS, new LinkedBlockingQueue<>());
         pool.allowCoreThreadTimeOut(true);
         return pool;
@@ -67,7 +64,7 @@ public class Task {
     }
 
     public static ListeningExecutorService newSearchExecutor(int threads) {
-        return MoreExecutors.listeningDecorator(createSearchPool(Math.max(1, threads)));
+        return MoreExecutors.listeningDecorator(newPool(Math.max(1, threads)));
     }
 
     public static void applySearchThread(int threads) {

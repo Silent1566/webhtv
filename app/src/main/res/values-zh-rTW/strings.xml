@@ -138,6 +138,12 @@
     <string name="danmaku_projection_offset_y">投影垂直偏移</string>
     <string name="danmaku_projection_transparency">投影透明度</string>
     <string name="danmaku_color_mode">顏色模式</string>
+    <string name="danmaku_rich_style">特效彈幕</string>
+    <string name="danmaku_rich_style_strength">樣式強度</string>
+    <string name="danmaku_rich_style_strength_static">靜態</string>
+    <string name="danmaku_rich_style_strength_local">局部微動</string>
+    <string name="danmaku_rich_style_strength_enhanced">流光增強</string>
+    <string name="danmaku_rich_style_ratio">帶框比例</string>
     <string name="danmaku_color_default">原色</string>
     <string name="danmaku_color_colorful">彩色</string>
     <string name="danmaku_color_gradient">漸層</string>
@@ -293,6 +299,25 @@
     <string name="setting_intro_skip_kinds">跳過的片段類型</string>
     <string name="intro_skip_kinds_none">未選擇</string>
     <string name="intro_skip_kinds_all">全部</string>
+    <string name="setting_intro_skip_sources">片段來源</string>
+    <string name="intro_skip_sources_summary">已自訂 %1$d/%2$d 類</string>
+    <string name="intro_skip_sources_global">全域優先順序</string>
+    <string name="intro_skip_sources_ids">IntroDB 需要 IMDb ID、季數和集數。TheIntroDB 和 TODB 需要 TMDB ID。</string>
+    <string name="intro_skip_sources_hint">勾選片段類型可單獨設定優先順序，取消勾選則沿用全域設定。</string>
+    <string name="intro_skip_sources_customize">自訂%1$s</string>
+    <string name="intro_skip_sources_inherit">沿用全域：%1$s</string>
+    <string name="intro_skip_sources_off">來源已全部關閉</string>
+    <string name="intro_skip_sources_blocked">%1$s（全域已關閉）</string>
+    <string name="intro_skip_sources_up">上移</string>
+    <string name="intro_skip_sources_down">下移</string>
+    <string name="intro_skip_sources_reset">重設所有來源</string>
+    <string name="setting_intro_skip_highlights">進度條顯示片段</string>
+    <string name="setting_intro_skip_colors">片段顏色</string>
+    <string name="setting_intro_skip_undo">自動跳過後可復原（5 秒）</string>
+    <string name="intro_skip_reset_colors">還原預設配色</string>
+    <string name="intro_skip_edit_colors">自訂</string>
+    <string name="intro_skip_undo_action">已跳過%1$s　復原</string>
+    <string name="intro_skip_undo_remote">已跳過%1$s　按確認鍵復原</string>
     <!-- 自動跳過後的提示，%1$s 為片段類型 -->
     <string name="intro_skip_notice_seeked">已跳過%1$s</string>
     <string name="intro_skip_notice_ended">%1$s已跳過，進入下一集</string>
@@ -1132,6 +1157,7 @@
     <string name="backup_success">備份成功</string>
     <string name="backup_fail">備份失敗</string>
     <string name="backup_permission_denied">需要儲存權限才能備份或恢復資料</string>
+    <string name="backup_delete_fail">刪除備份失敗</string>
 
     <!-- Device Sync -->
     <string name="device_select">選擇設備</string>
@@ -2220,11 +2246,13 @@
     <string name="dialog_tmdb_image_host_label">TMDB 圖片線路</string>
     <string name="dialog_tmdb_image_host_hint">例如 https://images.tmdb.org</string>
     <string name="dialog_tmdb_section_data">數據源</string>
-    <string name="dialog_tmdb_section_ratings">評分擴展</string>
     <string name="dialog_tmdb_section_rules">站點規則</string>
-    <string name="dialog_omdb_api_key_label">OMDb API Key（可選，用於 IMDB 評分）</string>
+    <string name="dialog_omdb_api_key_label">可選。補充缺少的 IMDb、爛番茄和 Metacritic 評分。</string>
     <string name="dialog_omdb_api_key_hint">輸入 OMDb API Key</string>
     <string name="dialog_omdb_api_key_tip">免費獲取 API Key（每天1000次）: https://www.omdbapi.com/apikey.aspx</string>
+    <string name="dialog_mdblist_api_key_label">可選。取得多個平台的評分。</string>
+    <string name="dialog_mdblist_api_key_hint">輸入 MDBList API Key</string>
+    <string name="dialog_mdblist_api_key_tip">免費獲取 API Key（每天1000次）: https://mdblist.com/preferences/</string>
     <string name="dialog_tmdb_enable_label">啟用 TMDB 元數據增強</string>
     <string name="dialog_tmdb_enable_tip">這裡僅配置 TMDB 數據源、語言、圖片域名與站點規則；啟用狀態在「詳情頁模式」中控制。</string>
     <string name="dialog_tmdb_enabled_sites_label">啟用站點規則</string>

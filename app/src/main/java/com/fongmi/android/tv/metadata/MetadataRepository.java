@@ -8,6 +8,8 @@ import com.fongmi.android.tv.metadata.DetailMetadata.Query;
 import com.fongmi.android.tv.metadata.DetailMetadata.Resource;
 import com.fongmi.android.tv.metadata.DetailMetadata.Source;
 import com.fongmi.android.tv.metadata.DetailMetadata.Rating;
+import com.fongmi.android.tv.metadata.DetailMetadata.RatingSource;
+import com.fongmi.android.tv.metadata.DetailMetadata.RatingResult;
 import com.fongmi.android.tv.metadata.MetadataFieldRules.*;
 import com.fongmi.android.tv.metadata.provider.DoubanMetadataProvider;
 import java.util.ArrayList;
@@ -21,6 +23,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.Objects;
 import com.fongmi.android.tv.metadata.MetadataComments.Kind;
 import com.fongmi.android.tv.metadata.MetadataComments.Page;
@@ -45,6 +48,10 @@ public final class MetadataRepository {
         Rating resolve(Identity identity, String language, String trustedImdbId);
     }
     private ImdbRatings imdbRatings = (identity, language, id) -> null;
+    public interface PlatformRatings {
+        RatingResult resolve(Identity identity, String language, String trustedImdbId, Set<RatingSource> enabled);
+    }
+    private PlatformRatings platformRatings;
 
     public interface Bindings {
         Identity get(Resource resource);
@@ -91,6 +98,7 @@ public final class MetadataRepository {
     }
 
     public MetadataRepository withImdbRatings(ImdbRatings ratings) { this.imdbRatings = ratings; return this; }
+    public MetadataRepository withPlatformRatings(PlatformRatings ratings) { this.platformRatings = ratings; return this; }
 
     public Availability availability(Resource resource, Source source) {
         MetadataProvider provider = providers.get(source);
@@ -171,7 +179,7 @@ public final class MetadataRepository {
         loaded.put(Origin.SOURCE, baseline);
         java.util.function.Function<Origin, DetailMetadata> snapshot = origin -> {
             if (loaded.containsKey(origin)) return loaded.get(origin);
-            if (origin == Origin.IMDB) return null;
+            if (origin.isRatingOnly()) return null;
             Source source = Source.valueOf(origin.name());
             DetailMetadata value = null;
             if (pin != null && pin.source() == source) {
@@ -206,8 +214,24 @@ public final class MetadataRepository {
         }
         Map<DetailMetadata.RatingSource, Rating> ratings = new LinkedHashMap<>();
         Rule ratingRule = rules.rule(Field.RATING);
-        for (Origin origin : effectiveOrder(ratingRule, pin)) {
+        List<Origin> ratingOrder = effectiveOrder(ratingRule, pin).stream().filter(ratingRule.order()::contains).toList();
+        Set<RatingSource> enabledRatings = new java.util.HashSet<>();
+        for (Origin origin : ratingRule.order()) if (origin != Origin.SOURCE)
+            enabledRatings.add(RatingSource.valueOf(origin.name()));
+        RatingResult platformResult = null;
+        long ratingRevision = policyRevision.getAsLong();
+        for (Origin origin : ratingOrder) {
             if (stopped()) break;
+            if (origin.isRatingOnly() && platformRatings != null) {
+                if (platformResult == null) platformResult = resolvePlatformRatings(resource, query, pin, tmdbIdentity,
+                        trustedImdbId, identities, snapshot, enabledRatings, ratingRevision);
+                RatingSource source = RatingSource.valueOf(origin.name());
+                for (Rating rating : platformResult.ratings()) if (rating.source() == source)
+                    ratings.putIfAbsent(source, rating);
+                if (ratingRule.mode() == Mode.PRIORITY && !ratings.isEmpty()) break;
+                continue;
+            }
+            if (origin.isRatingOnly() && origin != Origin.IMDB) continue;
             if (origin == Origin.IMDB) {
                 List<Source> candidates = new ArrayList<>();
                 if (pin != null) candidates.add(pin.source());
@@ -236,15 +260,65 @@ public final class MetadataRepository {
             }
             DetailMetadata value = snapshot.apply(origin);
             if (value == null) continue;
-            for (Rating rating : value.ratings()) if (rating.source().name().equals(origin.name()))
+            for (Rating rating : value.ratings()) if (rating.value() > 0 && rating.source().name().equals(origin.name()))
                 ratings.putIfAbsent(rating.source(), rating);
+            if (platformRatings != null && platformResult == null && !ratings.containsKey(RatingSource.valueOf(origin.name())))
+                platformResult = resolvePlatformRatings(resource, query, pin, tmdbIdentity, trustedImdbId, identities,
+                        snapshot, enabledRatings, ratingRevision);
+            if (platformResult != null) for (Rating rating : platformResult.ratings())
+                if (rating.source().name().equals(origin.name())) ratings.putIfAbsent(rating.source(), rating);
             if (ratingRule.mode() == Mode.PRIORITY && !ratings.isEmpty()) break;
+        }
+        if (ratingRevision != policyRevision.getAsLong() || !Objects.equals(pin, pinned(resource))) {
+            if (platformResult != null) for (Rating rating : platformResult.ratings())
+                if (ratings.get(rating.source()) == rating) ratings.remove(rating.source());
+            platformResult = RatingResult.EMPTY;
+        }
+        if (platformResult != null) for (Rating rating : platformResult.ratings())
+            if (enabledRatings.contains(rating.source())) ratings.putIfAbsent(rating.source(), rating);
+        List<Rating> orderedRatings = new ArrayList<>();
+        for (Origin origin : ratingOrder) {
+            Rating rating = ratings.get(RatingSource.valueOf(origin.name()));
+            if (rating == null || rating.value() <= 0) continue;
+            orderedRatings.add(rating);
+            if (ratingRule.mode() == Mode.PRIORITY) break;
         }
         String year = values.get(Field.YEAR);
         return new DetailMetadata(values.get(Field.TITLE), values.get(Field.OVERVIEW), values.get(Field.POSTER),
                 values.get(Field.BACKDROP), year.isEmpty() ? 0 : Integer.parseInt(year), values.get(Field.GENRE),
                 values.get(Field.REGION), values.get(Field.ACTORS), values.get(Field.DIRECTORS), null,
-                List.copyOf(ratings.values()));
+                List.copyOf(orderedRatings), List.of(), platformResult == null ? Map.of() : platformResult.links());
+    }
+
+    private RatingResult resolvePlatformRatings(Resource resource, Query query, Identity pin, Identity tmdbIdentity,
+                                                 String trustedImdbId, Map<Source, Identity> identities,
+                                                 java.util.function.Function<Origin, DetailMetadata> snapshot,
+                                                 Set<RatingSource> enabledRatings, long revision) {
+        if (stopped() || enabledRatings.isEmpty() || revision != policyRevision.getAsLong()) return RatingResult.EMPTY;
+        if (pin != null && availability(resource, pin.source()) != Availability.AVAILABLE) return RatingResult.EMPTY;
+        Identity identity = pin != null && availability(resource, pin.source()) == Availability.AVAILABLE ? pin : null;
+        String hint = trustedImdbId != null && trustedImdbId.matches("tt[0-9]{7,10}")
+                && (pin == null || pin.equals(tmdbIdentity))
+                && availability(resource, Source.TMDB) == Availability.AVAILABLE ? trustedImdbId : "";
+        if (identity == null && tmdbIdentity != null && availability(resource, Source.TMDB) == Availability.AVAILABLE)
+            identity = tmdbIdentity;
+        if (identity == null && hint.isEmpty()) for (Source source : Source.values()) {
+            if (availability(resource, source) != Availability.AVAILABLE || stopped()) continue;
+            Identity candidate = identities.get(source);
+            if (candidate == null && source != Source.TMDB) {
+                snapshot.apply(Origin.valueOf(source.name()));
+                candidate = identities.get(source);
+            }
+            if (candidate != null) { identity = candidate; break; }
+        }
+        if (identity == null && hint.isEmpty()) return RatingResult.EMPTY;
+        try {
+            RatingResult result = platformRatings.resolve(identity, query.language(), hint, Set.copyOf(enabledRatings));
+            if (result == null || stopped() || revision != policyRevision.getAsLong()
+                    || !Objects.equals(pin, pinned(resource))) return RatingResult.EMPTY;
+            return result.filtered(enabledRatings);
+        } catch (java.util.concurrent.CancellationException e) { throw e; }
+        catch (RuntimeException ignored) { return RatingResult.EMPTY; }
     }
 
     private static List<Origin> effectiveOrder(Rule rule, Identity pin) {

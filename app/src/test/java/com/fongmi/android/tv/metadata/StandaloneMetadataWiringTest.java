@@ -116,12 +116,9 @@ public class StandaloneMetadataWiringTest {
         String add = method(source, "private void addRatingChip(", "private void styleDetailRatingChips()");
         assertTrue("late legacy rating updates must retain overlay priority", add.contains("syncLegacyRatingVisibility();"));
         String sync = method(source, "private void syncLegacyRatingVisibility()", "private String ratingSourceLabel");
-        assertTrue(sync.contains("metadataOverlay != null"));
-        assertTrue(sync.contains("metadataOverlay.ratings()"));
-        assertTrue(sync.contains("DetailMetadata.RatingSource.TMDB"));
-        assertTrue(sync.contains("DetailMetadata.RatingSource.BANGUMI"));
-        assertTrue(sync.contains("DetailMetadata.RatingSource.DOUBAN"));
-        assertTrue(sync.contains("View.GONE : View.VISIBLE"));
+        assertTrue(sync.contains("boolean hasOverlay = metadataOverlay != null;"));
+        assertTrue(sync.contains("MetadataRatingPresentation.allowLegacyChip("));
+        assertTrue(sync.contains("View.VISIBLE : View.GONE"));
         assertFalse(sync.contains("removeView"));
         assertFalse(sync.contains("fetch"));
     }
@@ -133,8 +130,7 @@ public class StandaloneMetadataWiringTest {
 
         assertTrue("overlay must consume the immutable multi-source ratings list", rating.contains("overlay.ratings()"));
         assertTrue("overlay ratings must retain the source label", rating.contains("ratingSourceLabel(rating.source())"));
-        assertTrue("overlay ratings must retain each original scale", rating.contains("rating.scale()"));
-        assertTrue("overlay ratings must retain each original value", rating.contains("rating.value()"));
+        assertTrue("overlay ratings must format with native scale via shared presentation", rating.contains("MetadataRatingPresentation.formatValue(rating)"));
         assertTrue("overlay ratings must iterate in metadata order", rating.contains("for (DetailMetadata.Rating rating : overlay.ratings())"));
         assertTrue("overlay ratings must not compute a composite", !rating.contains("average") && !rating.contains("sum"));
     }
