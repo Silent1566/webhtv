@@ -51,6 +51,16 @@ public class EpisodeLabelParserTest {
     }
 
     @Test
+    public void shouldIgnoreDriveIndexBeforeSizeButKeepNumericTitlesAndQuality() {
+        String file = "3 Body Problem.S01E03.2160p.mkv";
+        EpisodeLabel indexed = EpisodeLabelParser.parse("03 [1.64 GB]  " + file);
+        assertEquals(Integer.valueOf(3), indexed.number());
+        assertEquals(EpisodeLabelParser.parse(file).edition(), indexed.edition());
+        assertNotEquals(EpisodeLabelParser.parse("Body Problem.S01E03.2160p.mkv").edition(), indexed.edition());
+        assertNotEquals(EpisodeLabelParser.parse("03 [1.64 GB]  3 Body Problem.S01E03.1080p.mkv").edition(), indexed.edition());
+    }
+
+    @Test
     public void shouldSeparateQualityLanguageAndReleaseRevision() {
         EpisodeLabel first = EpisodeLabelParser.parse("[Group] Show - 01v2 [1080p][CHS].mkv");
         EpisodeLabel next = EpisodeLabelParser.parse("[Group] Show - 02v2 [CHS][1080p].mkv");

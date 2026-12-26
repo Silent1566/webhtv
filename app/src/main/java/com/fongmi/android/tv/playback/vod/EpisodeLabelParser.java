@@ -37,6 +37,7 @@ public final class EpisodeLabelParser {
     private static final Pattern PART = Pattern.compile("(?i)\\bpart[ ._-]*([0-9]{1,2})(?![0-9])|第\\s*(" + NUMBER + ")\\s*部分|([上中下])(?:部分|半期|半集|半部|半|期|集|部|篇){0,2}(?=[\\s\\]）)]*(?:$|[上中下](?:半)?期))");
     private static final Pattern COMBINED_PART = Pattern.compile("(?:上下|上中下|上(?:半期|期|集|部|篇)?[\\s、,/+&~至到-]+(?:中(?:半期|期|集|部|篇)?[\\s、,/+&~至到-]+)?下)(?:半期|期|集|部|篇)?(?=[\\s\\]）)]*$)");
     private static final Pattern SIZE = Pattern.compile("(?i)(?<![a-z0-9])[0-9]+(?:[.,][0-9]+)?\\s*(?:[kmgt]i?b)(?![a-z])");
+    private static final Pattern DRIVE_INDEX = Pattern.compile("^[0-9]{1,4}\\s+\\[\\s*" + SIZE.pattern() + "\\s*\\]");
     private static final Pattern DATE = Pattern.compile("(?<![a-zA-Z0-9])(?:([0-9]{4})([0-9]{2})([0-9]{2})|([0-9]{4})[- ./_]+([0-9]{1,2})[- ./_]+([0-9]{1,2})|([0-9]{4})年([0-9]{1,2})月([0-9]{1,2})日)(?![a-zA-Z0-9])");
     private static final Pattern VARIANT = Pattern.compile("(?i)会员(?:加长)?(?:版|篇)?|加更(?:版|篇)?|纯享(?:版|篇)?|未播(?:版|篇)?|幕后(?:版|篇)?|花絮(?:版|篇)?|正片(?:版)?|完整版|\\b(?:full(?:[ ._-]+episode)?|regular)\\b");
     private static final Pattern EPISODE_END = Pattern.compile("(?:第\\s*)?" + NUMBER + "\\s*[集话期]$");
@@ -227,6 +228,8 @@ public final class EpisodeLabelParser {
         if (ambiguous) episode = null;
         special |= Integer.valueOf(0).equals(season);
         String part = parts.isEmpty() ? "" : parts.iterator().next();
+        // Drive lists prefix filenames with e.g. "3 [1.64GB]". The index is not a release name.
+        if (file && episode != null) mask(DRIVE_INDEX, value, remaining);
         // Plot titles after an episode marker vary by episode, so they are not edition evidence.
         String body = name(new String(remaining, 0, episodeStart));
         for (BracketTag tag : bracketTags) {

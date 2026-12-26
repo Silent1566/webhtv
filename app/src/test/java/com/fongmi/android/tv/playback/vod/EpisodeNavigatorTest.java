@@ -39,6 +39,23 @@ public class EpisodeNavigatorTest {
     }
 
     @Test
+    public void shouldNavigateNumberedDriveFilesInBothDirectionsAndStopAtEnds() {
+        List<Episode> episodes = list(
+                "1 [1.08GB]  Dao.of.the.Bizarre.Immortal.2026.S01E01.2160p.WEB-DL.H.265.DDP2.0.mp4",
+                "2 [1.63GB]  Dao.of.the.Bizarre.Immortal.2026.S01E02.2160p.WEB-DL.H.265.DDP2.0.mp4",
+                "3 [1.64GB]  Dao.of.the.Bizarre.Immortal.2026.S01E03.2160p.WEB-DL.H.265.DDP2.0.mp4",
+                "4 [1.16GB]  Dao.of.the.Bizarre.Immortal.2026.S01E04.2160p.WEB-DL.H.265.DDP2.0.mp4",
+                "5 [1.34GB]  Dao.of.the.Bizarre.Immortal.2026.S01E05.2160p.WEB-DL.H.265.DDP2.0.mp4",
+                "6 [1.37GB]  Dao.of.the.Bizarre.Immortal.2026.S01E06.2160p.WEB-DL.H.265.DDP2.0.mp4");
+        for (int i = 0; i < episodes.size(); i++) {
+            episodes.get(i).setSelected(true);
+            assertSame(episodes.get(Math.max(0, i - 1)), VodPlaybackController.relativeEpisode(episodes, -1));
+            assertSame(episodes.get(Math.min(episodes.size() - 1, i + 1)), VodPlaybackController.relativeEpisode(episodes, 1));
+            episodes.get(i).setSelected(false);
+        }
+    }
+
+    @Test
     public void shouldStopBeforeAnotherReleaseRestartsAtEpisodeOne() {
         List<Episode> episodes = list(ani(1), ani(2), toaru(1), toaru(2));
         assertSame(episodes.get(1), EpisodeNavigator.relative(episodes, 0, 1));
