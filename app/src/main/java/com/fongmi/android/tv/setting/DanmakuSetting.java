@@ -151,11 +151,27 @@ public class DanmakuSetting {
     }
 
     public static int getRichStyleStrength() {
-        return Math.clamp(Prefers.getInt("danmaku_rich_style_strength", DanmakuConfig.RICH_STRENGTH_LOCAL_MOTION), DanmakuConfig.RICH_STRENGTH_STATIC, DanmakuConfig.RICH_STRENGTH_ENHANCED);
+        return Math.clamp(Prefers.getInt("danmaku_rich_style_strength", DanmakuConfig.RICH_STRENGTH_LOCAL_MOTION), DanmakuConfig.RICH_STRENGTH_STATIC, DanmakuConfig.RICH_STRENGTH_PRISM);
     }
 
     public static void putRichStyleStrength(int value) {
-        Prefers.put("danmaku_rich_style_strength", Math.clamp(value, DanmakuConfig.RICH_STRENGTH_STATIC, DanmakuConfig.RICH_STRENGTH_ENHANCED));
+        Prefers.put("danmaku_rich_style_strength", Math.clamp(value, DanmakuConfig.RICH_STRENGTH_STATIC, DanmakuConfig.RICH_STRENGTH_PRISM));
+    }
+
+    public static boolean isPrismRandom() {
+        return Prefers.getBoolean("danmaku_prism_random", false);
+    }
+
+    public static void putPrismRandom(boolean enabled) {
+        Prefers.put("danmaku_prism_random", enabled);
+    }
+
+    public static int getPrismEffectMask() {
+        return DanmakuConfig.sanitizePrismMask(Prefers.getInt("danmaku_prism_effect_mask", DanmakuConfig.PRISM_ALL_EFFECTS));
+    }
+
+    public static void putPrismEffectMask(int mask) {
+        Prefers.put("danmaku_prism_effect_mask", DanmakuConfig.sanitizePrismMask(mask));
     }
 
     public static int getRichStyleRatio() {
@@ -514,6 +530,8 @@ public class DanmakuSetting {
         putRichStyleEnabled(config.richStyleEnabled);
         putRichStyleStrength(config.richStyleStrength);
         putRichStyleRatio(config.richStyleRatio);
+        putPrismRandom(config.prismRandom);
+        putPrismEffectMask(config.prismEffectMask);
         putFontKey("");
     }
 
@@ -561,6 +579,8 @@ public class DanmakuSetting {
                 .setRichStyleEnabled(isRichStyleEnabled())
                 .setRichStyleStrength(getRichStyleStrength())
                 .setRichStyleRatio(getRichStyleRatio())
+                .setPrismRandom(isPrismRandom())
+                .setPrismEffectMask(getPrismEffectMask())
                 .setDurationMs(getDurationMs())
                 .setFixedDurationMs(getFixedDurationMs())
                 .setMaxOnScreen(getMaxOnScreen())

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Apply the rich-danmaku patch to the locked live/snapshot baseline. No native rebuild."""
+"""Apply the ordered danmaku patches to the locked live/snapshot baseline. No native rebuild."""
 import argparse
 import hashlib
 import io
@@ -14,14 +14,18 @@ ROOT = Path(__file__).resolve().parents[1]
 BASE = "1c459371521ff7e771bf527377aa5264c074fcfc"
 LAYER_PATCH = "third_party/patches/media3-danmaku-layer-type.patch"
 PATCH = "third_party/patches/media3-danmaku-rich-styles.patch"
-PATCHES = (LAYER_PATCH, PATCH)
+SPECIAL_PATCH = "third_party/patches/media3-danmaku-special-effects.patch"
+PRISM_PATCH = "third_party/patches/media3-danmaku-prism.patch"
+MIX_PATCH = "third_party/patches/media3-danmaku-mix.patch"
+PATCHES = (LAYER_PATCH, PATCH, SPECIAL_PATCH, PRISM_PATCH, MIX_PATCH)
 VERSION = "1.11.0-alpha01-fongmi"
 NAME = "media3-ui-danmaku-" + VERSION
 MAVEN = Path("third_party/maven/androidx/media3")
 REL = MAVEN / "media3-ui-danmaku" / VERSION
 PREFIX = "androidx/media3/ui/danmaku/"
-EXISTING = ("Danmaku", "DanmakuConfig", "DanmakuController", "DanmakuView")
-TYPES = EXISTING + ("RichDanmakuStyle", "RichDanmakuRenderer")
+EXISTING = ("Danmaku", "DanmakuConfig", "DanmakuController", "DanmakuView", "parser/ParserUtil")
+TYPES = EXISTING + ("RichDanmakuStyle", "RichDanmakuRenderer", "SpecialDanmakuMotion",
+                    "PrismDanmakuRenderer", "RichDanmakuPreview")
 HASHES = ("md5", "sha1", "sha256", "sha512")
 
 
@@ -62,7 +66,8 @@ def build(work, cache, patches, sdk):
             archive.extract(PREFIX + name + ".java", root)
     env = dict(os.environ, GIT_CEILING_DIRECTORIES=str(work.parent))
     for patch in patches:
-        subprocess.run(["git", "apply", "--whitespace=error", "-"], cwd=work, env=env, input=patch, check=True)
+        subprocess.run(["git", "-c", "core.autocrlf=false", "apply", "--whitespace=error", "-"],
+                       cwd=work, env=env, input=patch, check=True)
     java = [PREFIX + name + ".java" for name in TYPES]
     if {p.relative_to(root).as_posix() for p in root.rglob("*.java")} != set(java):
         raise ValueError("Patch escaped the reviewed danmaku sources")
@@ -106,7 +111,8 @@ def main():
     args = parser.parse_args()
     cache = Path(os.environ.get("GRADLE_USER_HOME", Path.home() / ".gradle")) / "caches/modules-2/files-2.1"
     sdk = args.android_jar or Path(os.environ["ANDROID_HOME"]) / "platforms/android-37.0/android.jar"
-    patch_blobs = [(rel, (ROOT / rel).read_bytes()) for rel in PATCHES]
+    # Apply and hash the same LF bytes as the committed patch, also on autocrlf checkouts.
+    patch_blobs = [(rel, (ROOT / rel).read_bytes().replace(b"\r\n", b"\n")) for rel in PATCHES]
     with tempfile.TemporaryDirectory(prefix="rich-danmaku-") as tmp:
         outputs = build(Path(tmp), cache, [blob for _, blob in patch_blobs], sdk)
     metadata = json.loads(baseline(".module"))
@@ -129,7 +135,7 @@ def main():
                  if o["coordinate"] == "androidx.media3:media3-ui-danmaku:" + VERSION]
     override.update(aar_sha256=digest(outputs[NAME + ".aar"]),
                     sources_sha256=digest(outputs[NAME + "-sources.jar"]),
-                    reason="C-DANMAKU-LAYER-TYPE + C-DANMAKU-RICH-STYLES-IMPL: retain live/snapshot baseline; draw non-shadow text without offscreen layer; native styled scroll layout and motion")
+                    reason="C-DANMAKU-LAYER-TYPE + C-DANMAKU-RICH-STYLES-IMPL + C-DANMAKU-MODE7 + C-DANMAKU-PRISM + C-DANMAKU-MIX: retain live/snapshot baseline; draw non-shadow text without offscreen layer; styled scrolls with optional prism tier and selectable effect mix; special mode 7 motion")
     files = {lock_file: (json.dumps(lock, indent=2, ensure_ascii=False) + "\n").encode()}
     for name, blob in outputs.items():
         files[ROOT / REL / name] = blob
