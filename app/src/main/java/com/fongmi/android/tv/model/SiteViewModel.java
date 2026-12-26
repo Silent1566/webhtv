@@ -67,6 +67,8 @@ public class SiteViewModel extends ViewModel {
     private Result torrentSource;
     private final AtomicInteger searchEpoch;
     private final Object searchLock;
+    private record SearchPageKey(String siteKey, String keyword, boolean quick) { }
+    private final Map<SearchPageKey, String> searchPageKeywords = new HashMap<>();
     private final Object isolatedPlayerLock;
     private final AtomicInteger isolatedPlayerId;
     private ListeningExecutorService searchExecutor;
@@ -530,9 +532,17 @@ public class SiteViewModel extends ViewModel {
     }
 
     public void searchContent(Site site, String keyword, boolean quick, String page) {
-        SearchTask task = SearchTask.create(site, keyword, quick, page);
+        SearchPageKey key = new SearchPageKey(site.getKey(), keyword, quick);
+        SearchTask task;
+        int epoch;
+        synchronized (searchLock) {
+            epoch = searchEpoch.get();
+            if ("1".equals(page)) searchPageKeywords.remove(key);
+            task = SearchTask.create(site, searchPageKeywords.getOrDefault(key, keyword), quick, page);
+        }
         execute(TaskType.RESULT, result, task,
                 value -> {
+                    rememberSearchKeyword(epoch, task);
                     if (task.hasStarted()) recordSearch(site, true, value.getList().size(), task.elapsedMillis(), "");
                 },
                 error -> {
@@ -540,11 +550,22 @@ public class SiteViewModel extends ViewModel {
                 });
     }
 
+    private void rememberSearchKeyword(int epoch, SearchTask task) {
+        if (task.fallbackKeyword() == null) return;
+        synchronized (searchLock) {
+            if (searchEpoch.get() != epoch) return;
+            SearchPageKey key = new SearchPageKey(task.site().getKey(), task.keyword(), task.quick());
+            searchPageKeywords.put(key, task.fallbackKeyword());
+        }
+    }
+
     public void searchContent(List<Site> sites, String keyword, boolean quick) {
         synchronized (searchLock) {
             // 清理后不再新建搜索执行器：否则会为已死的 ViewModel 起一批无人接收的搜索。
             if (cleared) return;
             int epoch = stopSearchLocked();
+            // 进入播放也会 stopSearch，返回列表仍需沿用各站首屏命中的词。
+            searchPageKeywords.clear();
             List<Site> tasks = new ArrayList<>();
             for (Site site : sites) {
                 if (quick && !site.isQuickSearch()) continue;
@@ -565,6 +586,7 @@ public class SiteViewModel extends ViewModel {
                 future.addCallback(Task.callback(
                         result -> {
                             if (searchEpoch.get() != epoch) return;
+                            rememberSearchKeyword(epoch, task);
                             if (task.hasStarted()) {
                                 recordSearch(site, true, result.getList().size(), task.elapsedMillis(), "");
                             }

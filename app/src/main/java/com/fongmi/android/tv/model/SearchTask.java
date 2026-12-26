@@ -19,11 +19,12 @@ public final class SearchTask implements Callable<Result> {
     private final boolean quick;
     private final String page;
     private final BooleanSupplier cancelled;
+    private String fallbackKeyword;
     private volatile boolean started;
     private volatile long execStartMs;
 
     public SearchTask(Site site, String keyword, boolean quick, String page, BooleanSupplier cancelled) {
-        this.keyword = Trans.t2s(false, keyword == null ? "" : keyword);
+        this.keyword = keyword == null ? "" : keyword;
         this.quick = quick;
         this.page = page;
         this.site = site;
@@ -48,6 +49,10 @@ public final class SearchTask implements Callable<Result> {
 
     public String keyword() {
         return keyword;
+    }
+
+    String fallbackKeyword() {
+        return fallbackKeyword;
     }
 
     public boolean quick() {
@@ -85,7 +90,16 @@ public final class SearchTask implements Callable<Result> {
             }
         }, Constant.TIMEOUT_SEARCH_SITE, TimeUnit.MILLISECONDS);
         try {
-            return SiteApi.searchContent(site, keyword, quick, page);
+            // 逐字繁转简可能改写专名（哪吒 → 哪咤）。原词首屏无结果才在同一超时预算内补查。
+            Result result = SiteApi.searchContent(site, keyword, quick, page);
+            if (!"1".equals(page) || !result.getList().isEmpty() || result.hasMsg()) return result;
+            String simplified = Trans.t2s(false, keyword);
+            if (simplified.equals(keyword) || cancelled.getAsBoolean() || Thread.currentThread().isInterrupted()
+                    || elapsedMillis() >= Constant.TIMEOUT_SEARCH_SITE) return result;
+            Result fallback = SiteApi.searchContent(site, simplified, quick, page);
+            if (fallback.getList().isEmpty()) return result;
+            fallbackKeyword = simplified;
+            return fallback;
         } finally {
             watchdog.cancel(false);
             synchronized (threadLock) {
