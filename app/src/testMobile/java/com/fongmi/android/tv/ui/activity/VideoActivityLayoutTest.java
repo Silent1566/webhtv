@@ -3006,6 +3006,22 @@ public class VideoActivityLayoutTest {
     }
 
     @Test
+    public void compactPlaybackHeaderOffersMetadataMatchWithoutScrolling() throws Exception {
+        Path layout = findMainResPath().resolve(Path.of("layout", "view_tmdb_header.xml"));
+        Element match = findAndroidId(layout.toFile(), "tmdbRematch");
+        assertEquals("@string/metadata_match_action", match.getAttribute("android:text"));
+        Element more = findAndroidId(layout.toFile(), "tmdbMore");
+        assertEquals("@string/player_audio_more", more.getAttribute("android:text"));
+        assertEquals("gone", more.getAttribute("android:visibility"));
+        Element row = findAndroidId(layout.toFile(), "tmdbActions");
+        assertEquals("match_parent", row.getAttribute("android:layout_width"));
+        assertFalse("playback actions must not scroll offscreen",
+                "HorizontalScrollView".equals(row.getParentNode().getNodeName()));
+        String source = Files.readString(findMainJavaPath().resolve("com/fongmi/android/tv/ui/custom/TmdbHeaderView.java"));
+        assertFalse("theme refresh must not replace the match label", source.contains("rematch.setText("));
+    }
+
+    @Test
     public void tmdbHeaderActionButtonsShareMinimumWidth() throws Exception {
         Path layoutPath = findMainResPath().resolve(Path.of("layout", "view_tmdb_header.xml"));
         for (String id : Arrays.asList("tmdbChangeSource", "tmdbKeep", "tmdbRematch")) {
