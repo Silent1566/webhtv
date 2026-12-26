@@ -56,6 +56,31 @@ public class EpisodeNavigatorTest {
     }
 
     @Test
+    public void shouldNavigateDriveVariantsWithoutCrossingQualityOrReleaseGroup() {
+        List<Episode> episodes = list("2 [1.63G] [ANi] Show.S01E02.2160p.mp4",
+                "3 [799M] [ANi] Show.S01E03.1080p.mp4", "4 [950MB] [Other] Show.S01E03.2160p.mp4",
+                "03[1.64GB] [ANi] Show.S01E03.2160p", "04 - [1.16GiB] [ANi] Show.S01E04.2160p.mp4");
+        assertSame(episodes.get(3), EpisodeNavigator.relative(episodes, 0, 1));
+        assertSame(episodes.get(0), EpisodeNavigator.relative(episodes, 3, -1));
+        assertSame(episodes.get(4), EpisodeNavigator.relative(episodes, 3, 1));
+        assertSame(episodes.get(1), EpisodeNavigator.relative(episodes, 1, 1));
+        Collections.reverse(episodes);
+        assertSame(episodes.get(4), EpisodeNavigator.relative(episodes, 1, 1));
+        assertSame(episodes.get(0), EpisodeNavigator.relative(episodes, 1, -1));
+    }
+
+    @Test
+    public void shouldKeepRepeatedDriveLabelsOnTheirOwnSeries() {
+        List<Episode> episodes = list("02 [1.1G] Show.S01E02.mp4",
+                "第03集 [1.64GB] Other.S01E03.mp4", "第03集 [1.64GB] Show.S01E03.mp4",
+                "04 [1.16G] Show.S01E04 第四集.mp4");
+        assertSame(episodes.get(2), EpisodeNavigator.relative(episodes, 0, 1));
+        assertSame(episodes.get(0), EpisodeNavigator.relative(episodes, 2, -1));
+        assertSame(episodes.get(3), EpisodeNavigator.relative(episodes, 2, 1));
+    }
+
+
+    @Test
     public void shouldStopBeforeAnotherReleaseRestartsAtEpisodeOne() {
         List<Episode> episodes = list(ani(1), ani(2), toaru(1), toaru(2));
         assertSame(episodes.get(1), EpisodeNavigator.relative(episodes, 0, 1));
