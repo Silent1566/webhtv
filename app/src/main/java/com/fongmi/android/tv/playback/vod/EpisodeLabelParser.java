@@ -36,8 +36,12 @@ public final class EpisodeLabelParser {
     private static final Pattern SPECIAL = Pattern.compile("(?i)特别篇|特别集|特辑|特典|番外|(?<![a-z])(?:special|ova|oad|sp|ncop|nced|op|ed)(?![a-z])");
     private static final Pattern PART = Pattern.compile("(?i)\\bpart[ ._-]*([0-9]{1,2})(?![0-9])|第\\s*(" + NUMBER + ")\\s*部分|([上中下])(?:部分|半期|半集|半部|半|期|集|部|篇){0,2}(?=[\\s\\]）)]*(?:$|[上中下](?:半)?期))");
     private static final Pattern COMBINED_PART = Pattern.compile("(?:上下|上中下|上(?:半期|期|集|部|篇)?[\\s、,/+&~至到-]+(?:中(?:半期|期|集|部|篇)?[\\s、,/+&~至到-]+)?下)(?:半期|期|集|部|篇)?(?=[\\s\\]）)]*$)");
-    private static final Pattern SIZE = Pattern.compile("(?i)(?<![a-z0-9])[0-9]+(?:[.,][0-9]+)?\\s*(?:[kmgt]i?b)(?![a-z])");
-    private static final Pattern DRIVE_INDEX = Pattern.compile("^[0-9]{1,4}\\s+\\[\\s*" + SIZE.pattern() + "\\s*\\]");
+    private static final String SIZE_VALUE = "[0-9]+(?:[.,][0-9]+)?\\s*";
+    private static final Pattern SIZE = Pattern.compile("(?i)(?<![a-z0-9])" + SIZE_VALUE + "[kmgt]i?b(?![a-z])");
+    private static final String BRACKET_SIZE = "\\[\\s*" + SIZE_VALUE + "(?:[kmgt]i?b|[mg])\\s*\\]";
+    private static final Pattern DRIVE_SIZE = Pattern.compile(BRACKET_SIZE, Pattern.CASE_INSENSITIVE);
+    private static final Pattern DRIVE_INDEX = Pattern.compile("^[0-9]{1,4}\\s*[-–—]?\\s*" + BRACKET_SIZE, Pattern.CASE_INSENSITIVE);
+    private static final Pattern ALTERNATE_NUMBER = Pattern.compile("(?:^|[-–—])\\s*[0-9]{1,4}\\s+(\\(\\s*(?!19[0-9]{2}|20[0-9]{2})[0-9]{1,4}\\s*\\))\\s*$");
     private static final Pattern DATE = Pattern.compile("(?<![a-zA-Z0-9])(?:([0-9]{4})([0-9]{2})([0-9]{2})|([0-9]{4})[- ./_]+([0-9]{1,2})[- ./_]+([0-9]{1,2})|([0-9]{4})年([0-9]{1,2})月([0-9]{1,2})日)(?![a-zA-Z0-9])");
     private static final Pattern VARIANT = Pattern.compile("(?i)会员(?:加长)?(?:版|篇)?|加更(?:版|篇)?|纯享(?:版|篇)?|未播(?:版|篇)?|幕后(?:版|篇)?|花絮(?:版|篇)?|正片(?:版)?|完整版|\\b(?:full(?:[ ._-]+episode)?|regular)\\b");
     private static final Pattern EPISODE_END = Pattern.compile("(?:第\\s*)?" + NUMBER + "\\s*[集话期]$");
@@ -84,6 +88,8 @@ public final class EpisodeLabelParser {
         boolean variantPreview = false;
         int identityStart = value.length();
         mask(SIZE, value, remaining);
+        // Short units are sizes only inside a complete bracket, not in titles like 5G Show.
+        mask(DRIVE_SIZE, value, remaining);
         // Folder dates describe a download/release location, not the playlist item's air date.
         Matcher dates = DATE.matcher(new String(remaining));
         dates.region(directory + 1, value.length());
@@ -131,6 +137,10 @@ public final class EpisodeLabelParser {
             editionTags.add("revision" + integer(revisions.group(1)));
             consume(remaining, revisions.start(), revisions.end());
         }
+        // In anime labels such as "01 (176)" or "Title - 52 (227)", retain the local number.
+        Matcher alternate = ALTERNATE_NUMBER.matcher(new String(remaining));
+        alternate.region(directory + 1, extensionStart);
+        if (alternate.find()) consume(remaining, alternate.start(1), alternate.end(1));
         Matcher brackets = BRACKET.matcher(value);
         boolean bracketRange = false;
         while (brackets.find()) {
@@ -180,35 +190,41 @@ public final class EpisodeLabelParser {
         }
         Integer episode = null;
         boolean issue = false;
-        int episodeMarkers = 0;
         int episodeStart = identityStart;
         for (Pattern pattern : new Pattern[]{SE, CROSS}) {
             Matcher compound = pattern.matcher(working);
             while (compound.find()) {
                 seasons.add(integer(compound.group(1)));
-                episode = integer(compound.group(2));
-                episodeMarkers++;
+                int candidate = integer(compound.group(2));
+                if (episode != null && episode != candidate) ambiguous = true;
+                episode = candidate;
                 episodeStart = Math.min(episodeStart, compound.start());
                 consume(remaining, compound.start(), compound.end());
             }
         }
         Matcher markers = EPISODE.matcher(new String(remaining));
         while (markers.find()) {
-            episode = number(firstGroup(markers));
-            issue |= markers.group().endsWith("期");
-            episodeMarkers++;
-            episodeStart = Math.min(episodeStart, markers.start());
+            int candidate = number(firstGroup(markers));
+            boolean isIssue = markers.group().endsWith("期");
+            if (episode != null && (episode != candidate || issue != isIssue)) ambiguous = true;
+            // A source can repeat the file coordinate before the size and title.
+            // Keep the filename body before SxxExx as evidence for release matching.
+            if (episode == null || markers.start() != 0 || !DRIVE_SIZE.matcher(value.substring(markers.end()).trim()).lookingAt()) {
+                episodeStart = Math.min(episodeStart, markers.start());
+            }
+            episode = candidate;
+            issue = isIssue;
             consume(remaining, markers.start(), markers.end());
         }
-        if (episodeMarkers > 1) ambiguous = true;
+        boolean explicitEpisode = episode != null;
         Matcher filename = FILE_NUMBER.matcher(new String(remaining));
         if (file) filename.region(directory + 1, extensionStart);
         boolean filenameNumber = filename.find();
-        if (file && filenameNumber && episodeMarkers > 0 && episodeStart >= extensionEnd) {
+        if (file && filenameNumber && explicitEpisode && episodeStart >= extensionEnd) {
             int candidate = number(filename.group(1));
             if ((candidate < 1900 || candidate > 2099) && !Integer.valueOf(candidate).equals(episode)) ambiguous = true;
         }
-        if (episodeMarkers == 0 && !ambiguous) {
+        if (!explicitEpisode && !ambiguous) {
             Matcher bare = BARE.matcher(new String(remaining));
             Matcher release = RELEASE_NUMBER.matcher(new String(remaining));
             Matcher selected = bare.matches() ? bare : release.find() ? release
@@ -229,7 +245,7 @@ public final class EpisodeLabelParser {
         special |= Integer.valueOf(0).equals(season);
         String part = parts.isEmpty() ? "" : parts.iterator().next();
         // Drive lists prefix filenames with e.g. "3 [1.64GB]". The index is not a release name.
-        if (file && episode != null) mask(DRIVE_INDEX, value, remaining);
+        if ((file || explicitEpisode) && episode != null) mask(DRIVE_INDEX, value, remaining);
         // Plot titles after an episode marker vary by episode, so they are not edition evidence.
         String body = name(new String(remaining, 0, episodeStart));
         for (BracketTag tag : bracketTags) {

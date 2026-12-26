@@ -61,6 +61,124 @@ public class EpisodeLabelParserTest {
     }
 
     @Test
+    public void shouldDropOnlyDriveMetadataFromStrongEpisodeLabels() {
+        String stem = "3 Body Problem.2026.S01E03.2160p.WEB-DL.H.265.DDP2.0";
+        String edition = EpisodeLabelParser.parse(stem + ".mp4").edition();
+        for (String prefix : new String[]{"3 [1.64G]  ", "03[1.64GB] ", "03 - [995M] ",
+                "３【９９５ ＭＢ】", "03 [1.64 GiB] ", "03 [990MiB] ", "09 [1.64GB] ",
+                "[1.64G]", "[995m] ", "3 [1,64 GB] ", "03 - [1.64GB] "}) {
+            for (String suffix : new String[]{".mp4", ""}) {
+                String title = prefix + stem + suffix;
+                EpisodeLabel label = EpisodeLabelParser.parse(title);
+                assertEquals(title, label.original());
+                assertEquals(title, Integer.valueOf(1), label.season());
+                assertEquals(title, Integer.valueOf(3), label.number());
+                assertEquals(title, edition, label.edition());
+            }
+        }
+    }
+
+    @Test
+    public void shouldNotStripNumericTitlesOrNonSizeTags() {
+        for (String title : new String[]{"3 Body Problem", "86", "1923", "5G Show", "3M Show"}) {
+            String file = title + ".S01E03.mkv";
+            String edition = EpisodeLabelParser.parse(file).edition();
+            assertFalse(title, edition.isEmpty());
+            assertEquals(title, edition, EpisodeLabelParser.parse("03[1.6G] " + file).edition());
+        }
+        assertNotEquals(EpisodeLabelParser.parse("Show.S01E03.mkv").edition(),
+                EpisodeLabelParser.parse("03 [ANi] Show.S01E03.mkv").edition());
+        assertNull(EpisodeLabelParser.parse("[5.37G]").number());
+        assertEquals(Integer.valueOf(1), EpisodeLabelParser.parse("[5.37G] 01.mkv").number());
+    }
+
+    @Test
+    public void shouldMergeOnlyEquivalentExplicitEpisodeCoordinates() {
+        for (String title : new String[]{"Show.S01E03 第3集.mp4", "第03集 [1.64GB] Show.S01E03.mp4",
+                "Show.S01E03 Episode 3", "Show.S01E03 [03].mp4", "Show.S01E03 第三话",
+                "Show.S01E03 第3集 第03集", "Show.1x03 EP03"}) {
+            EpisodeLabel label = EpisodeLabelParser.parse(title);
+            assertEquals(title, Integer.valueOf(1), label.season());
+            assertEquals(title, Integer.valueOf(3), label.number());
+            assertTrue(title, label.isApiSafe());
+            assertEquals(title, "show", label.edition());
+        }
+    }
+
+    @Test
+    public void shouldKeepConflictsAndRangesAmbiguousEvenWithDuplicateMarkers() {
+        for (String title : new String[]{"Show.S01E03 第4集.mp4", "S01E03 S02E03", "S01E03E04.mkv",
+                "Show.S01E03-E04.mkv", "S01E03 第三集 第4集", "S01E03 第3期", "第3集 第3期",
+                "第3集-第3集", "S01E03 第3集上下", "S01E03 第3集合计 全集", "S02E01 总第53集"}) {
+            EpisodeLabel label = EpisodeLabelParser.parse(title);
+            assertTrue(title, label.isAmbiguous());
+            assertNull(title, label.number());
+            assertFalse(title, label.isApiSafe());
+        }
+    }
+
+    @Test
+    public void shouldUseSeasonDirectoriesWithoutConvertingAbsoluteNumbers() {
+        for (String folder : new String[]{"Season 01", "第一季"}) {
+            EpisodeLabel label = EpisodeLabelParser.parse("火旺 (2026)/" + folder + "/03.mkv");
+            assertEquals(folder, Integer.valueOf(1), label.season());
+            assertEquals(folder, Integer.valueOf(3), label.number());
+        }
+        EpisodeLabel second = EpisodeLabelParser.parse("第二季 第01集");
+        assertEquals(Integer.valueOf(2), second.season());
+        assertEquals(Integer.valueOf(1), second.number());
+        EpisodeLabel absolute = EpisodeLabelParser.parse("总第53集");
+        assertNull(absolute.season());
+        assertEquals(Integer.valueOf(53), absolute.number());
+        assertEquals(Integer.valueOf(12), EpisodeLabelParser.parse("第十二话").number());
+        assertNull(EpisodeLabelParser.parse("Series Special (1920x1080).mkv").number());
+    }
+
+    @Test
+    public void shouldPreferLocalAnimeEpisodeToParenthesizedAbsoluteCount() {
+        for (String[] sample : new String[][]{{"01 (176)", "1"}, {"29 (04)", "29"},
+                {"Fairy Tail 2 - 52 (227).mkv", "52"}, {"Mob Psycho 100 - 09.mkv", "9"},
+                {"[ANi] Show - 03v2 [1080p].mkv", "3"}, {"Show - 08", "8"}, {"[12]", "12"}}) {
+            assertEquals(sample[0], Integer.valueOf(sample[1]), EpisodeLabelParser.parse(sample[0]).number());
+        }
+        assertFalse(EpisodeLabelParser.parse("86 - NCOP01.mkv").isApiSafe());
+        assertFalse(EpisodeLabelParser.parse("Mob Psycho 100 - NCED01.mkv").isApiSafe());
+        assertNull(EpisodeLabelParser.parse("(2006)").number());
+    }
+
+    @Test
+    public void shouldNotTreatNumericFilmTitlesWithYearsAsAnimeNumberPairs() {
+        for (String title : new String[]{"86 (2021).mkv", "1917 (2019).mp4", "2001 (1968).mkv"}) {
+            EpisodeLabel label = EpisodeLabelParser.parse(title);
+            assertNull(title, label.number());
+            assertFalse(title, label.isApiSafe());
+        }
+    }
+
+    @Test
+    public void shouldKeepPartAndPreviewGuardsOnRepeatedCoordinates() {
+        EpisodeLabel upper = EpisodeLabelParser.parse("Show.S01E03 第3集上.mp4");
+        assertEquals(Integer.valueOf(3), upper.number());
+        assertEquals("upper", upper.part());
+        assertFalse(upper.isApiSafe());
+        EpisodeLabel trailer = EpisodeLabelParser.parse("Show.S01E03 第3集 预告.mp4");
+        assertEquals(Integer.valueOf(3), trailer.number());
+        assertTrue(trailer.isPreview());
+        assertFalse(trailer.isApiSafe());
+    }
+
+    @Test
+    public void shouldKeepDateIssueAndPartSeparateFromDriveNumbers() {
+        EpisodeLabel label = EpisodeLabelParser.parse("20261226 第3期 上");
+        assertEquals("2026-12-26", label.airDate());
+        assertTrue(label.isIssue());
+        assertEquals(Integer.valueOf(3), label.number());
+        assertEquals("upper", label.part());
+        assertFalse(label.isApiSafe());
+    }
+
+
+    @Test
     public void shouldSeparateQualityLanguageAndReleaseRevision() {
         EpisodeLabel first = EpisodeLabelParser.parse("[Group] Show - 01v2 [1080p][CHS].mkv");
         EpisodeLabel next = EpisodeLabelParser.parse("[Group] Show - 02v2 [CHS][1080p].mkv");
