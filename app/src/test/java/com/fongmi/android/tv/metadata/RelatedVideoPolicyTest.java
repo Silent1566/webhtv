@@ -1,5 +1,8 @@
 package com.fongmi.android.tv.metadata;
 
+import com.fongmi.android.tv.bean.TmdbVideo;
+import com.fongmi.android.tv.metadata.MetadataFieldRules.*;
+import com.google.gson.JsonObject;
 import org.junit.Test;
 
 import java.util.Arrays;
@@ -8,6 +11,25 @@ import java.util.List;
 import static org.junit.Assert.assertEquals;
 
 public class RelatedVideoPolicyTest {
+    private static TmdbVideo video(String key, String id) {
+        JsonObject json = new JsonObject();
+        json.addProperty("site", "YouTube");
+        json.addProperty("key", key);
+        json.addProperty("id", id);
+        return TmdbVideo.from(json, TmdbVideo.Scope.TITLE, -1, -1);
+    }
+
+    @Test public void mergedTrailersHonorPreferenceAndDeduplicateByPlaybackKeyNotSourceId() {
+        TmdbVideo trailer = video("sameKey", "mdblist");
+        TmdbVideo extra = video("otherKey", "extra");
+        List<TmdbVideo> nativeVideos = List.of(video("sameKey", "tmdb"), extra);
+        Rule aggregate = new Rule(Mode.AGGREGATE, List.of(Origin.MDBLIST, Origin.TMDB));
+        Rule priority = new Rule(Mode.PRIORITY, aggregate.order());
+        assertEquals(List.of(trailer, extra), RelatedVideoPolicy.select(aggregate, nativeVideos, List.of(trailer)));
+        assertEquals(List.of(trailer), RelatedVideoPolicy.select(priority, nativeVideos, List.of(trailer)));
+        assertEquals(nativeVideos, RelatedVideoPolicy.select(priority, nativeVideos, List.of()));
+        assertEquals(List.of(), RelatedVideoPolicy.select(new Rule(Mode.AGGREGATE, List.of()), nativeVideos, List.of(trailer)));
+    }
 
     private static RelatedVideoPolicy.VideoItem item(String id, String title, String url, String source) {
         return new RelatedVideoPolicy.VideoItem(id, title, url, source);

@@ -1,8 +1,9 @@
 package com.fongmi.android.tv.service;
 
+import com.fongmi.android.tv.metadata.DetailMetadata;
 import com.fongmi.android.tv.metadata.DetailMetadata.MediaType;
 import com.fongmi.android.tv.metadata.DetailMetadata.RatingResult;
-import com.fongmi.android.tv.metadata.MetadataRatingParser;
+import com.fongmi.android.tv.metadata.MdblistMetadataParser;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonParser;
 import okhttp3.HttpUrl;
@@ -29,10 +30,12 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Logger;
+import java.util.regex.Pattern;
 
-/** Safe bounded MDBList multi-platform rating client with LRU success cache, in-flight dedup, and 429 cooldown. */
+/** Bounded MDBList snapshots with a shared success cache, in-flight deduplication and 429 cooldown. */
 public final class MdblistService {
     private static final Logger LOG = Logger.getLogger(MdblistService.class.getName());
+    private static final Pattern LANGUAGE = Pattern.compile("[a-z]{2,3}(?:-[A-Z][a-z]{3})?(?:-[A-Z]{2}|-[0-9]{3})?");
     private static final String DEFAULT_BASE_URL = "https://api.mdblist.com";
     private static final int MAX_BODY_BYTES = 512 * 1024;
     private static final int CACHE_CAPACITY = 128;
@@ -55,15 +58,15 @@ public final class MdblistService {
         String pathKey() { return provider + "/" + mediaType + "/" + id; }
     }
 
-    private record CacheKey(String keyFingerprint, MediaType mediaType, String routePath) {}
-    private record CachedEntry(RatingResult result, long expiresAtMillis) {}
+    private record CacheKey(String keyFingerprint, MediaType mediaType, String routePath, String language) {}
+    private record CachedEntry(DetailMetadata result, long expiresAtMillis) {}
 
     private final HttpUrl baseUrl;
     private final OkHttpClient client;
     private final Clock clock;
     private final Object stateLock = new Object();
     private final Map<CacheKey, CachedEntry> cache = new LinkedHashMap<>(16, 0.75f, true);
-    private final Map<CacheKey, CompletableFuture<RatingResult>> inFlight = new HashMap<>();
+    private final Map<CacheKey, CompletableFuture<DetailMetadata>> inFlight = new HashMap<>();
     private long cooldownUntilMillis;
 
     public MdblistService() {
@@ -80,17 +83,25 @@ public final class MdblistService {
     }
 
     public RatingResult fetch(int tmdbId, String imdbId, MediaType mediaType, String apiKey) {
-        if (baseUrl == null) return RatingResult.EMPTY;
+        DetailMetadata details = fetchDetails(tmdbId, imdbId, mediaType, apiKey, "");
+        return details.ratings().isEmpty() && details.ratingLinks().isEmpty() ? RatingResult.EMPTY
+                : new RatingResult(details.ratings(), details.ratingLinks());
+    }
+
+    public DetailMetadata fetchDetails(int tmdbId, String imdbId, MediaType mediaType, String apiKey, String language) {
+        if (baseUrl == null) return DetailMetadata.EMPTY;
         String key = sanitizeApiKey(apiKey);
-        if (key.isEmpty()) return RatingResult.EMPTY;
+        if (key.isEmpty()) return DetailMetadata.EMPTY;
 
         MediaType type = mediaType == null ? MediaType.UNKNOWN : mediaType;
         Route route = resolveRoute(tmdbId, imdbId, type);
-        if (route == null) return RatingResult.EMPTY;
+        if (route == null) return DetailMetadata.EMPTY;
 
-        CacheKey cacheKey = new CacheKey(fingerprint(key), type, route.pathKey());
-        CompletableFuture<RatingResult> existing = null;
-        CompletableFuture<RatingResult> owned = null;
+        String lang = DetailMetadata.text(language);
+        if (!LANGUAGE.matcher(lang).matches()) lang = "";
+        CacheKey cacheKey = new CacheKey(fingerprint(key), type, route.pathKey(), lang);
+        CompletableFuture<DetailMetadata> existing;
+        CompletableFuture<DetailMetadata> owned = null;
 
         synchronized (stateLock) {
             long now = clock.millis();
@@ -100,7 +111,7 @@ public final class MdblistService {
                 cache.remove(cacheKey);
             }
             if (cooldownUntilMillis > 0L) {
-                if (now < cooldownUntilMillis) return RatingResult.EMPTY;
+                if (now < cooldownUntilMillis) return DetailMetadata.EMPTY;
                 cooldownUntilMillis = 0L;
             }
             existing = inFlight.get(cacheKey);
@@ -112,23 +123,22 @@ public final class MdblistService {
 
         if (existing != null) {
             try {
-                RatingResult joined = existing.get();
-                return joined == null ? RatingResult.EMPTY : joined;
+                return existing.get();
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
-                return RatingResult.EMPTY;
+                return DetailMetadata.EMPTY;
             } catch (Exception e) {
-                return RatingResult.EMPTY;
+                return DetailMetadata.EMPTY;
             }
         }
 
-        RatingResult result = RatingResult.EMPTY;
+        DetailMetadata result = DetailMetadata.EMPTY;
         try {
-            result = executeRequest(route, type, key);
+            result = executeRequest(route, type, key, lang);
         } finally {
             synchronized (stateLock) {
                 if (inFlight.get(cacheKey) == owned) inFlight.remove(cacheKey);
-                if (hasContent(result)) {
+                if (!DetailMetadata.EMPTY.equals(result)) {
                     cache.put(cacheKey, new CachedEntry(result, clock.millis() + CACHE_TTL_MILLIS));
                     while (cache.size() > CACHE_CAPACITY) {
                         cache.remove(cache.keySet().iterator().next());
@@ -140,16 +150,16 @@ public final class MdblistService {
         return result;
     }
 
-    private RatingResult executeRequest(Route route, MediaType type, String key) {
-        HttpUrl url = baseUrl.newBuilder()
+    private DetailMetadata executeRequest(Route route, MediaType type, String key, String language) {
+        HttpUrl.Builder url = baseUrl.newBuilder()
                 .addPathSegment(route.provider())
                 .addPathSegment(route.mediaType())
                 .addPathSegment(route.id())
                 .addPathSegment("")
-                .addQueryParameter("apikey", key)
-                .build();
+                .addQueryParameter("apikey", key);
+        if (!language.isEmpty()) url.addQueryParameter("lang", language);
         Request request = new Request.Builder()
-                .url(url)
+                .url(url.build())
                 .header("Accept", "application/json")
                 .get()
                 .build();
@@ -162,26 +172,26 @@ public final class MdblistService {
                     cooldownUntilMillis = Math.max(cooldownUntilMillis, now + delayMs);
                 }
                 LOG.warning("MDBList rate limited (HTTP 429), cooldown " + (delayMs / 1000L) + "s");
-                return RatingResult.EMPTY;
+                return DetailMetadata.EMPTY;
             }
             if (code < 200 || code >= 300) {
                 LOG.warning("MDBList request failed with HTTP " + code);
-                return RatingResult.EMPTY;
+                return DetailMetadata.EMPTY;
             }
             String body = readBoundedUtf8(response.body());
             if (body == null || body.isBlank()) {
                 LOG.warning("MDBList response empty or exceeded size limit");
-                return RatingResult.EMPTY;
+                return DetailMetadata.EMPTY;
             }
             JsonElement parsed = JsonParser.parseString(body);
             if (parsed == null || !parsed.isJsonObject()) {
                 LOG.warning("MDBList response is not a JSON object");
-                return RatingResult.EMPTY;
+                return DetailMetadata.EMPTY;
             }
-            return MetadataRatingParser.parseMdblist(parsed.getAsJsonObject(), type);
+            return MdblistMetadataParser.parse(parsed.getAsJsonObject(), type);
         } catch (Exception e) {
             LOG.warning("MDBList request error: " + e.getClass().getSimpleName());
-            return RatingResult.EMPTY;
+            return DetailMetadata.EMPTY;
         }
     }
 
@@ -265,10 +275,6 @@ public final class MdblistService {
             }
         }
         return null;
-    }
-
-    private static boolean hasContent(RatingResult result) {
-        return result != null && (!result.ratings().isEmpty() || !result.links().isEmpty());
     }
 
     private static String fingerprint(String apiKey) {

@@ -1,6 +1,7 @@
 package com.fongmi.android.tv.metadata;
 
 import androidx.annotation.Nullable;
+import com.fongmi.android.tv.bean.TmdbVideo;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -44,6 +45,27 @@ public final class RelatedVideoPolicy {
     }
 
     private RelatedVideoPolicy() {
+    }
+
+    public static List<TmdbVideo> forDisplay(List<TmdbVideo> tmdb, @Nullable DetailMetadata overlay) {
+        if (!MetadataPreferences.isEnabled()) return tmdb;
+        return select(MetadataPreferences.fieldRules().rule(MetadataFieldRules.Field.VIDEOS),
+                tmdb, overlay == null ? List.of() : overlay.videos());
+    }
+
+    static List<TmdbVideo> select(MetadataFieldRules.Rule rule, List<TmdbVideo> tmdb, List<TmdbVideo> mdb) {
+        List<TmdbVideo> result = new ArrayList<>();
+        Set<String> seen = new LinkedHashSet<>();
+        for (MetadataFieldRules.Origin source : rule.order()) {
+            List<TmdbVideo> videos = switch (source) {
+                case TMDB -> tmdb;
+                case MDBLIST -> mdb;
+                default -> List.of();
+            };
+            for (TmdbVideo video : videos) if (video != null && seen.add(video.getIdentity())) result.add(video);
+            if (!result.isEmpty() && rule.mode() == MetadataFieldRules.Mode.PRIORITY) break;
+        }
+        return List.copyOf(result);
     }
 
     public static String normalizeIdentity(@Nullable String identity, @Nullable String url, @Nullable String title) {

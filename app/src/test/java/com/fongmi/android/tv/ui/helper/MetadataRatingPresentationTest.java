@@ -6,7 +6,10 @@ import com.fongmi.android.tv.metadata.DetailMetadata;
 import com.fongmi.android.tv.metadata.DetailMetadata.Rating;
 import com.fongmi.android.tv.metadata.DetailMetadata.RatingSource;
 import com.fongmi.android.tv.metadata.MetadataFieldRules;
+import com.fongmi.android.tv.metadata.MetadataFieldRules.Field;
+import com.fongmi.android.tv.metadata.MetadataFieldRules.Mode;
 import com.fongmi.android.tv.metadata.MetadataFieldRules.Origin;
+import com.fongmi.android.tv.metadata.MetadataFieldRules.Rule;
 
 import org.junit.Test;
 
@@ -86,6 +89,17 @@ public class MetadataRatingPresentationTest {
         assertFalse(MetadataRatingPresentation.allowLegacyOmdbSource(RatingSource.ROTTEN_TOMATOES, false, defaults, false));
         assertFalse(MetadataRatingPresentation.allowLegacyOmdbSource(RatingSource.METACRITIC, false, defaults, false));
         assertTrue(MetadataRatingPresentation.allowLegacyOmdbSource(RatingSource.ROTTEN_TOMATOES, false, defaults, true));
+    }
+
+    @Test public void mdblistWorkFieldsNeverEnableDisabledRatingsOrLegacyChips() {
+        var defaults = MetadataFieldRules.defaults();
+        var workOnly = defaults.withRule(Field.RATING, new Rule(Mode.AGGREGATE, List.of()));
+        assertTrue(workOnly.rule(Field.TITLE).order().contains(Origin.MDBLIST));
+        assertFalse(MetadataRatingPresentation.isRatingEnabled(workOnly, true, RatingSource.MDBLIST));
+        assertTrue(MetadataRatingPresentation.applyRule(List.of(new Rating(RatingSource.MDBLIST, 8, 10)), workOnly, true).isEmpty());
+        assertFalse(MetadataRatingPresentation.allowLegacyChip("MDBList", false, false, workOnly, true));
+        assertFalse(MetadataRatingPresentation.allowLegacyChip("MDBList", false, false, defaults, false));
+        assertTrue(MetadataRatingPresentation.allowLegacyChip("MDBList", false, false, defaults, true));
     }
 
     @Test public void externalLinksIncludeStaticMdblistOverrideWithDirectUrlsMergePopcornAndFollowOrder() {

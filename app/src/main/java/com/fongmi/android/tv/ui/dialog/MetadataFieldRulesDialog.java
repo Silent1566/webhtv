@@ -388,6 +388,7 @@ public final class MetadataFieldRulesDialog {
             case DIRECTORS -> R.string.metadata_fields_directors;
             case RATING -> R.string.metadata_fields_rating;
             case PHOTOS -> R.string.metadata_fields_photos;
+            case VIDEOS -> R.string.tmdb_related_videos_label;
             case COMMENTS -> R.string.metadata_comments_title;
             case PEOPLE -> R.string.metadata_people_field;
         };
