@@ -39,7 +39,9 @@ import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.appcompat.view.ContextThemeWrapper;
 import androidx.appcompat.widget.LinearLayoutCompat;
+import androidx.appcompat.widget.PopupMenu;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.fragment.app.Fragment;
@@ -1567,13 +1569,39 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     private void applySourceOnlyActionVisibility() {
         refreshMetadataContent();
         if (mTmdbHeaderView == null || mTmdbHeaderView.getHeaderRoot() == null) return;
-        View rematch = mTmdbHeaderView.getHeaderRoot().findViewById(R.id.tmdbRematch);
-        boolean available = metadataEligible() && mMetadataSession != null && mMetadataSession.isBound();
-        if (rematch != null) {
-            rematch.setVisibility(available || !runtimeSourceOnly ? View.VISIBLE : View.GONE);
-            rematch.setClickable(available || !runtimeSourceOnly);
-            rematch.setContentDescription(getString(R.string.metadata_match_action));
+        boolean available = isMetadataSessionBound();
+        mTmdbHeaderView.setActionVisibility(available || !runtimeSourceOnly, canSwitchPlaybackTheme());
+    }
+
+    private void showPlaybackMore(View anchor) {
+        boolean light = isTmdbPlaybackLightTheme();
+        ContextThemeWrapper context = new ContextThemeWrapper(this, light
+                ? com.google.android.material.R.style.ThemeOverlay_Material3_Light
+                : com.google.android.material.R.style.ThemeOverlay_Material3_Dark);
+        PopupMenu menu = new PopupMenu(context, anchor, Gravity.END);
+        boolean available = isMetadataSessionBound();
+        if (available || !runtimeSourceOnly) {
+            menu.getMenu().add(R.string.metadata_match_action).setEnabled(available).setOnMenuItemClickListener(item -> {
+                showMetadataMatch();
+                return true;
+            });
         }
+        if (!runtimeSourceOnly && mTmdbUIAdapter != null && mTmdbUIAdapter.isLoaded()
+                && mTmdbUIAdapter.getTmdbItem() != null && mTmdbUIAdapter.getTmdbItem().isTv()
+                && !mTmdbUIAdapter.getSeasonOptions().isEmpty()) {
+            menu.getMenu().add(R.string.metadata_manual_season_action).setOnMenuItemClickListener(item -> {
+                showManualTmdbSeasonDialog();
+                return true;
+            });
+        }
+        if (canSwitchPlaybackTheme()) {
+            menu.getMenu().add(isFusionLightTheme() ? R.string.metadata_switch_dark : R.string.metadata_switch_light)
+                    .setOnMenuItemClickListener(item -> {
+                        cycleFusionTheme();
+                        return true;
+                    });
+        }
+        if (menu.getMenu().hasVisibleItems()) menu.show();
     }
 
     private boolean isTmdbSourceEnabled() {
@@ -9959,6 +9987,8 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         mTmdbHeaderView.setMetadataRatingsOwned(this::isMetadataSessionBound);
         mTmdbHeaderView.setDetailThemeMode(getFusionDetailThemeMode());
         mTmdbHeaderView.inflate();
+        mTmdbHeaderView.getHeaderRoot().findViewById(R.id.tmdbMore).setOnClickListener(this::showPlaybackMore);
+        updateFusionThemeButtonVisibility();
         mTmdbHeaderView.setActionListener(new com.fongmi.android.tv.ui.custom.TmdbHeaderView.ActionListener() {
             @Override
             public void onChangeSource() {
@@ -10173,7 +10203,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
 
     private void applyFusionPlayerBelowSpacing() {
         if (!isRuntimeFusionMode() || mTmdbHeaderView == null || mTmdbHeaderView.getHeaderRoot() == null) return;
-        View actions = mTmdbHeaderView.getHeaderRoot().findViewById(R.id.tmdbActionsScroll);
+        View actions = mTmdbHeaderView.getHeaderRoot().findViewById(R.id.tmdbActionsContainer);
         if (actions == null || !(actions.getLayoutParams() instanceof ViewGroup.MarginLayoutParams params)) return;
         params.topMargin = 0;
         actions.setLayoutParams(params);
@@ -10280,10 +10310,13 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         updateFusionThemeButtonVisibility();
     }
 
+    private boolean canSwitchPlaybackTheme() {
+        return DetailThemeVisibility.showFusionThemeButton(isRuntimeFusionMode(), isFullscreen(), isInPictureInPictureMode());
+    }
+
     private void updateFusionThemeButtonVisibility() {
-        if (mFusionThemeButton == null) return;
-        boolean show = DetailThemeVisibility.showFusionThemeButton(isRuntimeFusionMode(), isFullscreen(), isInPictureInPictureMode());
-        mFusionThemeButton.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (mTmdbHeaderView == null || mTmdbHeaderView.getHeaderRoot() == null) return;
+        mTmdbHeaderView.setActionVisibility(isMetadataSessionBound() || !runtimeSourceOnly, canSwitchPlaybackTheme());
     }
 
     private String fusionThemeLabel() {

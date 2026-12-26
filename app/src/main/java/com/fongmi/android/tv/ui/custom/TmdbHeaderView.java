@@ -12,6 +12,7 @@ import android.view.ViewParent;
 import android.widget.ImageView;
 import android.widget.TextView;
 
+import androidx.appcompat.widget.LinearLayoutCompat;
 import androidx.core.content.ContextCompat;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.recyclerview.widget.LinearLayoutManager;
@@ -172,6 +173,7 @@ public class TmdbHeaderView {
     private OnImagesLoadedListener imagesLoadedListener;
     private OnBackdropChangeListener backdropChangeListener;
     private ActionListener actionListener;
+    private boolean compactActions;
 
     // 幻灯片相关
     private ImageView backdropView;
@@ -345,7 +347,7 @@ public class TmdbHeaderView {
         MaterialButton following = headerRoot.findViewById(R.id.tmdbFollowing);
         if (following == null) return;
         following.setSelected(selected);
-        following.setText(ResUtil.getString(selected ? R.string.following_added : R.string.following_add));
+        following.setText(selected ? R.string.following_added : compactActions ? R.string.following : R.string.following_add);
     }
 
     public void setFollowingVisible(boolean visible) {
@@ -736,7 +738,30 @@ public class TmdbHeaderView {
         RECOMMENDATIONS, PERSONAL_TMDB, PERSONAL_DOUBAN
     }
 
+    public void setActionVisibility(boolean match, boolean theme) {
+        setVisibility(R.id.tmdbRematch, !compactActions && match ? View.VISIBLE : View.GONE);
+        setVisibility(R.id.tmdbThemeToggle, !compactActions && theme ? View.VISIBLE : View.GONE);
+        setVisibility(R.id.tmdbMore, compactActions && (match || theme) ? View.VISIBLE : View.GONE);
+    }
+
     private void setupActions() {
+        compactActions = activity.getResources().getConfiguration().smallestScreenWidthDp < 600;
+        if (compactActions) {
+            for (int id : new int[]{R.id.tmdbChangeSource, R.id.tmdbKeep, R.id.tmdbFollowing, R.id.tmdbMore}) {
+                MaterialButton button = headerRoot.findViewById(id);
+                LinearLayoutCompat.LayoutParams params = (LinearLayoutCompat.LayoutParams) button.getLayoutParams();
+                params.width = 0;
+                params.weight = 1;
+                params.height = ResUtil.dp2px(48);
+                params.setMarginStart(id == R.id.tmdbChangeSource ? 0 : ResUtil.dp2px(8));
+                button.setLayoutParams(params);
+                button.setMinWidth(0);
+                button.setPaddingRelative(0, button.getPaddingTop(), 0, button.getPaddingBottom());
+                button.setSingleLine();
+                button.setEllipsize(TextUtils.TruncateAt.END);
+            }
+            setFollowingSelected(false);
+        }
         View tmdbChangeSource = headerRoot.findViewById(R.id.tmdbChangeSource);
         tmdbChangeSource.setOnClickListener(view -> {
             if (actionListener != null) actionListener.onChangeSource();
@@ -1801,7 +1826,7 @@ public class TmdbHeaderView {
     }
 
     private void moveActionsForFusion() {
-        View actions = headerRoot.findViewById(R.id.tmdbActionsScroll);
+        View actions = headerRoot.findViewById(R.id.tmdbActionsContainer);
         if (actions == null || actions.getParent() != headerRoot) return;
         ViewGroup root = (ViewGroup) headerRoot;
         int targetIndex = 0;
@@ -1815,14 +1840,7 @@ public class TmdbHeaderView {
     }
 
     private void styleFusionActions() {
-        ViewGroup row = headerRoot.findViewById(R.id.tmdbActions);
-        MaterialButton rematch = headerRoot.findViewById(R.id.tmdbRematch);
-        // 已在布局里按正确顺序排列（换源|收藏|TMDB|主题），不再动态重排
-        if (row != null) {
-            row.setBackground(null);
-            row.setPadding(0, 0, 0, 0);
-        }
-        if (rematch != null) rematch.setText("重新匹配");
+        clearFusionActionStyling();
     }
 
     private void clearFusionActionStyling() {
@@ -2130,6 +2148,7 @@ public class TmdbHeaderView {
         tintAction(R.id.tmdbFollowing, style);
         tintAction(R.id.tmdbRematch, style);
         tintAction(R.id.tmdbThemeToggle, style);
+        tintAction(R.id.tmdbMore, style);
     }
 
     private void tintAction(int id, int style) {
