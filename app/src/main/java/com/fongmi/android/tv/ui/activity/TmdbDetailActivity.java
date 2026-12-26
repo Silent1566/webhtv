@@ -990,6 +990,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         binding.themeMode.setOnClickListener(view -> cycleThemeMode());
         binding.themeModeDetail.setOnClickListener(view -> cycleThemeMode());
         binding.detailMore.setOnClickListener(this::showDetailMore);
+        binding.fusionMore.setOnClickListener(this::showDetailMore);
         if (Util.isMobile()) {
             binding.metadataCommentsSection.setPaddingRelative(0, binding.metadataCommentsSection.getPaddingTop(),
                     0, binding.metadataCommentsSection.getPaddingBottom());
@@ -2198,6 +2199,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         setDetailActionButton(binding.changeSourceDetail, colors);
         setDetailActionButton(binding.themeModeTop, colors);
         setDetailActionButton(binding.themeMode, colors);
+        setDetailActionButton(binding.fusionMore, colors);
         setDetailActionButton(binding.themeModeDetail, colors);
         setDetailActionButton(binding.detailMore, colors);
         setEpisodeTitleButton(binding.episodeTitle, colors);
@@ -2288,18 +2290,23 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         boolean playbackPage = isAutoPlayMode() || detailPlayerActive;
         // 手机版也使用底部一排的主题按钮（themeModeDetail），不再使用右上角浮动按钮（themeModeTop）
         binding.themeModeTop.setVisibility(View.GONE);
-        // 融合模式：主题按钮在 fusionActions 排；其他模式：在 detail 排
-        binding.themeMode.setVisibility(playbackPage ? View.GONE : (fusionMode ? (showMobileButton || showLargeScreenButton ? View.VISIBLE : View.GONE) : (showLargeScreenButton ? View.VISIBLE : View.GONE)));
-        binding.themeModeDetail.setVisibility(fusionMode || playbackPage ? View.GONE : (showMobileButton || showLargeScreenButton ? View.VISIBLE : View.GONE));
-        boolean compactActions = showMobileButton && isCompactWidth() && !fusionMode && !playbackPage;
-        binding.detailMore.setVisibility(compactActions ? View.VISIBLE : View.GONE);
-        binding.rematch.setVisibility(compactActions ? View.GONE : View.VISIBLE);
-        if (compactActions) binding.themeModeDetail.setVisibility(View.GONE);
+        boolean compactActions = showMobileButton && isCompactWidth() && !playbackPage;
+        boolean compactFusionActions = compactActions && fusionMode;
+        boolean compactDetailActions = compactActions && !fusionMode;
+        boolean showTheme = !playbackPage && !compactActions && (showMobileButton || showLargeScreenButton);
+        binding.themeMode.setVisibility(showTheme && (fusionMode || showLargeScreenButton) ? View.VISIBLE : View.GONE);
+        binding.themeModeDetail.setVisibility(showTheme && !fusionMode ? View.VISIBLE : View.GONE);
+        binding.rematchFusion.setVisibility(compactFusionActions ? View.GONE : View.VISIBLE);
+        binding.fusionMore.setVisibility(compactFusionActions ? View.VISIBLE : View.GONE);
+        binding.detailMore.setVisibility(compactDetailActions ? View.VISIBLE : View.GONE);
+        binding.rematch.setVisibility(compactDetailActions ? View.GONE : View.VISIBLE);
         if (mobile) {
-            binding.following.setText(binding.following.isSelected() ? R.string.following_added
-                    : compactActions ? R.string.following : R.string.following_add);
+            updateFollowingLabels(binding.following.isSelected());
             int minHeight = ResUtil.dp2px(compactActions ? 48 : 42);
-            for (TextView action : new TextView[]{binding.changeSourceDetail, binding.keep, binding.following, binding.detailMore}) {
+            TextView[] actions = fusionMode
+                    ? new TextView[]{binding.changeSource, binding.keepFusion, binding.followingFusion, binding.fusionMore}
+                    : new TextView[]{binding.changeSourceDetail, binding.keep, binding.following, binding.detailMore};
+            for (TextView action : actions) {
                 action.setMinHeight(minHeight);
             }
         }
@@ -13038,15 +13045,18 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         });
     }
 
+    private void updateFollowingLabels(boolean followed) {
+        int label = followed ? R.string.following_added : R.string.following_add;
+        binding.following.setText(!followed && binding.detailMore.getVisibility() == View.VISIBLE ? R.string.following : label);
+        binding.followingFusion.setText(!followed && binding.fusionMore.getVisibility() == View.VISIBLE ? R.string.following : label);
+        binding.followingTop.setText(label);
+    }
+
     private void applyFollowingButtonState(boolean eligible, boolean followed) {
-        String text = getString(followed ? R.string.following_added : R.string.following_add);
         binding.following.setVisibility(eligible ? View.VISIBLE : View.GONE);
         binding.followingTop.setVisibility(View.GONE);
         binding.followingFusion.setVisibility(eligible ? View.VISIBLE : View.GONE);
-        binding.following.setText(!followed && binding.detailMore.getVisibility() == View.VISIBLE
-                ? getString(R.string.following) : text);
-        binding.followingTop.setText(text);
-        binding.followingFusion.setText(text);
+        updateFollowingLabels(followed);
         binding.following.setSelected(followed);
         binding.followingTop.setSelected(followed);
         binding.followingFusion.setSelected(followed);

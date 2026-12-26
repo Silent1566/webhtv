@@ -656,6 +656,24 @@ public class TmdbDetailActivityLayoutTest {
     }
 
     @Test
+    public void compactFusionActionsShareDetailMenuAndSpacing() throws Exception {
+        String layout = readLayout("activity_tmdb_detail.xml");
+        String source = readJava("com", "fongmi", "android", "tv", "ui", "activity", "TmdbDetailActivity.java");
+        assertAndroidIdOrder("compact fusion actions", layout, List.of("changeSource", "keepFusion", "followingFusion", "fusionMore"));
+        for (String id : List.of("keepFusion", "followingFusion", "fusionMore")) {
+            assertAndroidIdHasAttribute("fusion action spacing", layout, id, "android:layout_marginStart=\"8dp\"");
+        }
+        assertAndroidIdHasAttribute("equal width", layout, "fusionMore", "app:layout_flexGrow=\"1\"");
+        assertTrue("fusion must reuse the detail menu", source.contains("binding.fusionMore.setOnClickListener(this::showDetailMore);"));
+        assertTrue("compact actions include fusion but exclude playback and overlays",
+                source.contains("boolean compactActions = showMobileButton && isCompactWidth() && !playbackPage;"));
+        assertTrue("only compact fusion swaps the match button for more",
+                source.contains("boolean compactFusionActions = compactActions && fusionMode;")
+                        && source.contains("binding.rematchFusion.setVisibility(compactFusionActions ? View.GONE : View.VISIBLE);")
+                        && source.contains("binding.fusionMore.setVisibility(compactFusionActions ? View.VISIBLE : View.GONE);"));
+    }
+
+    @Test
     public void themeActionButtonsHaveFallbackTextBeforeRuntimeThemeRefresh() throws Exception {
         String detailLayout = readLayout("activity_tmdb_detail.xml");
         String headerLayout = readLayout("view_tmdb_header.xml");
@@ -793,10 +811,12 @@ public class TmdbDetailActivityLayoutTest {
 
         assertTrue("playback page must be detected independently from the detail style",
                 body.contains("boolean playbackPage = isAutoPlayMode() || detailPlayerActive;"));
-        assertTrue("playback page must hide the fusion-row theme action",
-                body.contains("binding.themeMode.setVisibility(playbackPage ? View.GONE : (fusionMode ? (showMobileButton || showLargeScreenButton ? View.VISIBLE : View.GONE) : (showLargeScreenButton ? View.VISIBLE : View.GONE)));"));
+        assertTrue("playback and compact rows must hide standalone theme actions",
+                body.contains("boolean showTheme = !playbackPage && !compactActions && (showMobileButton || showLargeScreenButton);"));
+        assertTrue("fusion and large screens retain the standalone action when appropriate",
+                body.contains("binding.themeMode.setVisibility(showTheme && (fusionMode || showLargeScreenButton) ? View.VISIBLE : View.GONE);"));
         assertTrue("enhanced detail page must keep its theme action, but playback pages must hide it",
-                body.contains("binding.themeModeDetail.setVisibility(fusionMode || playbackPage ? View.GONE : (showMobileButton || showLargeScreenButton ? View.VISIBLE : View.GONE));"));
+                body.contains("binding.themeModeDetail.setVisibility(showTheme && !fusionMode ? View.VISIBLE : View.GONE);"));
     }
 
     @Test
