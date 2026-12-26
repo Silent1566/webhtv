@@ -39,9 +39,7 @@ import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.appcompat.view.ContextThemeWrapper;
 import androidx.appcompat.widget.LinearLayoutCompat;
-import androidx.appcompat.widget.PopupMenu;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.fragment.app.Fragment;
@@ -167,6 +165,7 @@ import com.fongmi.android.tv.ui.base.ViewType;
 import com.fongmi.android.tv.ui.custom.CustomKeyDown;
 import com.fongmi.android.tv.ui.custom.CustomMovement;
 import com.fongmi.android.tv.ui.custom.CustomSeekView;
+import com.fongmi.android.tv.ui.custom.DetailMoreMenu;
 import com.fongmi.android.tv.ui.custom.IntroSkipUndo;
 import com.fongmi.android.tv.ui.helper.IntroSkipIdentityResolver;
 import com.fongmi.android.tv.ui.custom.PlayerOsdController;
@@ -1574,34 +1573,13 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     }
 
     private void showPlaybackMore(View anchor) {
-        boolean light = isTmdbPlaybackLightTheme();
-        ContextThemeWrapper context = new ContextThemeWrapper(this, light
-                ? com.google.android.material.R.style.ThemeOverlay_Material3_Light
-                : com.google.android.material.R.style.ThemeOverlay_Material3_Dark);
-        PopupMenu menu = new PopupMenu(context, anchor, Gravity.END);
         boolean available = isMetadataSessionBound();
-        if (available || !runtimeSourceOnly) {
-            menu.getMenu().add(R.string.metadata_match_action).setEnabled(available).setOnMenuItemClickListener(item -> {
-                showMetadataMatch();
-                return true;
-            });
-        }
-        if (!runtimeSourceOnly && mTmdbUIAdapter != null && mTmdbUIAdapter.isLoaded()
-                && mTmdbUIAdapter.getTmdbItem() != null && mTmdbUIAdapter.getTmdbItem().isTv()
-                && !mTmdbUIAdapter.getSeasonOptions().isEmpty()) {
-            menu.getMenu().add(R.string.metadata_manual_season_action).setOnMenuItemClickListener(item -> {
-                showManualTmdbSeasonDialog();
-                return true;
-            });
-        }
-        if (canSwitchPlaybackTheme()) {
-            menu.getMenu().add(isFusionLightTheme() ? R.string.metadata_switch_dark : R.string.metadata_switch_light)
-                    .setOnMenuItemClickListener(item -> {
-                        cycleFusionTheme();
-                        return true;
-                    });
-        }
-        if (menu.getMenu().hasVisibleItems()) menu.show();
+        boolean canMatchSeason = !runtimeSourceOnly && mTmdbUIAdapter != null && mTmdbUIAdapter.isLoaded()
+                && mTmdbUIAdapter.hasSeasonOptions();
+        DetailMoreMenu.show(anchor, isTmdbPlaybackLightTheme(),
+                available || !runtimeSourceOnly ? DetailMoreMenu.match(available, this::showMetadataMatch) : null,
+                canMatchSeason ? DetailMoreMenu.season(this::showManualTmdbSeasonDialog) : null,
+                canSwitchPlaybackTheme() ? DetailMoreMenu.theme(isFusionLightTheme(), this::cycleFusionTheme) : null);
     }
 
     private boolean isTmdbSourceEnabled() {

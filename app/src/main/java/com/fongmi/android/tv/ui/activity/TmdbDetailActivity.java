@@ -42,8 +42,6 @@ import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
-import androidx.appcompat.view.ContextThemeWrapper;
-import androidx.appcompat.widget.PopupMenu;
 import androidx.core.widget.NestedScrollView;
 import androidx.core.view.OneShotPreDrawListener;
 import androidx.core.view.ViewCompat;
@@ -116,6 +114,7 @@ import com.fongmi.android.tv.event.ConfigEvent;
 import com.fongmi.android.tv.setting.DetailRuntimeModePolicy;
 import com.fongmi.android.tv.setting.TmdbSourceState;
 import com.fongmi.android.tv.theme.WebHtvAlertDialogBuilder;
+import com.fongmi.android.tv.ui.custom.DetailMoreMenu;
 import com.fongmi.android.tv.ui.custom.MobileRatingStrip;
 import com.fongmi.android.tv.ui.detail.DetailModeHost;
 import com.fongmi.android.tv.ui.detail.EnhancedDetailController;
@@ -2313,25 +2312,12 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
     }
 
     private void showDetailMore(View anchor) {
-        ContextThemeWrapper context = new ContextThemeWrapper(this, lightTheme
-                ? com.google.android.material.R.style.ThemeOverlay_Material3_Light
-                : com.google.android.material.R.style.ThemeOverlay_Material3_Dark);
-        PopupMenu menu = new PopupMenu(context, anchor, Gravity.END);
-        menu.getMenu().add(0, 1, 0, R.string.metadata_match_action);
-        if (isTmdbNetworkAllowed() && matchedTmdbItem != null && matchedTmdbItem.isTv() && !seasonNumbers.isEmpty()) {
-            menu.getMenu().add(0, 2, 1, R.string.metadata_manual_season_action);
-        }
-        menu.getMenu().add(0, 3, 2, lightTheme ? R.string.metadata_switch_dark : R.string.metadata_switch_light);
-        menu.setOnMenuItemClickListener(item -> {
-            switch (item.getItemId()) {
-                case 1 -> onRematchActionClicked();
-                case 2 -> showManualTmdbSeasonDialog();
-                case 3 -> cycleThemeMode();
-                default -> { return false; }
-            }
-            return true;
-        });
-        menu.show();
+        boolean canMatchSeason = isTmdbNetworkAllowed() && matchedTmdbItem != null
+                && matchedTmdbItem.isTv() && !seasonNumbers.isEmpty();
+        DetailMoreMenu.show(anchor, lightTheme,
+                DetailMoreMenu.match(true, this::onRematchActionClicked),
+                canMatchSeason ? DetailMoreMenu.season(this::showManualTmdbSeasonDialog) : null,
+                DetailMoreMenu.theme(lightTheme, this::cycleThemeMode));
     }
 
     private void applyTemplateCardChrome(ThemeColors colors) {
