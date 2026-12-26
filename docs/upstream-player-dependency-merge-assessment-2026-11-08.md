@@ -8,6 +8,8 @@
 
 - 普通滚动弹幕第四档与预览：[C-DANMAKU-PRISM · 炫动幻彩](C-DANMAKU-PRISM-prismatic-motion.md)，保留原三档与源生 Mode 7。
 
+- 随机多选与四种新动效：[C-DANMAKU-MIX · 炫动幻彩随机范围](C-DANMAKU-MIX-random-effects.md)。
+
 - DV7 独立轨误合并与 ON 硬解选择器窄修复：[C-DV7-REVIEW-FIX-20261220](C-DV7-REVIEW-FIX-20261220-pairing-and-hardware.md)；上游基线 `840f2027336a37bdc4e7878f190d6c44d1f62d28`，先修本工作树再供 dev1 合入。
 
 - 外挂与实时文字字幕翻译：[C-TV-SUBTITLE-TRANSLATION](C-TV-SUBTITLE-TRANSLATION-text.md)。

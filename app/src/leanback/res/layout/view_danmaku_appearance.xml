@@ -487,6 +487,37 @@
 
     </com.google.android.material.chip.ChipGroup>
 
+    <androidx.appcompat.widget.LinearLayoutCompat
+        android:id="@+id/prismRandomRow"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingHorizontal="24dp"
+        android:visibility="gone">
+
+        <com.google.android.material.materialswitch.MaterialSwitch
+            android:id="@+id/prismRandomSwitch"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:focusable="true"
+            android:focusableInTouchMode="true"
+            android:gravity="center_vertical"
+            android:minHeight="48dp"
+            android:text="@string/danmaku_prism_random"
+            android:textAppearance="?attr/textAppearanceBodyLarge" />
+
+    </androidx.appcompat.widget.LinearLayoutCompat>
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/prismEffectRange"
+        style="@style/Widget.Material3.Button.TonalButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginHorizontal="24dp"
+        android:focusable="true"
+        android:focusableInTouchMode="true"
+        android:textColor="?attr/webhtvColorOnWallpaper"
+        android:visibility="gone" />
+
     <androidx.media3.ui.danmaku.RichDanmakuPreview
         android:id="@+id/richStylePreview"
         android:layout_width="match_parent"

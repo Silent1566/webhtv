@@ -26,6 +26,10 @@
         "sha256": "cb0e0cf7706eba74c3c4398ee398008c1750fc9bd6db64d375010d95998be46c"
       },
       {
+        "path": "third_party/patches/media3-danmaku-mix.patch",
+        "sha256": "fafb42fe59a893c1e1337c8b1598584955761f316d9679c93650db5b3f23cbec"
+      },
+      {
         "path": "third_party/patches/media3-dolby-vision-matroska.patch",
         "sha256": "dda4ab64ac9982377545d23fbcf864d9e9d9308d5be09f86d94efde43a994cce"
       },
@@ -145,9 +149,9 @@
       },
       {
         "coordinate": "androidx.media3:media3-ui-danmaku:1.11.0-alpha01-fongmi",
-        "aar_sha256": "778524e4ac4f43dbcddcd2eca486f7bc0d8d53c416fa599f02c3e988a9cf8b00",
-        "sources_sha256": "ab28cfaa056d59f82229e1cb499a007e6ec9940d515a36133f602304525eb774",
-        "reason": "C-DANMAKU-LAYER-TYPE + C-DANMAKU-RICH-STYLES-IMPL + C-DANMAKU-MODE7 + C-DANMAKU-PRISM: retain live/snapshot baseline; draw non-shadow text without offscreen layer; styled scrolls with optional prism tier; special mode 7 motion"
+        "aar_sha256": "6eb84a7260ea0d4bfb82826b064fadca312e5ae3791830c4bfd52e2399c6469c",
+        "sources_sha256": "9baa097b6e372aeabeed200a43b1af8dadff071b8d4a65d6d914bdcf4cae36a4",
+        "reason": "C-DANMAKU-LAYER-TYPE + C-DANMAKU-RICH-STYLES-IMPL + C-DANMAKU-MODE7 + C-DANMAKU-PRISM + C-DANMAKU-MIX: retain live/snapshot baseline; draw non-shadow text without offscreen layer; styled scrolls with optional prism tier and selectable effect mix; special mode 7 motion"
       }
     ],
     "upstream_repo": "https://github.com/FongMi/media.git",

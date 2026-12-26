@@ -16,7 +16,8 @@ LAYER_PATCH = "third_party/patches/media3-danmaku-layer-type.patch"
 PATCH = "third_party/patches/media3-danmaku-rich-styles.patch"
 SPECIAL_PATCH = "third_party/patches/media3-danmaku-special-effects.patch"
 PRISM_PATCH = "third_party/patches/media3-danmaku-prism.patch"
-PATCHES = (LAYER_PATCH, PATCH, SPECIAL_PATCH, PRISM_PATCH)
+MIX_PATCH = "third_party/patches/media3-danmaku-mix.patch"
+PATCHES = (LAYER_PATCH, PATCH, SPECIAL_PATCH, PRISM_PATCH, MIX_PATCH)
 VERSION = "1.11.0-alpha01-fongmi"
 NAME = "media3-ui-danmaku-" + VERSION
 MAVEN = Path("third_party/maven/androidx/media3")
@@ -134,7 +135,7 @@ def main():
                  if o["coordinate"] == "androidx.media3:media3-ui-danmaku:" + VERSION]
     override.update(aar_sha256=digest(outputs[NAME + ".aar"]),
                     sources_sha256=digest(outputs[NAME + "-sources.jar"]),
-                    reason="C-DANMAKU-LAYER-TYPE + C-DANMAKU-RICH-STYLES-IMPL + C-DANMAKU-MODE7 + C-DANMAKU-PRISM: retain live/snapshot baseline; draw non-shadow text without offscreen layer; styled scrolls with optional prism tier; special mode 7 motion")
+                    reason="C-DANMAKU-LAYER-TYPE + C-DANMAKU-RICH-STYLES-IMPL + C-DANMAKU-MODE7 + C-DANMAKU-PRISM + C-DANMAKU-MIX: retain live/snapshot baseline; draw non-shadow text without offscreen layer; styled scrolls with optional prism tier and selectable effect mix; special mode 7 motion")
     files = {lock_file: (json.dumps(lock, indent=2, ensure_ascii=False) + "\n").encode()}
     for name, blob in outputs.items():
         files[ROOT / REL / name] = blob

@@ -185,6 +185,8 @@ public class DanmakuDialogFocusTest {
     @Test
     public void settingsEveryEnabledControlAcrossAllTabsIsFocusableInTouchMode() {
         DanmakuSetting.putRichStyleEnabled(true);
+        DanmakuSetting.putRichStyleStrength(DanmakuConfig.RICH_STRENGTH_PRISM);
+        DanmakuSetting.putPrismRandom(true);
         DanmakuSettingDialog.SideSheet settings = new DanmakuSettingDialog.SideSheet();
         show(settings);
         DialogDanmakuSettingBinding sb = bindSettings(settings);
@@ -198,6 +200,7 @@ public class DanmakuDialogFocusTest {
                 sb.appearance.richStyleSwitch,
                 sb.appearance.richStyleStrengthStatic, sb.appearance.richStyleStrengthLocal, sb.appearance.richStyleStrengthEnhanced,
                 sb.appearance.richStyleStrengthPrism,
+                sb.appearance.prismRandomSwitch, sb.appearance.prismEffectRange,
                 sb.appearance.richStyleRatioSlider,
                 sb.timing.timeOffsetSlider, sb.timing.durationSlider, sb.timing.fixedDurationSlider,
                 sb.density.maxOnScreenSlider, sb.density.scrollAreaSlider, sb.density.scrollGapSlider, sb.density.lineSpacingSlider,
@@ -745,10 +748,53 @@ public class DanmakuDialogFocusTest {
         assertTrue(ap.richStyleStrengthPrism.performClick());
         assertTrue(ap.richStyleStrengthPrism.isChecked());
         assertFalse(ap.richStylePreview.isFocusable());
+        assertTrue(ap.prismRandomSwitch.isShown());
+        assertFalse(ap.prismRandomSwitch.isChecked());
+        assertFalse(ap.prismEffectRange.isShown());
+        assertFalse(ap.prismEffectRange.requestFocus());
+        moveIn(sb.getRoot(), View.FOCUS_DOWN, ap.prismRandomSwitch);
         moveIn(sb.getRoot(), View.FOCUS_DOWN, ap.richStyleRatioSlider);
         moveIn(sb.getRoot(), View.FOCUS_DOWN, defaultFontChip);
         moveIn(sb.getRoot(), View.FOCUS_UP, ap.richStyleRatioSlider);
+        moveIn(sb.getRoot(), View.FOCUS_UP, ap.prismRandomSwitch);
         moveIn(sb.getRoot(), View.FOCUS_UP, ap.richStyleStrengthPrism);
+    }
+
+    @Test
+    public void prismDpadTraversesRangeBothWaysAndSkipsHiddenControls() {
+        DanmakuSetting.putRichStyleEnabled(true);
+        DanmakuSetting.putRichStyleStrength(DanmakuConfig.RICH_STRENGTH_PRISM);
+        DanmakuSettingDialog.SideSheet settings = new DanmakuSettingDialog.SideSheet();
+        Dialog dialog = show(settings);
+        var ap = bindSettings(settings).appearance;
+        assertTrue(ap.richStyleStrengthPrism.requestFocus());
+        pressKey(settings, KeyEvent.KEYCODE_DPAD_DOWN, ap.prismRandomSwitch);
+        ap.prismRandomSwitch.performClick();
+        ShadowLooper.idleMainLooper();
+        assertTrue(ap.prismEffectRange.isShown());
+        pressKey(settings, KeyEvent.KEYCODE_DPAD_DOWN, ap.prismEffectRange);
+        pressKey(settings, KeyEvent.KEYCODE_DPAD_DOWN, ap.richStyleRatioSlider);
+        pressKey(settings, KeyEvent.KEYCODE_DPAD_UP, ap.prismEffectRange);
+        pressKey(settings, KeyEvent.KEYCODE_DPAD_UP, ap.prismRandomSwitch);
+        pressKey(settings, KeyEvent.KEYCODE_DPAD_UP, ap.richStyleStrengthPrism);
+
+        pressKey(settings, KeyEvent.KEYCODE_DPAD_DOWN, ap.prismRandomSwitch);
+        pressKey(settings, KeyEvent.KEYCODE_DPAD_DOWN, ap.prismEffectRange);
+        ap.prismRandomSwitch.setChecked(false);
+        ShadowLooper.idleMainLooper();
+        assertFalse(ap.prismEffectRange.isShown());
+        assertFalse(ap.prismEffectRange.requestFocus());
+        assertSame(ap.prismRandomSwitch, dialog.getCurrentFocus());
+        pressKey(settings, KeyEvent.KEYCODE_DPAD_DOWN, ap.richStyleRatioSlider);
+        pressKey(settings, KeyEvent.KEYCODE_DPAD_UP, ap.prismRandomSwitch);
+        pressKey(settings, KeyEvent.KEYCODE_DPAD_UP, ap.richStyleStrengthPrism);
+        assertTrue(ap.richStyleStrengthEnhanced.performClick());
+        assertFalse(ap.prismRandomSwitch.isShown());
+        assertFalse(ap.prismRandomSwitch.requestFocus());
+        assertFalse(ap.prismEffectRange.requestFocus());
+        assertTrue(ap.richStyleStrengthEnhanced.requestFocus());
+        pressKey(settings, KeyEvent.KEYCODE_DPAD_DOWN, ap.richStyleRatioSlider);
+        pressKey(settings, KeyEvent.KEYCODE_DPAD_UP, ap.richStyleStrengthEnhanced);
     }
 
     @Test

@@ -14,6 +14,7 @@ import android.widget.CompoundButton;
 import android.widget.TextView;
 
 import androidx.annotation.Nullable;
+import androidx.appcompat.app.AlertDialog;
 import androidx.core.widget.NestedScrollView;
 import androidx.media3.ui.danmaku.DanmakuConfig;
 
@@ -21,6 +22,7 @@ import com.fongmi.android.tv.R;
 import com.fongmi.android.tv.databinding.DialogDanmakuSettingBinding;
 import com.fongmi.android.tv.player.PlayerManager;
 import com.fongmi.android.tv.setting.DanmakuSetting;
+import com.fongmi.android.tv.theme.WebHtvAlertDialogBuilder;
 import com.fongmi.android.tv.utils.ResUtil;
 import com.fongmi.android.tv.utils.SliderUtil;
 import com.fongmi.android.tv.utils.Util;
@@ -67,6 +69,7 @@ final class DanmakuSettingPanel {
     private final View.OnLayoutChangeListener fontGroupLayoutListener = (v, l, t, r, b, ol, ot, or, ob) -> updateFontGroupFocusNavigation();
     private int currentTab;
     private boolean released;
+    @Nullable private AlertDialog prismEffectDialog;
     private final Runnable applyRichRatio = this::applyConfig;
     private boolean listenerRegistered;
     private boolean fontLayoutListenerRegistered;
@@ -154,6 +157,7 @@ final class DanmakuSettingPanel {
         if (released) return;
         if (richRatioPending) applyConfig();
         released = true;
+        dismissPrismEffectDialog();
         if (fontLayoutListenerRegistered) {
             fontLayoutListenerRegistered = false;
             binding.appearance.fontGroup.removeOnLayoutChangeListener(fontGroupLayoutListener);
@@ -191,10 +195,13 @@ final class DanmakuSettingPanel {
                 this::richStyleStrengthModeForChip, this::onRichStyleStrengthChanged,
                 appearance.richStyleStrengthStatic, appearance.richStyleStrengthLocal,
                 appearance.richStyleStrengthEnhanced, appearance.richStyleStrengthPrism);
+        setupSwitch(appearance.prismRandomSwitch, DanmakuSetting.isPrismRandom(), DanmakuSetting::putPrismRandom, this::updatePrismControls);
+        appearance.prismEffectRange.setOnClickListener(this::showPrismEffectDialog);
         setupInt(appearance.richStyleRatioSlider, appearance.richStyleRatioValue, DanmakuSetting.getRichStyleRatio(), this::percentText, DanmakuSetting::putRichStyleRatio);
         updateStyleSubSettings(DanmakuSetting.getStyleMode());
         updateColorOverrideHint(DanmakuSetting.getColorMode());
         updateRichStyleControls();
+        if (appearance.richStyleSwitch.isChecked()) updateRichPreview(DanmakuSetting.getConfig());
         fontSelector.bind(appearance.fontGroup, DanmakuSetting.getFontKey());
     }
 
@@ -273,7 +280,7 @@ final class DanmakuSettingPanel {
     private void applySheetColors() {
         tintText(binding.getRoot());
         if (!Util.isLeanback()) return;
-        styleButtons(binding.reset, binding.tabAppearance, binding.tabTiming, binding.tabDensity, binding.tabDisplay);
+        styleButtons(binding.reset, binding.tabAppearance, binding.tabTiming, binding.tabDensity, binding.tabDisplay, binding.appearance.prismEffectRange);
         styleChoiceChips(binding.appearance.styleChipGroup);
         styleChoiceChips(binding.appearance.colorChipGroup);
         styleChoiceChips(binding.appearance.richStyleStrengthGroup);
@@ -416,18 +423,87 @@ final class DanmakuSettingPanel {
         applyChoiceEnabled(enabled, appearance.richStyleStrengthStatic, appearance.richStyleStrengthLocal,
                 appearance.richStyleStrengthEnhanced, appearance.richStyleStrengthPrism);
         appearance.richStylePreview.setVisibility(visibleIf(enabled));
-        if (enabled) updateRichPreview(DanmakuSetting.getConfig());
         appearance.richStyleRatioRow.setAlpha(alpha);
         appearance.richStyleRatioSlider.setAlpha(alpha);
         appearance.richStyleRatioSlider.setEnabled(enabled);
         appearance.richStyleRatioSlider.setFocusable(enabled);
         appearance.richStyleRatioSlider.setFocusableInTouchMode(enabled && Util.isLeanback());
-        updateAppearanceFocusNavigation();
+        updatePrismControls();
     }
 
     private void onRichStyleStrengthChanged(int strength) {
         DanmakuSetting.putRichStyleStrength(strength);
+        updatePrismControls();
+    }
+
+    private void updatePrismControls() {
+        var ap = binding.appearance;
+        boolean prism = ap.richStyleSwitch.isChecked() && ap.richStyleStrengthPrism.isSelected();
+        boolean showRange = prism && ap.prismRandomSwitch.isChecked();
+        if (!prism && (ap.prismRandomSwitch.hasFocus() || ap.prismEffectRange.hasFocus())) {
+            View selected = selectedChild(ap.richStyleStrengthGroup);
+            (selected != null ? selected : ap.richStyleSwitch).requestFocus();
+        } else if (!showRange && ap.prismEffectRange.hasFocus()) {
+            ap.prismRandomSwitch.requestFocus();
+        }
+        if (!showRange) dismissPrismEffectDialog();
+        applyVisible(prism, ap.prismRandomRow, ap.prismRandomSwitch);
+        applyChoiceEnabled(prism, ap.prismRandomSwitch);
+        applyVisible(showRange, ap.prismEffectRange);
+        applyChoiceEnabled(showRange, ap.prismEffectRange);
+        updatePrismRangeText();
         updateAppearanceFocusNavigation();
+    }
+
+    private void updatePrismRangeText() {
+        var range = binding.appearance.prismEffectRange;
+        range.setText(range.getContext().getString(R.string.danmaku_prism_effect_range,
+                Integer.bitCount(DanmakuSetting.getPrismEffectMask()), Integer.bitCount(DanmakuConfig.PRISM_ALL_EFFECTS)));
+    }
+
+    private void showPrismEffectDialog(View range) {
+        if (released || !range.isEnabled() || prismEffectDialog != null) return;
+        AlertDialog dialog = new WebHtvAlertDialogBuilder(range.getContext(), R.style.Theme_WebHTV_Dialog)
+                .setTitle(R.string.danmaku_prism_effect_title)
+                .setMultiChoiceItems(R.array.danmaku_prism_effects, null, (d, which, checked) -> {
+                    AlertDialog alert = (AlertDialog) d;
+                    alert.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(alert.getListView().getCheckedItemCount() > 0);
+                })
+                .setNeutralButton(R.string.danmaku_prism_select_all, null)
+                .setNegativeButton(R.string.dialog_negative, null)
+                .setPositiveButton(R.string.dialog_positive, (d, which) -> {
+                    if (released || d != prismEffectDialog) return;
+                    var list = prismEffectDialog.getListView();
+                    int mask = 0;
+                    for (int i = 0; i < list.getCount(); i++) if (list.isItemChecked(i)) mask |= 1 << i;
+                    if (mask == 0) return;
+                    DanmakuSetting.putPrismEffectMask(mask);
+                    updatePrismRangeText();
+                    applyConfig();
+                })
+                .create();
+        prismEffectDialog = dialog;
+        dialog.setOnDismissListener(d -> {
+            if (d != prismEffectDialog) return;
+            prismEffectDialog = null;
+            if (!released && Util.isLeanback() && range.isShown() && range.isEnabled()) range.requestFocus();
+        });
+        dialog.show();
+        setPrismSelection(dialog, DanmakuSetting.getPrismEffectMask());
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> setPrismSelection(dialog, DanmakuConfig.PRISM_ALL_EFFECTS));
+        LightDialog.apply(dialog);
+    }
+
+    private static void setPrismSelection(AlertDialog dialog, int mask) {
+        var list = dialog.getListView();
+        for (int i = 0; i < list.getCount(); i++) list.setItemChecked(i, (mask & (1 << i)) != 0);
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(list.getCheckedItemCount() > 0);
+    }
+
+    private void dismissPrismEffectDialog() {
+        if (prismEffectDialog == null) return;
+        prismEffectDialog.dismiss();
+        prismEffectDialog = null;
     }
 
     private void applyChoiceEnabled(boolean enabled, TextView... choices) {
@@ -571,6 +647,12 @@ final class DanmakuSettingPanel {
     }
 
     private void bindTvFocusEnhancements() {
+        var range = binding.appearance.prismEffectRange;
+        focusRegions.put(range, new View[]{range, range});
+        range.setOnFocusChangeListener((v, focused) -> {
+            if (focused) ensureVisible(range, range);
+        });
+        bindScrollAwareDpad(range, range, range);
         var timing = binding.timing;
         bindRows(binding.tabTiming, timing.timeOffsetSlider, timing.durationSlider, timing.fixedDurationSlider);
         var display = binding.display;
@@ -872,7 +954,8 @@ final class DanmakuSettingPanel {
         var ap = binding.appearance;
         bindRows(binding.tabAppearance, ap.textBoldSwitch, ap.textSizeSlider, ap.alphaSlider, ap.styleChipGroup,
                 ap.shadowAlphaSlider, ap.strokeWidthSlider, ap.projectionOffsetXSlider, ap.projectionOffsetYSlider,
-                ap.projectionAlphaSlider, ap.colorChipGroup, ap.richStyleSwitch, ap.richStyleStrengthGroup, ap.richStyleRatioSlider);
+                ap.projectionAlphaSlider, ap.colorChipGroup, ap.richStyleSwitch, ap.richStyleStrengthGroup,
+                ap.prismRandomSwitch, ap.prismEffectRange, ap.richStyleRatioSlider);
         if (!ap.richStyleSwitch.isChecked()) ap.richStyleSwitch.setNextFocusDownId(View.NO_ID);
         updateFontGroupFocusNavigation();
     }
