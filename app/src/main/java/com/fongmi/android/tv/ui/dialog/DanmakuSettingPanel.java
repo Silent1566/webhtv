@@ -187,7 +187,10 @@ final class DanmakuSettingPanel {
         setupChoice(DanmakuSetting.getStyleMode(), this::styleChipForMode, this::styleModeForChip, this::onStyleModeChanged, appearance.styleNone, appearance.styleShadow, appearance.styleStroke, appearance.styleProjection);
         setupChoice(DanmakuSetting.getColorMode(), this::colorChipForMode, this::colorModeForChip, this::onColorModeChanged, appearance.colorDefault, appearance.colorColorful, appearance.colorGradient);
         setupSwitch(appearance.richStyleSwitch, DanmakuSetting.isRichStyleEnabled(), DanmakuSetting::putRichStyleEnabled, this::updateRichStyleControls);
-        setupChoice(DanmakuSetting.getRichStyleStrength(), this::richStyleStrengthChipForMode, this::richStyleStrengthModeForChip, this::onRichStyleStrengthChanged, appearance.richStyleStrengthStatic, appearance.richStyleStrengthLocal, appearance.richStyleStrengthEnhanced);
+        setupChoice(DanmakuSetting.getRichStyleStrength(), this::richStyleStrengthChipForMode,
+                this::richStyleStrengthModeForChip, this::onRichStyleStrengthChanged,
+                appearance.richStyleStrengthStatic, appearance.richStyleStrengthLocal,
+                appearance.richStyleStrengthEnhanced, appearance.richStyleStrengthPrism);
         setupInt(appearance.richStyleRatioSlider, appearance.richStyleRatioValue, DanmakuSetting.getRichStyleRatio(), this::percentText, DanmakuSetting::putRichStyleRatio);
         updateStyleSubSettings(DanmakuSetting.getStyleMode());
         updateColorOverrideHint(DanmakuSetting.getColorMode());
@@ -410,7 +413,10 @@ final class DanmakuSettingPanel {
         appearance.richStyleStrengthGroup.setAlpha(alpha);
         appearance.richStyleStrengthGroup.setEnabled(enabled);
         appearance.richStyleStrengthGroup.setDescendantFocusability(enabled ? ViewGroup.FOCUS_AFTER_DESCENDANTS : ViewGroup.FOCUS_BLOCK_DESCENDANTS);
-        applyChoiceEnabled(enabled, appearance.richStyleStrengthStatic, appearance.richStyleStrengthLocal, appearance.richStyleStrengthEnhanced);
+        applyChoiceEnabled(enabled, appearance.richStyleStrengthStatic, appearance.richStyleStrengthLocal,
+                appearance.richStyleStrengthEnhanced, appearance.richStyleStrengthPrism);
+        appearance.richStylePreview.setVisibility(visibleIf(enabled));
+        if (enabled) updateRichPreview(DanmakuSetting.getConfig());
         appearance.richStyleRatioRow.setAlpha(alpha);
         appearance.richStyleRatioSlider.setAlpha(alpha);
         appearance.richStyleRatioSlider.setEnabled(enabled);
@@ -986,7 +992,16 @@ final class DanmakuSettingPanel {
             binding.appearance.richStyleRatioSlider.removeCallbacks(applyRichRatio);
             richRatioPending = false;
         }
-        if (isPlayerAvailable()) player.setDanmakuConfig(DanmakuSetting.getConfig());
+        DanmakuConfig config = DanmakuSetting.getConfig();
+        if (config.richStyleEnabled) updateRichPreview(config);
+        if (isPlayerAvailable()) player.setDanmakuConfig(config);
+    }
+
+    private void updateRichPreview(DanmakuConfig config) {
+        var preview = binding.appearance.richStylePreview;
+        var context = preview.getContext();
+        preview.setSamples(config, context.getString(R.string.danmaku_rich_preview_headline),
+                context.getString(R.string.danmaku_rich_preview_reply));
     }
 
     private int styleChipForMode(int mode) {
@@ -1023,6 +1038,7 @@ final class DanmakuSettingPanel {
         var appearance = binding.appearance;
         if (strength == DanmakuConfig.RICH_STRENGTH_STATIC) return appearance.richStyleStrengthStatic.getId();
         if (strength == DanmakuConfig.RICH_STRENGTH_ENHANCED) return appearance.richStyleStrengthEnhanced.getId();
+        if (strength == DanmakuConfig.RICH_STRENGTH_PRISM) return appearance.richStyleStrengthPrism.getId();
         return appearance.richStyleStrengthLocal.getId();
     }
 
@@ -1030,6 +1046,7 @@ final class DanmakuSettingPanel {
         var appearance = binding.appearance;
         if (chipId == appearance.richStyleStrengthStatic.getId()) return DanmakuConfig.RICH_STRENGTH_STATIC;
         if (chipId == appearance.richStyleStrengthEnhanced.getId()) return DanmakuConfig.RICH_STRENGTH_ENHANCED;
+        if (chipId == appearance.richStyleStrengthPrism.getId()) return DanmakuConfig.RICH_STRENGTH_PRISM;
         return DanmakuConfig.RICH_STRENGTH_LOCAL_MOTION;
     }
 

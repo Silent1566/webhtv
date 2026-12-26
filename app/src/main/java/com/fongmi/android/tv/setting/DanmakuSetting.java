@@ -151,11 +151,11 @@ public class DanmakuSetting {
     }
 
     public static int getRichStyleStrength() {
-        return Math.clamp(Prefers.getInt("danmaku_rich_style_strength", DanmakuConfig.RICH_STRENGTH_LOCAL_MOTION), DanmakuConfig.RICH_STRENGTH_STATIC, DanmakuConfig.RICH_STRENGTH_ENHANCED);
+        return Math.clamp(Prefers.getInt("danmaku_rich_style_strength", DanmakuConfig.RICH_STRENGTH_LOCAL_MOTION), DanmakuConfig.RICH_STRENGTH_STATIC, DanmakuConfig.RICH_STRENGTH_PRISM);
     }
 
     public static void putRichStyleStrength(int value) {
-        Prefers.put("danmaku_rich_style_strength", Math.clamp(value, DanmakuConfig.RICH_STRENGTH_STATIC, DanmakuConfig.RICH_STRENGTH_ENHANCED));
+        Prefers.put("danmaku_rich_style_strength", Math.clamp(value, DanmakuConfig.RICH_STRENGTH_STATIC, DanmakuConfig.RICH_STRENGTH_PRISM));
     }
 
     public static int getRichStyleRatio() {

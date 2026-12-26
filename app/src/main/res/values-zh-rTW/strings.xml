@@ -142,6 +142,9 @@
     <string name="danmaku_rich_style_strength_static">靜態</string>
     <string name="danmaku_rich_style_strength_local">局部微動</string>
     <string name="danmaku_rich_style_strength_enhanced">流光增強</string>
+    <string name="danmaku_rich_style_strength_prism">炫動幻彩</string>
+    <string name="danmaku_rich_preview_headline">前方高能</string>
+    <string name="danmaku_rich_preview_reply">哈哈哈哈哈</string>
     <string name="danmaku_rich_style_ratio">帶框比例</string>
     <string name="danmaku_color_default">原色</string>
     <string name="danmaku_color_colorful">彩色</string>

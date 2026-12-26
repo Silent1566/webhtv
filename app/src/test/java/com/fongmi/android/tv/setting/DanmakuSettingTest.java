@@ -413,6 +413,17 @@ public class DanmakuSettingTest {
     }
 
     @Test
+    public void prismStrengthSurvivesPreferenceRoundTrip() {
+        DanmakuSetting.putRichStyleStrength(3);
+        assertEquals(3, DanmakuSetting.getRichStyleStrength());
+        assertEquals(3, DanmakuSetting.getConfig().richStyleStrength);
+        DanmakuSetting.putRichStyleStrength(90);
+        assertEquals(3, DanmakuSetting.getRichStyleStrength());
+        DanmakuSetting.putRichStyleStrength(-1);
+        assertEquals(0, DanmakuSetting.getRichStyleStrength());
+    }
+
+    @Test
     public void richAppearanceIsIndependentAndPreservesDisabledValuesUntilReset() throws Exception {
         player = OffsetPlayer.create(0L);
         DanmakuSetting.putShowSpecial(false);
@@ -420,6 +431,8 @@ public class DanmakuSettingTest {
         var appearance = binding.appearance;
         assertFalse(appearance.richStyleSwitch.isChecked());
         assertFalse(appearance.richStyleStrengthLocal.isEnabled());
+        assertFalse(appearance.richStyleStrengthPrism.isEnabled());
+        assertEquals(View.GONE, appearance.richStylePreview.getVisibility());
         assertFalse(appearance.richStyleStrengthLocal.isFocusable());
         assertFalse(appearance.richStyleRatioSlider.isFocusable());
         assertEquals(35f, appearance.richStyleRatioSlider.getValue(), 0f);
@@ -429,8 +442,14 @@ public class DanmakuSettingTest {
         assertTrue(player.applied.richStyleEnabled);
         assertTrue(appearance.richStyleRatioSlider.isEnabled());
         assertTrue(appearance.richStyleStrengthEnhanced.isEnabled());
+        assertEquals(View.VISIBLE, appearance.richStylePreview.getVisibility());
+        assertFalse(appearance.richStylePreview.isFocusable());
         assertTrue(appearance.richStyleStrengthEnhanced.performClick());
         assertEquals(2, player.applied.richStyleStrength);
+        assertTrue(appearance.richStyleStrengthPrism.performClick());
+        assertEquals(DanmakuConfig.RICH_STRENGTH_PRISM, player.applied.richStyleStrength);
+        assertTrue(appearance.richStyleStrengthPrism.isSelected());
+        assertFalse(appearance.richStyleStrengthEnhanced.isSelected());
         assertFalse(player.applied.showSpecial);
         assertEquals(35, player.applied.richStyleRatio);
         assertTrue(appearance.richStyleRatioSlider.isFocusable());
@@ -445,9 +464,11 @@ public class DanmakuSettingTest {
         assertFalse(player.applied.richStyleEnabled);
         assertFalse(appearance.richStyleRatioSlider.isEnabled());
         assertFalse(appearance.richStyleStrengthStatic.isFocusable());
+        assertFalse(appearance.richStyleStrengthPrism.isFocusable());
+        assertEquals(View.GONE, appearance.richStylePreview.getVisibility());
         appearance.richStyleSwitch.performClick();
         assertEquals(65, player.applied.richStyleRatio);
-        assertEquals(2, player.applied.richStyleStrength);
+        assertEquals(DanmakuConfig.RICH_STRENGTH_PRISM, player.applied.richStyleStrength);
         DanmakuSetting.resetDensity();
         DanmakuSetting.resetTiming();
         DanmakuSetting.resetDisplay();
@@ -607,6 +628,10 @@ public class DanmakuSettingTest {
         binding.appearance.richStyleStrengthEnhanced.performClick();
         layout(root, width, height);
         renderToFile(root, new File(directory, "danmaku-" + flavor + "-rich-on.png"), flavor + "/rich");
+        binding.appearance.richStyleStrengthPrism.performClick();
+        layout(root, width, height);
+        assertEquals(DanmakuConfig.RICH_STRENGTH_PRISM, player.applied.richStyleStrength);
+        renderToFile(root, new File(directory, "danmaku-" + flavor + "-prism.png"), flavor + "/prism");
         controls.scrollTo(0, 0);
 
         if (binding.appearance.fontGroup.getChildCount() >= 3) {

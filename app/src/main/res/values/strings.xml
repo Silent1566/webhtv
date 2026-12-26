@@ -149,6 +149,9 @@
     <string name="danmaku_rich_style_strength_static">Static</string>
     <string name="danmaku_rich_style_strength_local">Local motion</string>
     <string name="danmaku_rich_style_strength_enhanced">Enhanced</string>
+    <string name="danmaku_rich_style_strength_prism">Prism</string>
+    <string name="danmaku_rich_preview_headline">Get ready!</string>
+    <string name="danmaku_rich_preview_reply">Hahaha</string>
     <string name="danmaku_rich_style_ratio">Framed ratio</string>
     <string name="danmaku_auto">Auto</string>
     <string name="danmaku_duration">Scroll duration</string>

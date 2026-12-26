@@ -15,14 +15,16 @@ BASE = "1c459371521ff7e771bf527377aa5264c074fcfc"
 LAYER_PATCH = "third_party/patches/media3-danmaku-layer-type.patch"
 PATCH = "third_party/patches/media3-danmaku-rich-styles.patch"
 SPECIAL_PATCH = "third_party/patches/media3-danmaku-special-effects.patch"
-PATCHES = (LAYER_PATCH, PATCH, SPECIAL_PATCH)
+PRISM_PATCH = "third_party/patches/media3-danmaku-prism.patch"
+PATCHES = (LAYER_PATCH, PATCH, SPECIAL_PATCH, PRISM_PATCH)
 VERSION = "1.11.0-alpha01-fongmi"
 NAME = "media3-ui-danmaku-" + VERSION
 MAVEN = Path("third_party/maven/androidx/media3")
 REL = MAVEN / "media3-ui-danmaku" / VERSION
 PREFIX = "androidx/media3/ui/danmaku/"
 EXISTING = ("Danmaku", "DanmakuConfig", "DanmakuController", "DanmakuView", "parser/ParserUtil")
-TYPES = EXISTING + ("RichDanmakuStyle", "RichDanmakuRenderer", "SpecialDanmakuMotion")
+TYPES = EXISTING + ("RichDanmakuStyle", "RichDanmakuRenderer", "SpecialDanmakuMotion",
+                    "PrismDanmakuRenderer", "RichDanmakuPreview")
 HASHES = ("md5", "sha1", "sha256", "sha512")
 
 
@@ -132,7 +134,7 @@ def main():
                  if o["coordinate"] == "androidx.media3:media3-ui-danmaku:" + VERSION]
     override.update(aar_sha256=digest(outputs[NAME + ".aar"]),
                     sources_sha256=digest(outputs[NAME + "-sources.jar"]),
-                    reason="C-DANMAKU-LAYER-TYPE + C-DANMAKU-RICH-STYLES-IMPL + C-DANMAKU-MODE7: retain live/snapshot baseline; draw non-shadow text without offscreen layer; styled scrolls; special mode 7 motion")
+                    reason="C-DANMAKU-LAYER-TYPE + C-DANMAKU-RICH-STYLES-IMPL + C-DANMAKU-MODE7 + C-DANMAKU-PRISM: retain live/snapshot baseline; draw non-shadow text without offscreen layer; styled scrolls with optional prism tier; special mode 7 motion")
     files = {lock_file: (json.dumps(lock, indent=2, ensure_ascii=False) + "\n").encode()}
     for name, blob in outputs.items():
         files[ROOT / REL / name] = blob

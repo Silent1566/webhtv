@@ -197,6 +197,7 @@ public class DanmakuDialogFocusTest {
                 sb.appearance.colorDefault, sb.appearance.colorColorful, sb.appearance.colorGradient,
                 sb.appearance.richStyleSwitch,
                 sb.appearance.richStyleStrengthStatic, sb.appearance.richStyleStrengthLocal, sb.appearance.richStyleStrengthEnhanced,
+                sb.appearance.richStyleStrengthPrism,
                 sb.appearance.richStyleRatioSlider,
                 sb.timing.timeOffsetSlider, sb.timing.durationSlider, sb.timing.fixedDurationSlider,
                 sb.density.maxOnScreenSlider, sb.density.scrollAreaSlider, sb.density.scrollGapSlider, sb.density.lineSpacingSlider,
@@ -739,11 +740,15 @@ public class DanmakuDialogFocusTest {
         assertSame(ap.richStyleStrengthStatic, ap.richStyleStrengthStatic.focusSearch(View.FOCUS_LEFT));
         moveIn(sb.getRoot(), View.FOCUS_RIGHT, ap.richStyleStrengthLocal);
         moveIn(sb.getRoot(), View.FOCUS_RIGHT, ap.richStyleStrengthEnhanced);
-        assertSame(ap.richStyleStrengthEnhanced, ap.richStyleStrengthEnhanced.focusSearch(View.FOCUS_RIGHT));
+        moveIn(sb.getRoot(), View.FOCUS_RIGHT, ap.richStyleStrengthPrism);
+        assertSame(ap.richStyleStrengthPrism, ap.richStyleStrengthPrism.focusSearch(View.FOCUS_RIGHT));
+        assertTrue(ap.richStyleStrengthPrism.performClick());
+        assertTrue(ap.richStyleStrengthPrism.isChecked());
+        assertFalse(ap.richStylePreview.isFocusable());
         moveIn(sb.getRoot(), View.FOCUS_DOWN, ap.richStyleRatioSlider);
         moveIn(sb.getRoot(), View.FOCUS_DOWN, defaultFontChip);
         moveIn(sb.getRoot(), View.FOCUS_UP, ap.richStyleRatioSlider);
-        moveIn(sb.getRoot(), View.FOCUS_UP, ap.richStyleStrengthLocal);
+        moveIn(sb.getRoot(), View.FOCUS_UP, ap.richStyleStrengthPrism);
     }
 
     @Test
