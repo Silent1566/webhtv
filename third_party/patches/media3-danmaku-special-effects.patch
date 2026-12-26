@@ -1,0 +1,509 @@
+diff --git a/libraries/ui_danmaku/src/main/java/androidx/media3/ui/danmaku/Danmaku.java b/libraries/ui_danmaku/src/main/java/androidx/media3/ui/danmaku/Danmaku.java
+--- a/libraries/ui_danmaku/src/main/java/androidx/media3/ui/danmaku/Danmaku.java
++++ b/libraries/ui_danmaku/src/main/java/androidx/media3/ui/danmaku/Danmaku.java
+@@ -55,6 +55,7 @@
+   public final float x;
+   public final float y;
+   public final long durationMs;
++  @Nullable public final SpecialDanmakuMotion specialMotion;
+   @Nullable
+   public int[] sourceGradientColors;
+   float measuredWidth;
+@@ -84,9 +85,14 @@
+     this.x = 0f;
+     this.y = 0f;
+     this.durationMs = 0;
++    this.specialMotion = null;
+   }
+ 
+   public Danmaku(String text, long timeMs, float x, float y, @ColorInt int color, float textSizeSp, long durationMs, int pool, String userId, long rowId) {
++    this(text, timeMs, x, y, color, textSizeSp, durationMs, pool, userId, rowId, null);
++  }
++
++  public Danmaku(String text, long timeMs, float x, float y, @ColorInt int color, float textSizeSp, long durationMs, int pool, String userId, long rowId, @Nullable SpecialDanmakuMotion specialMotion) {
+     this.text = text;
+     this.timeMs = timeMs;
+     this.type = TYPE_POSITIONED;
+@@ -98,6 +104,7 @@
+     this.x = x;
+     this.y = y;
+     this.durationMs = durationMs;
++    this.specialMotion = specialMotion;
+   }
+ 
+   public Danmaku(String text, long timeMs, @Type int type, @ColorInt int color, float textSizeSp) {
+diff --git a/libraries/ui_danmaku/src/main/java/androidx/media3/ui/danmaku/SpecialDanmakuMotion.java b/libraries/ui_danmaku/src/main/java/androidx/media3/ui/danmaku/SpecialDanmakuMotion.java
+new file mode 100644
+--- /dev/null
++++ b/libraries/ui_danmaku/src/main/java/androidx/media3/ui/danmaku/SpecialDanmakuMotion.java
+@@ -0,0 +1,75 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package androidx.media3.ui.danmaku;
++
++import androidx.annotation.Nullable;
++
++/** Immutable, allocation-free per-frame data for a positioned special danmaku. */
++public final class SpecialDanmakuMotion {
++  public final float startAlpha;
++  public final float endAlpha;
++  public final float rotationZ;
++  public final float rotationY;
++  final float scaleX;
++  public final float endX;
++  public final float endY;
++  public final long alphaDurationMs;
++  public final long translationDurationMs;
++  public final long translationStartDelayMs;
++  public final boolean hasTranslation;
++  public final boolean quadraticEaseOut;
++  private final float[] pathPoints;
++
++  public SpecialDanmakuMotion(
++      float startAlpha,
++      float endAlpha,
++      float rotationZ,
++      float rotationY,
++      float endX,
++      float endY,
++      long alphaDurationMs,
++      long translationDurationMs,
++      long translationStartDelayMs,
++      boolean hasTranslation,
++      boolean quadraticEaseOut,
++      @Nullable float[] pathPoints) {
++    this.startAlpha = startAlpha;
++    this.endAlpha = endAlpha;
++    this.rotationZ = rotationZ;
++    this.rotationY = rotationY;
++    this.scaleX = Math.max(0.05f, Math.abs((float) Math.cos(Math.toRadians(rotationY))));
++    this.endX = endX;
++    this.endY = endY;
++    this.alphaDurationMs = alphaDurationMs;
++    this.translationDurationMs = translationDurationMs;
++    this.translationStartDelayMs = translationStartDelayMs;
++    this.hasTranslation = hasTranslation;
++    this.quadraticEaseOut = quadraticEaseOut;
++    this.pathPoints = pathPoints == null ? new float[0] : pathPoints.clone();
++  }
++
++  public int getPathPointCount() {
++    return pathPoints.length / 2;
++  }
++
++  public float getPathX(int index) {
++    return pathPoints[index * 2];
++  }
++
++  public float getPathY(int index) {
++    return pathPoints[index * 2 + 1];
++  }
++}
+diff --git a/libraries/ui_danmaku/src/main/java/androidx/media3/ui/danmaku/parser/ParserUtil.java b/libraries/ui_danmaku/src/main/java/androidx/media3/ui/danmaku/parser/ParserUtil.java
+--- a/libraries/ui_danmaku/src/main/java/androidx/media3/ui/danmaku/parser/ParserUtil.java
++++ b/libraries/ui_danmaku/src/main/java/androidx/media3/ui/danmaku/parser/ParserUtil.java
+@@ -19,6 +19,7 @@
+ import androidx.annotation.Nullable;
+ import androidx.media3.common.util.Util;
+ import androidx.media3.ui.danmaku.Danmaku;
++import androidx.media3.ui.danmaku.SpecialDanmakuMotion;
+ import com.google.common.io.ByteStreams;
+ import java.io.IOException;
+ import java.io.InputStream;
+@@ -129,6 +130,9 @@
+   static Danmaku parsePositionedDanmaku(String json, long timeMs, int color, float textSizeSp) {
+     try {
+       JSONArray arr = new JSONArray(json);
++      if (isCatTvSpecialDanmaku(arr)) {
++        return parseCatTvSpecialDanmaku(arr, timeMs, color, textSizeSp);
++      }
+       if (arr.length() < 7) {
+         return null;
+       }
+@@ -145,9 +149,148 @@
+         textSizeSp = mapBiliTextSize((int) rawFontSize);
+       }
+       return new Danmaku(posText, timeMs, x, y, color, textSizeSp, durationMs, Danmaku.POOL_SPECIAL, "", 0);
+-    } catch (JSONException e) {
+-      return null;
+-    }
++    } catch (JSONException | IllegalArgumentException e) {
++      return null;
++    }
++  }
++
++  private static boolean isCatTvSpecialDanmaku(JSONArray arr) {
++    if (!(arr.opt(4) instanceof String)) {
++      return false;
++    }
++    // A quoted size may still belong to a legacy positioned row.
++    if (arr.length() >= 7 && !Double.isNaN(arr.optDouble(4, Double.NaN))) {
++      return arr.optString(2, "").indexOf('-') > 0 && !Double.isNaN(arr.optDouble(6, Double.NaN));
++    }
++    return true;
++  }
++
++  private static @Nullable Danmaku parseCatTvSpecialDanmaku(
++      JSONArray arr, long timeMs, int color, float textSizeSp) throws JSONException {
++    String text = arr.getString(4);
++    if (text.isEmpty()) {
++      return null;
++    }
++    float startX = parseCoordinate(arr.getString(0), 672);
++    float startY = parseCoordinate(arr.getString(1), 438);
++    float[] alpha = parseAlphaRange(arr.getString(2));
++    long alphaDurationMs = parseSeconds(arr.getString(3));
++    float rotationZ = arr.length() >= 7 ? parseAngle(arr.getString(5)) : 0f;
++    float rotationY = arr.length() >= 7 ? parseAngle(arr.getString(6)) : 0f;
++    float endX = startX;
++    float endY = startY;
++    boolean hasTranslation = arr.length() >= 11;
++    long translationDurationMs = alphaDurationMs;
++    long translationStartDelayMs = 0;
++    if (hasTranslation) {
++      endX = parseCoordinate(arr.getString(7), 672);
++      endY = parseCoordinate(arr.getString(8), 438);
++      if (!arr.isNull(9) && !arr.getString(9).isEmpty()) {
++        translationDurationMs = parseMilliseconds(arr.getString(9));
++      }
++      if (!arr.isNull(10) && !arr.getString(10).isEmpty()) {
++        translationStartDelayMs = parseMilliseconds(arr.getString(10));
++      }
++    }
++    float[] path = arr.length() >= 15 ? parseMotionPath(arr.optString(14, "")) : null;
++    if (path != null) {
++      hasTranslation = true;
++    }
++    boolean quadraticEaseOut = arr.length() >= 14 && "0".equals(arr.optString(13, ""));
++    long durationMs = Math.max(alphaDurationMs, translationStartDelayMs + translationDurationMs);
++    SpecialDanmakuMotion motion = new SpecialDanmakuMotion(
++        alpha[0], alpha[1], rotationZ, rotationY, endX, endY, alphaDurationMs,
++        translationDurationMs, translationStartDelayMs, hasTranslation, quadraticEaseOut, path);
++    return new Danmaku(text, timeMs, startX, startY, color, textSizeSp, durationMs,
++        Danmaku.POOL_SPECIAL, "", 0, motion);
++  }
++
++  private static float[] parseAlphaRange(String value) {
++    int separator = value.indexOf('-');
++    if (separator >= 0 && value.indexOf('-', separator + 1) >= 0) {
++      throw new IllegalArgumentException("Invalid alpha range");
++    }
++    float start = parseUnitAlpha(separator < 0 ? value : value.substring(0, separator));
++    float end = separator < 0 ? start : parseUnitAlpha(value.substring(separator + 1));
++    return new float[] {start, end};
++  }
++
++  private static float parseUnitAlpha(String value) {
++    float alpha = parseFiniteFloat(value);
++    if (alpha < 0f || alpha > 1f) {
++      throw new IllegalArgumentException("Alpha must be between zero and one");
++    }
++    return alpha;
++  }
++
++  private static float parseCoordinate(String value, int dimension) {
++    String normalized = value.trim();
++    float coordinate = parseFiniteFloat(normalized);
++    if (normalized.indexOf('.') < 0) {
++      coordinate /= dimension;
++    }
++    if (Math.abs(coordinate) > 8f) {
++      throw new IllegalArgumentException("Position is out of range");
++    }
++    return coordinate;
++  }
++
++  private static float parseAngle(String value) {
++    float angle = parseFiniteFloat(value);
++    if (Math.abs(angle) > 36000f) {
++      throw new IllegalArgumentException("Rotation is out of range");
++    }
++    return angle;
++  }
++
++  private static float parseFiniteFloat(String value) {
++    float parsed = Float.parseFloat(value.trim());
++    if (Float.isNaN(parsed) || Float.isInfinite(parsed)) {
++      throw new IllegalArgumentException("Value must be finite");
++    }
++    return parsed;
++  }
++
++  private static long parseSeconds(String value) {
++    double seconds = Double.parseDouble(value.trim());
++    if (Double.isNaN(seconds) || Double.isInfinite(seconds) || seconds < 0.001 || seconds > 3600) {
++      throw new IllegalArgumentException("Alpha duration is out of range");
++    }
++    return (long) (seconds * 1000);
++  }
++
++  private static long parseMilliseconds(String value) {
++    double milliseconds = Double.parseDouble(value.trim());
++    if (Double.isNaN(milliseconds) || Double.isInfinite(milliseconds)
++        || milliseconds < 0 || milliseconds > 3600000) {
++      throw new IllegalArgumentException("Translation duration is out of range");
++    }
++    return (long) milliseconds;
++  }
++
++  @Nullable private static float[] parseMotionPath(String value) {
++    String path = value.trim();
++    if (path.isEmpty()) {
++      return null;
++    }
++    if (path.charAt(0) != 'M') {
++      throw new IllegalArgumentException("Motion path must start with M");
++    }
++    String[] points = path.substring(1).split("L", 65);
++    if (points.length < 2 || points.length > 64) {
++      throw new IllegalArgumentException("Motion path point count is out of range");
++    }
++    float[] result = new float[points.length * 2];
++    for (int i = 0; i < points.length; i++) {
++      int comma = points[i].indexOf(',');
++      if (comma <= 0 || comma == points[i].length() - 1
++          || points[i].indexOf(',', comma + 1) >= 0) {
++        throw new IllegalArgumentException("Invalid motion path point");
++      }
++      result[i * 2] = parseCoordinate(points[i].substring(0, comma), 672);
++      result[i * 2 + 1] = parseCoordinate(points[i].substring(comma + 1), 438);
++    }
++    return result;
+   }
+ 
+   static int parseHexColor(@Nullable String hex, int defaultColor) {
+diff --git a/libraries/ui_danmaku/src/main/java/androidx/media3/ui/danmaku/DanmakuView.java b/libraries/ui_danmaku/src/main/java/androidx/media3/ui/danmaku/DanmakuView.java
+--- a/libraries/ui_danmaku/src/main/java/androidx/media3/ui/danmaku/DanmakuView.java
++++ b/libraries/ui_danmaku/src/main/java/androidx/media3/ui/danmaku/DanmakuView.java
+@@ -95,6 +95,9 @@
+   private float defaultAscent;
+   private float defaultDescent;
+   private long lastActivationPositionMs = Long.MIN_VALUE;
++  // Scan earlier starts only on discontinuities or when a late batch contains motions.
++  private volatile boolean restoreSpecialItems;
++  private long longestSpecialDurationMs; // Guarded by lock.
+   private long liveOffered;
+   private long liveAdmitted;
+   private long liveDroppedOverflow;
+@@ -203,6 +206,7 @@
+       shadowState.clearIfSet(fillPaint);
+     }
+     if (oldConfig.timeOffsetMs != config.timeOffsetMs) {
++      restoreSpecialItems = true;
+       long newCursor = getCurrentPositionMs() - config.timeOffsetMs - 1;
+       lastActivationPositionMs = Math.max(Long.MIN_VALUE + 1, Math.min(lastActivationPositionMs, newCursor));
+     }
+@@ -254,9 +258,13 @@
+             pool.put(d.timeMs, bucket);
+           }
+           bucket.add(d);
+-        }
+-      }
+-      if (clock.started && !clock.paused) {
++          if (d.specialMotion != null) {
++            longestSpecialDurationMs = Math.max(longestSpecialDurationMs, d.durationMs);
++            restoreSpecialItems = true;
++          }
++        }
++      }
++      if (clock.started && (!clock.paused || restoreSpecialItems)) {
+         postInvalidate();
+       }
+     });
+@@ -294,8 +302,8 @@
+     clock.rebase(positionMs);
+     resetActivationCursor(positionMs);
+     clearActiveItems();
+-    if (clock.started && !clock.paused) {
+-      postInvalidateOnAnimation();
++    if (clock.started) {
++      requestRedrawForExternalChange();
+     }
+   }
+ 
+@@ -377,6 +385,7 @@
+     poolGeneration.incrementAndGet();
+     synchronized (lock) {
+       pool.clear();
++      longestSpecialDurationMs = 0;
+     }
+   }
+ 
+@@ -421,6 +430,7 @@
+     stop();
+     synchronized (lock) {
+       pool.clear();
++      longestSpecialDurationMs = 0;
+     }
+     shutdownBackgroundThread();
+   }
+@@ -452,6 +462,7 @@
+ 
+   private void resetActivationCursor(long positionMs) {
+     lastActivationPositionMs = Math.max(Long.MIN_VALUE + 1, positionMs - config.timeOffsetMs - 1);
++    restoreSpecialItems = true;
+   }
+ 
+   private void requestRedrawForExternalChange() {
+@@ -544,17 +555,25 @@
+ 
+   private void activateNewItems(long currentMs) {
+     long activationMs = currentMs - config.timeOffsetMs;
+-    if (lastActivationPositionMs >= activationMs) {
++    if (!restoreSpecialItems && lastActivationPositionMs >= activationMs) {
+       return;
+     }
+     long fromMs = Math.max(lastActivationPositionMs, activationMs - MAX_ACTIVATION_WINDOW_MS);
+     List<Danmaku> candidates = activationScratch;
+     candidates.clear();
+     synchronized (lock) {
+-      NavigableMap<Long, List<Danmaku>> range = pool.subMap(fromMs, false, activationMs, true);
++      long start = fromMs;
++      if (restoreSpecialItems) {
++        restoreSpecialItems = false;
++        start = Math.min(start, activationMs - longestSpecialDurationMs);
++      }
++      NavigableMap<Long, List<Danmaku>> range = pool.subMap(start, false, activationMs, true);
+       for (List<Danmaku> bucket : range.values()) {
+         for (int i = 0, size = bucket.size(); i < size; i++) {
+           Danmaku d = bucket.get(i);
++          if (d.specialMotion == null ? d.timeMs <= fromMs : activationMs - d.timeMs >= d.durationMs) {
++            continue;
++          }
+           if (d.active) {
+             continue;
+           }
+@@ -796,7 +815,12 @@
+   }
+ 
+   private boolean drawDanmaku(@Nullable Canvas canvas, Danmaku d, long currentMs) {
+-    long elapsed = currentMs - d.activatedTimeMs;
++    SpecialDanmakuMotion motion = d.specialMotion;
++    long elapsed = motion == null ? currentMs - d.activatedTimeMs
++        : currentMs - d.timeMs - config.timeOffsetMs;
++    if (motion != null && (elapsed < 0 || elapsed >= d.durationMs)) {
++      return false;
++    }
+     float sizePx = d.textSizeSp > 0 ? resolveTextSizePx(d.textSizeSp) : textSizePx;
+     if (currentPaintSizePx != sizePx) {
+       fillPaint.setTextSize(sizePx);
+@@ -832,6 +856,32 @@
+       case Danmaku.TYPE_POSITIONED:
+         x = d.x * viewWidth - d.measuredWidth / 2f;
+         y = d.y * viewHeight;
++        if (motion != null) {
++          long translationElapsed = elapsed - motion.translationStartDelayMs;
++          float translationProgress = 0f;
++          if (translationElapsed > 0) {
++            translationProgress = motion.translationDurationMs <= 0 ? 1f
++                : Math.min(1f, translationElapsed / (float) motion.translationDurationMs);
++          }
++          if (motion.quadraticEaseOut) {
++            translationProgress = 1f - (1f - translationProgress) * (1f - translationProgress);
++          }
++          int pathPointCount = motion.getPathPointCount();
++          if (pathPointCount >= 2) {
++            float pathPosition = translationProgress * (pathPointCount - 1);
++            int fromPoint = Math.min((int) pathPosition, pathPointCount - 2);
++            float pathFraction = pathPosition - fromPoint;
++            float pathX = motion.getPathX(fromPoint)
++                + (motion.getPathX(fromPoint + 1) - motion.getPathX(fromPoint)) * pathFraction;
++            float pathY = motion.getPathY(fromPoint)
++                + (motion.getPathY(fromPoint + 1) - motion.getPathY(fromPoint)) * pathFraction;
++            x = pathX * viewWidth - d.measuredWidth / 2f;
++            y = pathY * viewHeight;
++          } else if (motion.hasTranslation) {
++            x = (d.x + (motion.endX - d.x) * translationProgress) * viewWidth - d.measuredWidth / 2f;
++            y = (d.y + (motion.endY - d.y) * translationProgress) * viewHeight;
++          }
++        }
+         long effectiveDurationMs = d.durationMs > 0 ? d.durationMs : config.fixedDurationMs;
+         alive = elapsed < effectiveDurationMs;
+         break;
+@@ -845,13 +895,40 @@
+       return true;
+     }
+     @Nullable RichDanmakuStyle richStyle = d.richStyle;
+-    if (config.richStyleEnabled && richStyle != null) {
++    if (motion == null && config.richStyleEnabled && richStyle != null) {
+       drawRichDanmaku(canvas, d, richStyle, x, sizePx, elapsed);
+       return true;
+     }
++    if (motion == null || (motion.rotationZ == 0f && motion.rotationY == 0f)) {
++      drawPlainText(canvas, d, x, y, sizePx, elapsed);
++      return true;
++    }
++    int saveCount = canvas.save();
++    try {
++      float pivotX = x + d.measuredWidth / 2f;
++      float pivotY = y + (fillPaint.ascent() + fillPaint.descent()) / 2f;
++      canvas.rotate(motion.rotationZ, pivotX, pivotY);
++      canvas.scale(motion.scaleX, 1f, pivotX, pivotY);
++      drawPlainText(canvas, d, x, y, sizePx, elapsed);
++    } finally {
++      canvas.restoreToCount(saveCount);
++    }
++    return true;
++  }
++
++  private void drawPlainText(Canvas canvas, Danmaku d, float x, float y, float sizePx, long elapsed) {
++    SpecialDanmakuMotion motion = d.specialMotion;
+     boolean forceWhite = shouldForceWhite(d);
+     int effectiveColor = forceWhite ? Color.WHITE : resolveColor(d);
+     int alpha = (int) (Color.alpha(effectiveColor) * (1f - config.transparency));
++    if (motion != null) {
++      float progress = Math.min(1f, Math.max(0f, elapsed / (float) motion.alphaDurationMs));
++      float motionAlpha = motion.startAlpha + (motion.endAlpha - motion.startAlpha) * progress;
++      alpha = (int) (alpha * motionAlpha);
++      if (alpha == 0) {
++        return;
++      }
++    }
+     fillState.apply(fillPaint, effectiveColor, alpha);
+     if (!forceWhite && config.colorMode == DanmakuConfig.COLOR_MODE_GRADIENT) {
+       buildGradientShaderIfNeeded(d, config.colorMode, null);
+@@ -872,7 +949,6 @@
+     } else {
+       drawText(canvas, d, x, y, effectiveColor, alpha, sizePx);
+     }
+-    return true;
+   }
+ 
+   private int resolveColor(Danmaku d) {
+@@ -994,7 +1070,11 @@
+         canvas.drawText(text, x, y, fillPaint);
+         return;
+       case DanmakuConfig.STYLE_SHADOW:
+-        int shadowColor = applyAlpha(computeShadowColor(textColor), 1f - config.shadowTransparency);
++        float shadowAlpha = 1f - config.shadowTransparency;
++        if (d.specialMotion != null) {
++          shadowAlpha *= alpha / 255f;
++        }
++        int shadowColor = applyAlpha(computeShadowColor(textColor), shadowAlpha);
+         float shadowRadiusPx = sizePx * config.shadowRadiusMultiplier;
+         shadowState.apply(fillPaint, shadowColor, shadowRadiusPx);
+         canvas.drawText(text, x, y, fillPaint);
+@@ -1002,7 +1082,9 @@
+       case DanmakuConfig.STYLE_PROJECTION:
+         strokePaint.setStyle(Paint.Style.FILL);
+         int projStrokeColor = computeShadowColor(textColor);
+-        int projStrokeAlpha = (int) (255 * Util.constrainValue((1f - config.projectionTransparency) * (1f - config.transparency), 0f, 1f));
++        float opacity = d.specialMotion == null ? 1f - config.transparency : alpha / 255f;
++        int projStrokeAlpha = (int) (255 * Util.constrainValue(
++            (1f - config.projectionTransparency) * opacity, 0f, 1f));
+         strokeState.apply(strokePaint, projStrokeColor, projStrokeAlpha);
+         float projOffsetX = sizePx * config.projectionOffsetXMultiplier;
+         float projOffsetY = sizePx * config.projectionOffsetYMultiplier;
