@@ -114,7 +114,9 @@ public class MetadataFieldRulesUiTest {
                 MetadataFieldRules.Origin.class}, field, rule, targetField, origin, target);
     }
     @Test public void displayedRowsCoverEveryFieldAndImdbWithoutOrdinalSlots() throws Exception {
-        assertEquals(13, MetadataFieldRules.Field.values().length);
+        var videos = MetadataFieldRules.Field.VIDEOS;
+        assertEquals(List.of(MetadataFieldRules.Origin.TMDB, MetadataFieldRules.Origin.MDBLIST),
+                displayed(videos, MetadataFieldRules.defaults().rule(videos)));
         for (var field : MetadataFieldRules.Field.values()) {
             var allOff = new MetadataFieldRules.Rule(MetadataFieldRules.Mode.PRIORITY, List.of());
             var rows = displayed(field, allOff);
@@ -201,7 +203,7 @@ public class MetadataFieldRulesUiTest {
             var binding = (com.fongmi.android.tv.databinding.DialogMetadataFieldRulesBinding) member(editor, "binding");
             layout(binding.getRoot(), 760, 640);
             assertEquals("Opening is read-only", before, prefs.getAll());
-            assertEquals(13, binding.fieldSections.getChildCount());
+            assertEquals(MetadataFieldRules.Field.values().length, binding.fieldSections.getChildCount());
             assertEquals(android.view.View.VISIBLE, binding.offlineHint.getVisibility());
             for (int[] size : new int[][]{{360, 640}, {640, 320}, {900, 420}, {640, 200}}) {
                 layout(binding.getRoot(), size[0], size[1]);
@@ -258,6 +260,20 @@ public class MetadataFieldRulesUiTest {
             before.remove("detail_metadata_fields_v1");
             after.remove("detail_metadata_fields_v1");
             assertEquals("Only field rules may be persisted", before, after);
+            var videos = (com.fongmi.android.tv.databinding.ItemMetadataFieldSectionBinding) member(sections.get(MetadataFieldRules.Field.VIDEOS), "views");
+            assertEquals(app.getString(com.fongmi.android.tv.R.string.tmdb_related_videos_label), videos.fieldTitle.getText().toString());
+            assertTrue(videos.aggregate.isChecked());
+            var videoHolder = videos.sources.findViewHolderForAdapterPosition(1);
+            var videoRow = (com.fongmi.android.tv.databinding.AdapterMetadataFieldSourceBinding) member(videoHolder, "views");
+            assertTrue(videoRow.sourceEnabled.getText().toString().contains("MDBList"));
+            assertFalse(videoRow.sourceEnabled.isChecked());
+            var priorRating = MetadataPreferences.fieldRules().rule(MetadataFieldRules.Field.RATING);
+            videoRow.sourceEnabled.performClick();
+            videos.priority.performClick();
+            assertEquals(new MetadataFieldRules.Rule(MetadataFieldRules.Mode.PRIORITY,
+                    List.of(MetadataFieldRules.Origin.TMDB, MetadataFieldRules.Origin.MDBLIST)),
+                    MetadataPreferences.fieldRules().rule(MetadataFieldRules.Field.VIDEOS));
+            assertEquals(priorRating, MetadataPreferences.fieldRules().rule(MetadataFieldRules.Field.RATING));
             binding.reset.performClick();
             assertEquals(MetadataFieldRules.defaults(), MetadataPreferences.fieldRules());
             assertFalse("Reset must preserve the disabled master switch", MetadataPreferences.isEnabled());

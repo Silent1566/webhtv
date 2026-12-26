@@ -14,21 +14,24 @@ public class MetadataMultiPlatformRulesTest {
     private static final List<String> ADDED = List.of("ROTTEN_TOMATOES", "ROTTEN_TOMATOES_AUDIENCE",
             "METACRITIC", "TRAKT", "LETTERBOXD", "MY_ANIME_LIST", "ROGER_EBERT", "MDBLIST");
 
-    @Test public void defaultsAppendMultiPlatformRatingsWithoutChangingTextOrIdentitySources() {
+    @Test public void defaultsPreserveMultiPlatformRatingOrderAndIdentitySources() {
         assertEquals(List.of("TMDB", "DOUBAN", "BANGUMI", "IMDB", "ROTTEN_TOMATOES",
                 "ROTTEN_TOMATOES_AUDIENCE", "METACRITIC", "TRAKT", "LETTERBOXD", "MY_ANIME_LIST",
                 "ROGER_EBERT", "MDBLIST"), MetadataFieldRules.defaults().rule(Field.RATING).order()
                 .stream().map(Enum::name).toList());
-        assertEquals(List.of(Origin.TMDB, Origin.DOUBAN, Origin.BANGUMI, Origin.SOURCE),
-                MetadataFieldRules.defaults().rule(Field.TITLE).order());
+        assertEquals(ADDED, MetadataFieldRules.MULTI_PLATFORM_RATING_SOURCES.stream().map(Enum::name).toList());
         assertEquals(3, DetailMetadata.Source.values().length);
     }
 
-    @Test public void everyAdditionalPlatformIsRestrictedToRatingRules() {
-        var added = Arrays.stream(Origin.values()).filter(o -> ADDED.contains(o.name())).toList();
-        assertEquals("All supported platforms must be configurable", 8, added.size());
-        for (Origin origin : added) for (Field field : Field.values())
-            assertEquals(origin + " in " + field, field == Field.RATING, MetadataFieldRules.supports(field, origin));
+    @Test public void onlyMdblistCanSupplyWorkFieldsAmongAdditionalRatingPlatforms() {
+        assertFalse(Origin.MDBLIST.isRatingOnly());
+        assertTrue(MetadataFieldRules.supports(Field.RATING, Origin.MDBLIST));
+        for (Origin origin : Origin.values()) {
+            if (origin != Origin.IMDB && (!ADDED.contains(origin.name()) || origin == Origin.MDBLIST)) continue;
+            assertTrue(origin.name(), origin.isRatingOnly());
+            for (Field field : Field.values())
+                assertEquals(origin + " in " + field, field == Field.RATING, MetadataFieldRules.supports(field, origin));
+        }
     }
 
     @Test public void jsonRulesKeepUserOrderAndDropDuplicateUnsupportedPlatforms() {

@@ -2445,7 +2445,7 @@
     <string name="dialog_omdb_api_key_label">Optional. Adds missing IMDb, Rotten Tomatoes and Metacritic ratings.</string>
     <string name="dialog_omdb_api_key_hint">Enter OMDb API Key</string>
     <string name="dialog_omdb_api_key_tip">Get free API Key (1000/day): https://www.omdbapi.com/apikey.aspx</string>
-    <string name="dialog_mdblist_api_key_label">Optional. Fetches ratings from multiple platforms.</string>
+    <string name="dialog_mdblist_api_key_label">Optional. Fetches title details, trailers and ratings from multiple platforms.</string>
     <string name="dialog_mdblist_api_key_hint">Enter MDBList API Key</string>
     <string name="dialog_mdblist_api_key_tip">Get free API Key (1000/day): https://mdblist.com/preferences/</string>
     <string name="dialog_tmdb_enable_label">Enable TMDB metadata</string>

@@ -1,5 +1,6 @@
 package com.fongmi.android.tv.service;
 
+import com.fongmi.android.tv.metadata.DetailMetadata;
 import com.fongmi.android.tv.metadata.DetailMetadata.MediaType;
 import com.fongmi.android.tv.metadata.DetailMetadata.Rating;
 import com.fongmi.android.tv.metadata.DetailMetadata.RatingResult;
@@ -90,7 +91,64 @@ public class MdblistServiceTest {
             assertEquals(RatingResult.EMPTY, service.fetch(-5, "", MediaType.TV, "key-1"));
             assertEquals(RatingResult.EMPTY, service.fetch(27205, "", MediaType.UNKNOWN, "key-1"));
             assertEquals(RatingResult.EMPTY, service.fetch(27205, "not-tt", null, "key-1"));
+            assertEquals(DetailMetadata.EMPTY, service.fetchDetails(27205, "", MediaType.MOVIE, " ", "zh-CN"));
+            assertEquals(DetailMetadata.EMPTY, service.fetchDetails(27205, "", MediaType.UNKNOWN, "key", "en"));
+            assertEquals(DetailMetadata.EMPTY, service.fetchDetails(0, "tt123/4567", MediaType.TV, "key", "en"));
             assertEquals(0, server.getRequestCount());
+        }
+    }
+
+    @Test
+    public void cachesOneCompleteSnapshotPerLanguageEvenWithoutRatings() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            server.start();
+            server.enqueue(json("""
+                    {"title":"盗梦空间", "score":86, "ids":{"imdb":"tt1375666"},
+                     "trailer":"https://youtu.be/ab_C-9"}
+                    """));
+            server.enqueue(json("{\"title\":\"Inception\"}"));
+            server.enqueue(json("{\"trailer\":\"https://youtube.com/watch?v=abc\"}"));
+            MdblistService service = new MdblistService(server.url("/").toString(), testClient(), Clock.systemUTC());
+
+            DetailMetadata zh = service.fetchDetails(27205, "", MediaType.MOVIE, "key", " zh-CN ");
+            assertEquals("盗梦空间", zh.title());
+            assertEquals(8.6, zh.rating().value(), 0.001);
+            assertEquals("https://www.imdb.com/title/tt1375666", zh.ratingLinks().get(RatingSource.IMDB));
+            assertEquals("ab_C-9", zh.videos().get(0).getKey());
+            DetailMetadata en = service.fetchDetails(27205, "", MediaType.MOVIE, "key", "en");
+            assertEquals("Inception", en.title());
+            assertTrue(en.ratings().isEmpty());
+            assertTrue(en.videos().isEmpty());
+            assertSame(zh, service.fetchDetails(27205, "tt1375666", MediaType.MOVIE, "key", "zh-CN"));
+            assertSame(en, service.fetchDetails(27205, "", MediaType.MOVIE, "key", "en"));
+
+            DetailMetadata trailer = service.fetchDetails(0, " tt1375666 ", MediaType.UNKNOWN, "key", "zh-Hant-TW");
+            assertEquals("abc", trailer.videos().get(0).getKey());
+            assertSame(trailer, service.fetchDetails(0, "tt1375666", MediaType.UNKNOWN, "key", "zh-Hant-TW"));
+            assertEquals(3, server.getRequestCount());
+            assertEquals("/tmdb/movie/27205/?apikey=key&lang=zh-CN", server.takeRequest().getTarget());
+            assertEquals("/tmdb/movie/27205/?apikey=key&lang=en", server.takeRequest().getTarget());
+            assertEquals("/imdb/any/tt1375666/?apikey=key&lang=zh-Hant-TW", server.takeRequest().getTarget());
+        }
+    }
+
+    @Test
+    public void omitsInvalidLanguageAndSharesDefaultSnapshotWithLegacyFetchAfterFailure() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            server.start();
+            server.enqueue(json("{\"title\":"));
+            server.enqueue(json(SAMPLE_BODY));
+            MdblistService service = new MdblistService(server.url("/").toString(), testClient(), Clock.systemUTC());
+
+            assertEquals(DetailMetadata.EMPTY, service.fetchDetails(27205, "", MediaType.MOVIE, "key", null));
+            DetailMetadata data = service.fetchDetails(27205, "", MediaType.MOVIE, "key", "zh-CN&apikey=unexpected");
+            assertEquals("Inception", data.title());
+            RatingResult ratings = service.fetch(27205, "", MediaType.MOVIE, "key");
+            assertEquals(data.ratings(), ratings.ratings());
+            assertEquals(data.ratingLinks(), ratings.links());
+            assertEquals(2, server.getRequestCount());
+            assertEquals("/tmdb/movie/27205/?apikey=key", server.takeRequest().getTarget());
+            assertEquals("/tmdb/movie/27205/?apikey=key", server.takeRequest().getTarget());
         }
     }
 
@@ -189,15 +247,17 @@ public class MdblistServiceTest {
             try {
                 Future<RatingResult> f1 = pool.submit(() -> service.fetch(27205, "", MediaType.MOVIE, "dedup-key"));
                 assertTrue(entered.await(5, TimeUnit.SECONDS));
-                Future<RatingResult> f2 = pool.submit(() -> service.fetch(27205, "", MediaType.MOVIE, "dedup-key"));
+                Future<DetailMetadata> f2 = pool.submit(() -> service.fetchDetails(27205, "", MediaType.MOVIE, "dedup-key", ""));
                 Thread.sleep(80);
                 release.countDown();
 
                 RatingResult r1 = f1.get(5, TimeUnit.SECONDS);
-                RatingResult r2 = f2.get(5, TimeUnit.SECONDS);
+                DetailMetadata r2 = f2.get(5, TimeUnit.SECONDS);
                 assertEquals(1, calls.get());
                 assertFalse(r1.ratings().isEmpty());
-                assertEquals(r1, r2);
+                assertEquals("Inception", r2.title());
+                assertEquals(r1.ratings(), r2.ratings());
+                assertEquals(r1.links(), r2.ratingLinks());
             } finally {
                 pool.shutdownNow();
             }
@@ -296,6 +356,7 @@ public class MdblistServiceTest {
 
             clock.advance(Duration.ofSeconds(119));
             assertEquals(RatingResult.EMPTY, service.fetch(42, "", MediaType.MOVIE, "k"));
+            assertEquals(DetailMetadata.EMPTY, service.fetchDetails(42, "", MediaType.MOVIE, "k", "zh-CN"));
             assertEquals(1, server.getRequestCount());
 
             clock.advance(Duration.ofSeconds(1));

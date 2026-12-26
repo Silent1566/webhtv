@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="metadata_fields_title">Field sources and ratings</string>
-    <string name="metadata_fields_hint">Changes save immediately. Field selections determine which sources are used; IMDb, Rotten Tomatoes, Metacritic, MDBList, and other rating-only platforms are selected in Ratings. Priority mode uses the first available source. Drag checked sources or use the arrows to reorder within a field. With no sources selected for a field, original site data stays.</string>
+    <string name="metadata_fields_hint">Changes save immediately. Select MDBList separately for details, ratings and trailers. To add trailers, check MDBList under Related Videos. Drag checked sources or use the arrows to reorder them. Priority uses the first available source. Leave a field unchecked to keep site data.</string>
     <string name="metadata_fields_offline">Online enhancement is off. You can still edit rules without turning it on.</string>
     <string name="metadata_fields_source">Site source</string>
     <string name="metadata_fields_field">Field: %1$s</string>

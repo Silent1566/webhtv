@@ -177,6 +177,7 @@ import com.fongmi.android.tv.metadata.DetailMetadata;
 import com.fongmi.android.tv.metadata.MetadataCommentsState;
 import com.fongmi.android.tv.metadata.MetadataDetailContent;
 import com.fongmi.android.tv.metadata.MetadataAccess;
+import com.fongmi.android.tv.metadata.RelatedVideoPolicy;
 import com.fongmi.android.tv.metadata.provider.TmdbMetadataProvider;
 import com.fongmi.android.tv.ui.helper.DetailMetadataSession;
 import com.fongmi.android.tv.ui.helper.TmdbDetailPrefetch;
@@ -4164,6 +4165,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         bindMeta();
         bindOverview();
         bindExternalLinks();
+        bindTmdbSection();
     }
 
     private void applyOverlayRating(DetailMetadata overlay) {
@@ -7292,7 +7294,9 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         boolean hasPhotos = !displayedMetadataPhotos.isEmpty();
         boolean hasPosters = !detailTmdbPosters.isEmpty();
         boolean hasRelated = !relatedItems.isEmpty();
-        boolean hasRelatedVideos = !relatedVideoItems.isEmpty();
+        List<TmdbVideo> displayedVideos = RelatedVideoPolicy.forDisplay(relatedVideoItems,
+                metadataOverlayRevision == MetadataPreferences.policyRevision() ? metadataOverlay : null);
+        boolean hasRelatedVideos = !displayedVideos.isEmpty();
         boolean hasPersonalTmdb = !personalTmdbItems.isEmpty();
         boolean hasPersonalDouban = !personalDoubanItems.isEmpty();
         boolean hasPersonalAi = !personalAiItems.isEmpty();
@@ -7317,7 +7321,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         setTopMargin(binding.relatedVideoTitle, hasPhotos || hasPosters ? sectionGapDp : 0);
         binding.relatedVideoTitle.setVisibility(hasRelatedVideos ? View.VISIBLE : View.GONE);
         binding.relatedVideoList.setVisibility(hasRelatedVideos ? View.VISIBLE : View.GONE);
-        relatedVideoAdapter.setItems(relatedVideoItems);
+        relatedVideoAdapter.setItems(displayedVideos);
         relatedVideoAdapter.rebindAttached(binding.relatedVideoList);
 
         setTopMargin(binding.castTitle, hasPhotos || hasPosters || hasRelatedVideos ? sectionGapDp : 0);

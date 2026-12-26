@@ -85,8 +85,9 @@ public final class TmdbMetadataProvider implements MetadataProvider {
     public Availability availability(Resource resource) {
         if (resource == null || text(resource.siteKey()).isEmpty() || text(resource.vodId()).isEmpty()) return Availability.DISABLED;
         TmdbConfig config = currentConfig();
-        if (config == null || !config.isReady()) return Availability.NOT_CONFIGURED;
-        return sitePolicy.isEnabled(config, resource.siteKey(), resource.vodId()) ? Availability.AVAILABLE : Availability.SITE_DISABLED;
+        if (config == null) return Availability.NOT_CONFIGURED;
+        if (!sitePolicy.isEnabled(config, resource.siteKey(), resource.vodId())) return Availability.SITE_DISABLED;
+        return config.isReady() ? Availability.AVAILABLE : Availability.NOT_CONFIGURED;
     }
 
     @Override

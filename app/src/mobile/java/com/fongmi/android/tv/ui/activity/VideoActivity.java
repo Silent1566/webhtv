@@ -3433,11 +3433,12 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         if (mTmdbHeaderView != null) {
             mTmdbHeaderView.setMetadataPersonRouter(person -> mMetadataSession != null && mMetadataSession.showPerson(person));
             mTmdbHeaderView.setMetadataContent(mMetadataContent);
+            mTmdbHeaderView.refreshRelatedVideos(mMetadataOverlay);
         }
         boolean nativeHeader = mTmdbHeaderView != null && mTmdbHeaderView.getHeaderRoot() != null
                 && mTmdbHeaderView.getHeaderRoot().getVisibility() == View.VISIBLE;
         boolean available = !mMetadataContent.photos().isEmpty() || !mMetadataContent.credits().isEmpty()
-                || mMetadataCommentsState.available();
+                || mMetadataCommentsState.available() || (mMetadataOverlay != null && !mMetadataOverlay.videos().isEmpty());
         if (!nativeHeader && available && mMetadataContentHeader == null) {
             ViewGroup flow = (ViewGroup) mBinding.scroll.getChildAt(0);
             mMetadataContentHeader = new com.fongmi.android.tv.ui.custom.TmdbHeaderView(this, flow);
@@ -3449,6 +3450,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
             mMetadataContentHeader.setMetadataPersonRouter(person -> mMetadataSession != null && mMetadataSession.showPerson(person));
             mMetadataContentHeader.refreshTheme();
             mMetadataContentHeader.setMetadataContent(mMetadataContent);
+            mMetadataContentHeader.refreshRelatedVideos(nativeHeader ? null : mMetadataOverlay);
             mMetadataContentHeader.getHeaderRoot().setVisibility(!nativeHeader && available ? View.VISIBLE : View.GONE);
         }
     }
@@ -3494,11 +3496,11 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     }
 
     private void resetMetadata() {
+        mMetadataOverlay = null;
         clearMetadataContent();
         if (mMetadataSession != null) mMetadataSession.reset();
         refreshMetadataContent();
         restoreMetadataViews();
-        mMetadataOverlay = null;
         mRawDetailMetadata = DetailMetadata.EMPTY;
         if (mMetadataMatchButton != null) mMetadataMatchButton.setVisibility(View.GONE);
     }
@@ -7757,7 +7759,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
 
     private void refreshTmdbRelatedVideos() {
         if (mTmdbHeaderView == null || mTmdbUIAdapter == null || !mTmdbUIAdapter.isLoaded()) return;
-        mTmdbHeaderView.refreshRelatedVideos();
+        mTmdbHeaderView.refreshRelatedVideos(mMetadataOverlay);
     }
 
     private void loadTmdbRelatedVideosForCurrentEpisode() {
@@ -7769,7 +7771,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         int episodeNumber = tmdbEpisode == null ? (episode == null ? -1 : episode.getNumber()) : tmdbEpisode.getNumber();
         if (episodeNumber <= 0) episodeNumber = -1;
         mTmdbUIAdapter.loadRelatedVideosAsync(seasonNumber, episodeNumber);
-        if (mTmdbHeaderView != null) mTmdbHeaderView.refreshRelatedVideos();
+        refreshTmdbRelatedVideos();
     }
 
     private void refreshTmdbPersonalRecommendations() {

@@ -371,7 +371,7 @@ public final class MetadataRatingPresentation {
         if (hasSessionOverlay) return false; // Session output (including empty / PRIORITY) is authoritative
         if (sessionOwned) return false; // Bound session suppresses every managed legacy source before its display callback
         Origin origin = originOf(source);
-        if (origin != null && origin.isRatingOnly()) {
+        if (origin == Origin.MDBLIST || (origin != null && origin.isRatingOnly())) {
             return allowLegacyOmdbSource(source, sessionOwned, rules, metadataEnabled);
         }
         return true;
