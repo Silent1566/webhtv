@@ -3414,4 +3414,7 @@
     <string name="tmdb_episode_picker_count">%1$d episodes</string>
     <string name="tmdb_episode_picker_results">%1$d of %2$d episodes</string>
     <string name="tmdb_episode_picker_no_results">No matching episodes. Clear search to return.</string>
+    <string name="jar_md5_mismatch_title">JAR verification failed</string>
+    <string name="jar_md5_mismatch_message">The JAR file does not match the MD5 declared in the configuration.\n\nExpected: %1$s\nActual: %2$s\n\nThe file can run code in the app. Load it only if you trust its source.</string>
+    <string name="jar_md5_mismatch_load">Load anyway</string>
 </resources>
