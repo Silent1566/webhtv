@@ -70,6 +70,11 @@ public class JarLoader {
     record ParsedJarSpec(String jarUrl, boolean md5Required, String expectedMd5) {
     }
 
+    @FunctionalInterface
+    interface JarDigestApprover {
+        boolean approve(String jarUrl, String expectedMd5, String actualMd5, File candidate);
+    }
+
     private final Object stateLock = new Object();
     private final AtomicInteger clearEpoch;
     private final AtomicInteger recentEpoch;
@@ -80,6 +85,7 @@ public class JarLoader {
     private final Map<SpiderCache.Key, String> identities = new HashMap<>();
     private SpiderRegistry spiders = new SpiderRegistry();
     private final Map<String, String> jarSpecs = new HashMap<>();
+    private final Map<String, Boolean> trustDecisions = new HashMap<>();
     private volatile String recent;
     private volatile boolean closed;
 
@@ -127,6 +133,7 @@ public class JarLoader {
         locks.clear();
         identities.clear();
         jarSpecs.clear();
+        trustDecisions.clear();
         recent = null;
         return () -> {
             logDebug("clear loaders=%s spiders=%s methods=%s", oldLoaders.size(), spiderCount, oldMethods.size());
@@ -395,7 +402,9 @@ public class JarLoader {
                         this::scheduleBackgroundRefresh,
                         fileLock,
                         fileGen,
-                        () -> isEpochValid(expectedClearEpoch, expectedRecentEpoch)
+                        () -> isEpochValid(expectedClearEpoch, expectedRecentEpoch),
+                        (url, expectedMd5, actualMd5, candidate) ->
+                                trustOrConfirm(jar, url, expectedMd5, actualMd5, candidate)
                 );
                 if (!isEpochValid(expectedClearEpoch, expectedRecentEpoch)) return;
                 if (resolved != null) loadResolvedFile(expectedClearEpoch, expectedRecentEpoch, key, resolved);
@@ -410,6 +419,13 @@ public class JarLoader {
                 if (spec.md5Required()) {
                     if (isValidMd5Hex(spec.expectedMd5()) && isValidJarFile(local, spec.expectedMd5())) {
                         loadResolvedFile(expectedClearEpoch, expectedRecentEpoch, key, local);
+                    } else if (isMismatchedArchive(spec, local)) {
+                        String actualMd5 = md5Hex(local);
+                        if (trustOrConfirm(jar, jarUrl, spec.expectedMd5(), actualMd5, local)) {
+                            loadResolvedFile(expectedClearEpoch, expectedRecentEpoch, key, local);
+                        } else {
+                            logDebug("parse skip local file md5 invalid/mismatch key=%s", key);
+                        }
                     } else {
                         logDebug("parse skip local file md5 invalid/mismatch key=%s", key);
                     }
@@ -425,11 +441,49 @@ public class JarLoader {
                 logParseStart(key, jarUrl, spec);
                 if (isValidMd5Hex(spec.expectedMd5()) && isValidJarFile(target, spec.expectedMd5())) {
                     loadResolvedFile(expectedClearEpoch, expectedRecentEpoch, key, target);
+                } else if (isMismatchedArchive(spec, target)) {
+                    String actualMd5 = md5Hex(target);
+                    if (trustOrConfirm(jar, jarUrl, spec.expectedMd5(), actualMd5, target)) {
+                        loadResolvedFile(expectedClearEpoch, expectedRecentEpoch, key, target);
+                    } else {
+                        logDebug("parse skip local md5 invalid/mismatch key=%s", key);
+                    }
                 } else {
                     logDebug("parse skip local md5 invalid/mismatch key=%s", key);
                 }
             }
         }
+    }
+
+    private boolean isMismatchedArchive(ParsedJarSpec spec, File file) {
+        return spec.md5Required()
+                && isValidMd5Hex(spec.expectedMd5())
+                && isValidJarFile(file, "")
+                && !md5Hex(file).equalsIgnoreCase(spec.expectedMd5());
+    }
+
+    private boolean trustOrConfirm(String jar, String jarUrl, String expectedMd5, String actualMd5, File candidate) {
+        if (!isValidJarFile(candidate, "") || !isValidMd5Hex(expectedMd5) || actualMd5 == null || actualMd5.isEmpty()) {
+            return false;
+        }
+        if (actualMd5.equalsIgnoreCase(expectedMd5)) return true;
+        String decisionKey = jar + "\n" + expectedMd5.toLowerCase(java.util.Locale.ROOT) + "\n"
+                + actualMd5.toLowerCase(java.util.Locale.ROOT);
+        synchronized (stateLock) {
+            if (closed) return false;
+            Boolean decision = trustDecisions.get(decisionKey);
+            if (decision != null) return decision;
+        }
+        boolean accepted = confirmUntrustedJar(jarUrl, expectedMd5, actualMd5);
+        synchronized (stateLock) {
+            if (!closed) trustDecisions.put(decisionKey, accepted);
+        }
+        return accepted;
+    }
+
+    protected boolean confirmUntrustedJar(String jarUrl, String expectedMd5, String actualMd5) {
+        if (App.get() == null) return false;
+        return JarTrustDialog.confirm(expectedMd5, actualMd5);
     }
 
     private void logParseStart(String key, String jarUrl, ParsedJarSpec spec) {
@@ -560,6 +614,22 @@ public class JarLoader {
             Object fileLock,
             AtomicInteger fileGen,
             BooleanSupplier epochGuard) {
+        return resolveHttpJar(jarUrl, md5Required, expectedMd5, cached, nowMs, downloader, bgExecutor,
+                fileLock, fileGen, epochGuard, null);
+    }
+
+    static File resolveHttpJar(
+            String jarUrl,
+            boolean md5Required,
+            String expectedMd5,
+            File cached,
+            long nowMs,
+            JarDownloader downloader,
+            Executor bgExecutor,
+            Object fileLock,
+            AtomicInteger fileGen,
+            BooleanSupplier epochGuard,
+            JarDigestApprover approver) {
         if (cached == null) return null;
         if (md5Required && !isValidMd5Hex(expectedMd5)) return null;
         File next = new File(cached.getAbsolutePath() + ".next");
@@ -567,7 +637,7 @@ public class JarLoader {
         // Its cached copy is only a read-only DEX target, never a substitute for the source.
         if (jarUrl.startsWith(Server.get().getAddress("/file/"))) {
             deleteQuietly(next);
-            return downloadVerifiedJar(jarUrl, md5Required ? expectedMd5 : "", cached, downloader, fileGen, epochGuard);
+            return downloadVerifiedJar(jarUrl, md5Required ? expectedMd5 : "", cached, downloader, fileGen, epochGuard, approver);
         }
         if (md5Required) {
             if (isValidJarFile(cached, expectedMd5)) {
@@ -587,7 +657,7 @@ public class JarLoader {
                     deleteQuietly(next);
                 }
             }
-            return downloadVerifiedJar(jarUrl, expectedMd5, cached, downloader, fileGen, epochGuard);
+            return downloadVerifiedJar(jarUrl, expectedMd5, cached, downloader, fileGen, epochGuard, approver);
         }
         if (next.exists()) {
             if (isValidJarFile(next, "")) {
@@ -625,11 +695,11 @@ public class JarLoader {
             }
             return cached;
         }
-        return downloadVerifiedJar(jarUrl, "", cached, downloader, fileGen, epochGuard);
+        return downloadVerifiedJar(jarUrl, "", cached, downloader, fileGen, epochGuard, approver);
     }
 
     private static File downloadVerifiedJar(String jarUrl, String expectedMd5, File cached, JarDownloader downloader,
-                                            AtomicInteger fileGen, BooleanSupplier epochGuard) {
+                                            AtomicInteger fileGen, BooleanSupplier epochGuard, JarDigestApprover approver) {
         File candidate = candidateFile(cached, ".candidate.");
         try {
             File downloaded = downloader.download(jarUrl, candidate);
@@ -638,6 +708,16 @@ public class JarLoader {
                 fileGen.incrementAndGet();
                 Download.moveAtomically(downloaded, cached);
                 return cached;
+            }
+            if (!expectedMd5.isEmpty() && isValidMd5Hex(expectedMd5) && approver != null
+                    && isValidJarFile(downloaded, "")) {
+                String actualMd5 = md5Hex(downloaded);
+                if (!actualMd5.isEmpty() && !actualMd5.equalsIgnoreCase(expectedMd5)
+                        && approver.approve(jarUrl, expectedMd5, actualMd5, downloaded)) {
+                    fileGen.incrementAndGet();
+                    Download.moveAtomically(downloaded, cached);
+                    return cached;
+                }
             }
         } catch (Throwable ignored) {
         } finally {

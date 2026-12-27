@@ -3406,4 +3406,7 @@
     <string name="tmdb_episode_picker_count">%1$d集</string>
     <string name="tmdb_episode_picker_results">显示%1$d / %2$d集</string>
     <string name="tmdb_episode_picker_no_results">没有匹配的剧集，清除搜索后返回。</string>
+    <string name="jar_md5_mismatch_title">JAR 校验不匹配</string>
+    <string name="jar_md5_mismatch_message">这个 JAR 文件与配置声明的 MD5 不一致。\n\n配置值：%1$s\n实际值：%2$s\n\n该文件可以在应用内执行代码。确认信任来源后才可以加载。</string>
+    <string name="jar_md5_mismatch_load">仍要加载</string>
 </resources>
