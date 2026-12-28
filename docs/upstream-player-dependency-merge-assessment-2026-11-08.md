@@ -1,5 +1,7 @@
 # FongMi/TV 新提交合入评估（2026-11-08）
 
+- [C-WAIT-20261228：网络点播起播等待](C-WAIT-20261228-vod-startup.md)。
+
 - [C-CAPTION-20261228：普通字幕透明底与系统无障碍样式](C-CAPTION-20261228-transparent-default.md)。
 
 - [C-SYNC-SILENT1566-20261223：Silent1566 合入 dev2，启动缓存、点播与特效弹幕](C-SYNC-SILENT1566-20261223-dev2-merge.md)，上游 `8cce198ad439b72023508eeb2fbf1dfc8533dd15`。

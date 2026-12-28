@@ -7386,6 +7386,7 @@ public void resetTrack(int type) {
         pendingInitialStartPositionMs = positionMs > 0 ? positionMs : C.TIME_UNSET;
         prepareMpvOutputForNewItem();
         beginPlaybackTrace("start", false);
+        vodStartupPending = PlaybackStartupPolicy.isVodRequest(spec.getKey());
         this.playWhenReady = playWhenReady;
         manualPlayerSwitchPending = false;
         localProxyRetry = 0;
@@ -7426,6 +7427,7 @@ public void resetTrack(int type) {
         pendingInitialStartPositionMs = positionMs > 0 ? positionMs : C.TIME_UNSET;
         prepareMpvOutputForNewItem();
         beginPlaybackTrace("parse", false);
+        vodStartupPending = PlaybackStartupPolicy.isVodRequest(spec.getKey());
         this.playWhenReady = playWhenReady;
         manualPlayerSwitchPending = false;
         localProxyRetry = 0;
@@ -7728,7 +7730,11 @@ public void resetTrack(int type) {
         applyIjkAutoInitialControl();
         applyMpvAutoInitialControl();
         logPlaybackRoute();
-        if (SpiderDebug.isEnabled()) SpiderDebug.log("player", "setMediaItem timeout=%d notify=%s spec=%s", timeout, notifyPrepare, debugSpec());
+        long prepareTimeout = PlaybackStartupPolicy.prepareTimeoutMs(timeout,
+                vodStartupPending && reload == null && !timeshift.isActive() && switchRefresh == null,
+                Uri.parse(spec.getUrl()).getScheme());
+        vodStartupPending = prepareTimeout != timeout;
+        if (SpiderDebug.isEnabled()) SpiderDebug.log("player", "setMediaItem timeout=%d notify=%s spec=%s", prepareTimeout, notifyPrepare, debugSpec());
         armSwitchStartup(timeout);
         resetNetworkProtectionSession("new-media");
         App.removeCallbacks(runnable);
@@ -7751,7 +7757,8 @@ public void resetTrack(int type) {
         schedulePlaybackTelemetry();
         scheduleMpvAutoOutputEvaluation();
         startNativeAudioSession(playWhenReady);
-        App.post(runnable, timeout);
+        // BUFFERING may be delivered synchronously inside start or later on the application looper.
+        if (prepareTimeout == timeout || vodStartupPending) App.post(runnable, prepareTimeout);
         if (notifyPrepare) callback.onPrepare();
     }
 
@@ -10347,7 +10354,7 @@ public void resetTrack(int type) {
         @Override
         public void onPlaybackStateChanged(int state) {
             if (state == Player.STATE_READY || state == Player.STATE_ENDED) cancelSwitchStartup();
-            if (state != Player.STATE_IDLE && switchStartup == null) App.removeCallbacks(runnable);
+            if (state != Player.STATE_IDLE && switchStartup == null && !vodStartupPending) App.removeCallbacks(runnable);
             if (SpiderDebug.isEnabled()) SpiderDebug.log("player", "state=%s spec=%s", stateName(state), debugSpec());
             publishPlaybackAutoContext(state != Player.STATE_IDLE);
             if (state == Player.STATE_READY) {
@@ -10652,7 +10659,8 @@ public void resetTrack(int type) {
         long position = Math.max(0, player.getCurrentPosition());
         long buffered = nativeBufferedPosition();
         bufferingStallWatchdog.observe(now, position, buffered);
-        if (bufferingStallWatchdog.shouldTimeout(now, position, buffered, player.isLoading())) {
+        // The prepare timer owns a VOD startup. Keep the ordinary stall rules for rebuffering.
+        if (!vodStartupPending && bufferingStallWatchdog.shouldTimeout(now, position, buffered, player.isLoading())) {
             onBufferingStall(position, buffered);
             return;
         }
@@ -10677,6 +10685,7 @@ public void resetTrack(int type) {
         callback.onError(ResUtil.getString(R.string.error_play_timeout));
     }
 
+    private boolean vodStartupPending;
     private Runnable switchRefresh;
     private SwitchStartupGuard switchStartup;
     private ExoPlayer switchExo;
@@ -10707,6 +10716,10 @@ public void resetTrack(int type) {
     }
 
     private void cancelSwitchStartup() {
+        if (vodStartupPending) {
+            vodStartupPending = false;
+            App.removeCallbacks(runnable);
+        }
         if (switchStartup != null) {
             switchStartup.cancel();
             App.removeCallbacks(runnable);
