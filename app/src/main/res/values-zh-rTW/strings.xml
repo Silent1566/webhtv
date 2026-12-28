@@ -1791,6 +1791,9 @@
     <string name="error_play_mpv_hls_unsupported">MPV 播放此 HLS 失敗，請手動切換播放器或更換線路</string>
     <string name="error_play_mpv_load_failed">MPV 載入媒體失敗，請檢查網路或更換線路</string>
     <string name="error_play_mpv_network_failed">MPV 網路載入失敗，請檢查網路、請求頭或更換線路</string>
+    <string name="error_play_dv5_unsupported">目前的播放器無法正確顯示杜比視界 Profile 5，請切換至 MPV、選擇 HDR10 或 SDR 片源，或使用外部播放器。</string>
+    <string name="play_dv5_heavy_drops">杜比視界播放持續掉幀，建議降低解析度或改用 HDR10、SDR 片源。</string>
+    <string name="error_play_dv5_overload">目前裝置播放杜比視界 Profile 5 持續掉幀、音畫不同步。請選擇較低解析度、HDR10 或 SDR 片源，或使用外部播放器。</string>
     <string name="error_play_mpv_drm_unsupported">MPV 不支援此 DRM 保護媒體，請手動切換播放器或更換線路</string>
     <string name="error_play_mpv_unexpected_image">MPV 載入到了圖片而不是影片，請更換線路</string>
     <string name="error_play_mpv_no_av">MPV 沒有讀取到可播放的音視訊資料</string>
@@ -1815,6 +1818,10 @@
     <string name="error_play_ijk_unavailable">目前裝置不可用 IJK 內核</string>
     <string name="error_play_ijk_unavailable_switch">目前裝置不可用 IJK 內核，已切換到 %1$s</string>
     <string name="error_play_tvbus">錯誤代碼：<xliff:g name="name">%s</xliff:g></string>
+    <string name="error_detail_no_episodes">目前來源沒有可播放的劇集，請重試或換源</string>
+    <string name="error_detail_dns">片源網域解析失敗，請重試或換源</string>
+    <string name="error_detail_request">片源詳情載入失敗，請重試或換源</string>
+    <string name="play_detail_recovering">正在尋找其他可用來源…</string>
     <string name="error_detail">暫無播放資料</string>
     <string name="error_empty">這裡什麼都沒有 👀</string>
 

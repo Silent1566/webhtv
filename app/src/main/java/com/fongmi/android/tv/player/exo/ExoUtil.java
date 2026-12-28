@@ -576,7 +576,10 @@ public class ExoUtil {
     }
 
     public static CaptionStyleCompat getCaptionStyle() {
-        return PlayerSetting.isCaption() ? CaptionStyleCompat.createFromCaptionStyle(((CaptioningManager) App.get().getSystemService(Context.CAPTIONING_SERVICE)).getUserStyle()) : new CaptionStyleCompat(Color.WHITE, Color.TRANSPARENT, Color.TRANSPARENT, CaptionStyleCompat.EDGE_TYPE_OUTLINE, Color.BLACK, null);
+        CaptioningManager.CaptionStyle style = PlayerSetting.getSystemCaptionStyle(App.get());
+        if (style != null) return CaptionStyleCompat.createFromCaptionStyle(style);
+        return new CaptionStyleCompat(Color.WHITE, Color.TRANSPARENT, Color.TRANSPARENT,
+                CaptionStyleCompat.EDGE_TYPE_OUTLINE, Color.BLACK, null);
     }
 
     private static DefaultTrackSelector buildTrackSelector(int decode, boolean tunnelingFallbackAttempted) {
@@ -1675,26 +1678,7 @@ public class ExoUtil {
         if (format == null
                 || !MimeTypes.VIDEO_DOLBY_VISION.equals(format.sampleMimeType)
                 || format.codecs == null) return false;
-        if (ExoDv5GpuMappingPolicy.isProfile5(
-                format.sampleMimeType, format.codecs)) {
-            ExoDv5GpuMappingPolicy.Decision decision =
-                    ExoDv5GpuMappingPolicy.decide(
-                            new ExoDv5GpuMappingPolicy.Input(
-                                    true,
-                                    format.cryptoType != C.CRYPTO_TYPE_NONE,
-                                    false,
-                                    false,
-                                    Build.VERSION.SDK_INT,
-                                    false,
-                                    false,
-                                    false,
-                                    false,
-                                    false,
-                                    false,
-                                    true));
-            return decision.route()
-                    == ExoDv5GpuMappingPolicy.Route.LEGACY_HDR10_FALLBACK;
-        }
+        // Profile 5 has no HDR10-compatible base. Only a real DV renderer can handle it.
         return dv7FallbackEnabled
                 && DolbyVisionCapabilityPolicy.isBackwardCompatibleProfile7(format);
     }

@@ -320,6 +320,7 @@ public class SiteApi {
             TmdbSourceCredentialIngress.Ingress ingress = TmdbSourceCredentialIngress.extractRootAndStrip(detailContent);
             SpiderDebug.log("detail", ingress.getSanitizedJson());
             result = Result.fromJson(ingress.getSanitizedJson());
+            if (result.getList().isEmpty() && com.fongmi.android.tv.playback.vod.VodDetailRecovery.isDns(detailContent)) result.markDetailDnsFailure();
         } else {
             ArrayMap<String, String> params = new ArrayMap<>();
             params.put("ac", ac(site.getType()));
