@@ -2438,6 +2438,10 @@ private boolean runtimeHasSourceBundle;
      */
     private int applyHistoryPlayerKernel(boolean forcePrepare) {
         int kernel = mHistory == null ? PlayerSetting.getPlayer() : mHistory.getPlaybackPlayerOrDefault(kernelFlag());
+        return preparePlaybackKernel(kernel, forcePrepare);
+    }
+
+    private int preparePlaybackKernel(int kernel, boolean forcePrepare) {
         PlayerSetting.putActivePlayer(kernel);
         if (service() == null) {
             mPendingPlayerKernel = kernel;
@@ -4351,6 +4355,10 @@ private boolean runtimeHasSourceBundle;
     }
 
     private void getPlayer(Flag flag, Episode episode, SiteApi.PreparedVodPlayer prepared) {
+        getPlayer(flag, episode, prepared, PlayerSetting.NONE);
+    }
+
+    private void getPlayer(Flag flag, Episode episode, SiteApi.PreparedVodPlayer prepared, int retryKernel) {
         String playFlag = prepareVodEpisodeUi(flag, episode);
         SpiderDebug.log("video-flow", "player start key=%s flag=%s episode=%s url=%s", getKey(), playFlag, episode.getName(), episode.getUrl());
         beginPlayerContentRequest(getKey(), playFlag, episode.getUrl());
@@ -4364,8 +4372,10 @@ private boolean runtimeHasSourceBundle;
                 return;
             }
         } else {
-            if (prepared == null) mViewModel.playerContent(getKey(), playFlag, episode.getUrl(), applyHistoryPlayerKernel());
-            else mViewModel.playerContent(getKey(), playFlag, episode.getUrl(), applyHistoryPlayerKernel(), prepared);
+            // This automatic retry belongs to the manual switch, not a new history selection.
+            int kernel = retryKernel == PlayerSetting.NONE ? applyHistoryPlayerKernel() : preparePlaybackKernel(retryKernel, false);
+            if (prepared == null) mViewModel.playerContent(getKey(), playFlag, episode.getUrl(), kernel);
+            else mViewModel.playerContent(getKey(), playFlag, episode.getUrl(), kernel, prepared);
             mExpectedPlayerTaskId = mViewModel.getCurrentPlayerTaskId();
         }
         mBinding.widget.title.setSelected(true);
@@ -6593,6 +6603,10 @@ private boolean runtimeHasSourceBundle;
     }
 
     private void onRefresh(boolean savePrevious) {
+        onRefresh(savePrevious, PlayerSetting.NONE);
+    }
+
+    private void onRefresh(boolean savePrevious, int retryKernel) {
         if (retryMissingDetail()) return;
         if (!getPlayId().isEmpty()) {
             mPendingExplicitEpisodeHistoryMatch = false;
@@ -6629,7 +6643,7 @@ private boolean runtimeHasSourceBundle;
         }
         Flag flag = getFlag();
         Episode episode = getEpisode();
-        if (flag != null && episode != null) getPlayer(flag, episode, flag == targetFlag && episode == targetEpisode ? prepared : null);
+        if (flag != null && episode != null) getPlayer(flag, episode, flag == targetFlag && episode == targetEpisode ? prepared : null, retryKernel);
     }
 
     private boolean onResetToggle() {
@@ -6800,7 +6814,16 @@ private boolean runtimeHasSourceBundle;
             cancelKeySeek();
             PlayerManager danmakuManager = player();
             String beforeTrace = danmakuManager.getPlaybackTraceId();
-            player().switchPlayer(type, result, activePlaybackKey(), metadata, isUseParse(), position, speed, repeat);
+            Runnable refresh = isOriginSession() || !getPlayId().isEmpty() || mHistory == null ? null : () -> {
+                if (requestId != playerKernelSwitchRequestId || !isCurrentPlayerContentRequest(requestId, generation, key, flag, episode)
+                        || !canApplyPlayerContentRequest(requestId, generation, key, flag, episode)) return;
+                if (player() != danmakuManager || player().getPlayerType() != type || mHistory == null) return;
+                SpiderDebug.log("video-flow", "switch startup refresh type=%d position=%d", type, position);
+                mHistory.setPosition(position);
+                resetNextEpisodePreload();
+                onRefresh(false, type);
+            };
+            player().switchPlayer(type, result, activePlaybackKey(), metadata, isUseParse(), position, speed, repeat, refresh);
             rememberPlayerKernel(flag, type);
             searchAutoDanmaku(result, danmakuManager, beforeTrace);
         }
