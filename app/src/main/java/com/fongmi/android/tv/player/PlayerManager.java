@@ -10551,6 +10551,13 @@ public void resetTrack(int type) {
                     && exo.observeDecoderRuntimeFailure(e);
             if (action == PlayerEngine.ErrorAction.DECODE && retryExoTunnelingFailure(e)) return;
             if (decoderRuntimeObserved && retryExoDecoderRuntimeFailure(e)) return;
+            if (hardDecodeSwitchRetryArmed && engine instanceof ExoPlayerEngine && engine.isHard()
+                    && player != null && !isEmpty() && PlaybackPerformanceSetting.isDecoderFallbackEnabled()
+                    && nextFallbackAction(PlayerSetting.getFailureFallback(), engine.getDecode()) == FALLBACK_DECODE
+                    && e.errorCode == PlaybackException.ERROR_CODE_FAILED_RUNTIME_CHECK
+                    && com.fongmi.android.tv.playback.vod.VodDetailRecovery.isCodecSurfaceFailure(e)) {
+                if (fallbackDecode(e)) return;
+            }
             if (action == PlayerEngine.ErrorAction.DECODE && retryHardDecodeSwitch(e)) return;
             if (action == PlayerEngine.ErrorAction.FATAL && retryLocalProxy(e)) return;
             if (retryTransientSourceFailure(e, failure)) return;

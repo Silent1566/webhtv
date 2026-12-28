@@ -111,6 +111,7 @@ import com.fongmi.android.tv.following.FollowingSource;
 import com.fongmi.android.tv.impl.CustomTarget;
 import com.fongmi.android.tv.model.SiteViewModel;
 import com.fongmi.android.tv.playback.vod.VodArtworkState;
+import com.fongmi.android.tv.playback.vod.VodDetailRecovery;
 import com.fongmi.android.tv.playback.vod.VodPlaybackController;
 import com.fongmi.android.tv.player.exo.NextEpisodePreload;
 import com.fongmi.android.tv.playback.PlaybackEventCollector;
@@ -2781,6 +2782,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         if (!shouldRevealShellWhileLoading()) mBinding.progressLayout.showProgress();
         prefetchDirectTmdbDetail();
         boolean preservePlayback = mRestoringConfigurationPlayback && service() != null && !player().isEmpty();
+        beginDetailRequest(preservePlayback);
         if (!preservePlayback) mViewModel.stopPlayer();
         mViewModel.detailContent(getKey(), getId(), refresh);
     }
@@ -3047,7 +3049,82 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         }
     }
 
+    private boolean awaitingDetail;
+    private boolean detailFailed;
+
+    private void beginDetailRequest(boolean preserve) {
+        mViewModel.cancelDetailRecovery();
+        App.removeCallbacks(mR4);
+        awaitingDetail = !preserve;
+        detailFailed = false;
+        if (preserve) return;
+        mVodEpisodeQueue.cancel();
+        hideError();
+        retireOwnedPlayback();
+    }
+
+    private void retireOwnedPlayback() {
+        if (service() != null && isOwner() && !player().isEmpty()) {
+            player().stop();
+            player().clear();
+        }
+    }
+
+    private boolean recoverMissingDetail(Result result) {
+        if (!awaitingDetail) return false;
+        awaitingDetail = false;
+        Vod item = result.getList().isEmpty() ? null : result.getVod();
+        if (isOriginSession() || hasIntentResumeHistory() || isIntentTmdbPlayback()
+                || com.fongmi.android.tv.web.WebHomeInlineVodStore.KEY.equals(getKey())
+                || !getPlayId().isEmpty()
+                || SiteApi.PUSH.equals(getKey()) || getId().isEmpty() || getId().startsWith("msearch:")
+                || (item != null && (item.isAction() || item.isFolder()))) return false;
+        if (VodDetailRecovery.prepareMedia(item)) return false;
+        boolean dns = result.isDetailDnsFailure() || VodDetailRecovery.isDns(result.getMsg());
+        if (!dns && result.hasMsg() && item == null) return false;
+        int message = dns ? R.string.error_detail_dns
+                : item == null ? R.string.error_detail_request : R.string.error_detail_no_episodes;
+        detailFailed = true;
+        String key = getKey();
+        String id = getId();
+        String name = getName().trim();
+        if (name.isEmpty() && item != null) name = item.getName().trim();
+        if (mFlagAdapter != null) mFlagAdapter.addAll(java.util.Collections.emptyList());
+        if (mEpisodeAdapter != null) mEpisodeAdapter.addAll(java.util.Collections.emptyList());
+        mBinding.name.setText(name);
+        mBinding.progressLayout.showContent();
+        if (!VodDetailRecovery.canSearch(PlayerSetting.isAutoChange(), getSite().isChangeable(),
+                name, getPlayId(), getMark()) || isFromCollect()) {
+            showError(getString(message));
+            return true;
+        }
+        showProgress();
+        Notify.show(R.string.play_detail_recovering);
+        mViewModel.recoverDetail(key, id, name, item == null ? "" : item.getYear(), (candidate, detail) -> {
+            if (isFinishing() || isDestroyed() || isPlaybackExiting() || isRedirect() || hasOtherBindingOwner(service())
+                    || !detailFailed || !key.equals(getKey()) || !id.equals(getId())) return;
+            if (candidate == null || !PlayerSetting.isAutoChange() || !getSite().isChangeable()) {
+                showError(getString(message));
+                return;
+            }
+            detailFailed = false;
+            getDetail(candidate, detail);
+        });
+        return true;
+    }
+
+    private boolean retryMissingDetail() {
+        if (!detailFailed) return awaitingDetail;
+        showProgress();
+        getDetail(true);
+        return true;
+    }
+
     private void getDetail(Vod item) {
+        getDetail(item, null);
+    }
+
+    private void getDetail(Vod item, Result verified) {
         resetMetadata();
         mPendingExplicitEpisodeHistoryMatch = false;
         invalidateVodRequests();
@@ -3059,6 +3136,8 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         saveHistory();
         if (mViewModel != null) mViewModel.cancelPlayerContent();
         invalidatePlayerContent();
+        retireOwnedPlayback();
+        resetPlaybackOwnership();
         getIntent().putExtra("key", item.getSiteKey());
         getIntent().putExtra("pic", item.getPic());
         getIntent().putExtra("id", item.getId());
@@ -3082,7 +3161,12 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
             player().reset();
             player().stop();
         }
-        getDetail();
+        if (verified == null) getDetail();
+        else {
+            detailStartTime = System.currentTimeMillis();
+            detailHealthRecorded = false;
+            setDetail(verified);
+        }
     }
 
     private void setDetail(Result result) {
@@ -3098,6 +3182,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
             finish();
             return;
         }
+        if (recoverMissingDetail(result)) return;
         if (result.getList().isEmpty()) setEmpty(result.hasMsg());
         else setDetail(result.getVod());
         Notify.show(result.getMsg());
@@ -6360,6 +6445,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     }
 
     private void onReplay() {
+        if (retryMissingDetail()) return;
         mHistory.setPosition(C.TIME_UNSET);
         if (player().isEmpty()) onRefresh();
         else player().setMediaItem();
@@ -6370,6 +6456,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     }
 
     private void onRefresh(boolean savePrevious) {
+        if (retryMissingDetail()) return;
         if (mDeferFlagSwitchPlayback) {
             mDeferFlagSwitchPlayback = false;
             if (mViewModel != null) mViewModel.cancelPlayerContent();
@@ -6413,6 +6500,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     }
 
     private void onDecode() {
+        if (retryMissingDetail()) return;
         invalidateShortDramaQueue("decode");
         if (refreshAndSwitchDecode()) return;
         mClock.setCallback(null);
@@ -6578,6 +6666,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     }
 
     private void onChoose() {
+        if (retryMissingDetail()) return;
         String[] kernel = PlayerKernelDialog.kernels(getResources());
         String[] items = new String[kernel.length + 1];
         System.arraycopy(kernel, 0, items, 0, kernel.length);
@@ -6683,6 +6772,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     }
 
     private void onSwipeRefresh() {
+        if (retryMissingDetail()) return;
         if (mBinding.progressLayout.isEmpty()) getDetail();
         else onRefresh();
     }
@@ -11546,6 +11636,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
 
     @Override
     protected void onDestroy() {
+        if (mViewModel != null) mViewModel.cancelDetailRecovery();
         onSpeedEnd();
         if (mMetadataContentHeader != null) mMetadataContentHeader.onDestroy();
         if (mMetadataSession != null) mMetadataSession.close();
