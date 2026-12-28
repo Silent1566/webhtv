@@ -100,6 +100,7 @@ import com.fongmi.android.tv.player.mpv.MpvAutoController;
 import com.fongmi.android.tv.player.mpv.MpvAutoControlPolicy;
 import com.fongmi.android.tv.player.mpv.MpvAutoOutputPolicy;
 import com.fongmi.android.tv.player.mpv.MpvAutoRenderPolicy;
+import com.fongmi.android.tv.player.mpv.MpvDv5PlaybackPolicy;
 import com.fongmi.android.tv.player.mpv.MpvBackCacheController;
 import com.fongmi.android.tv.player.mpv.MpvBackCachePolicy;
 import com.fongmi.android.tv.player.mpv.MpvCacheTargetCoordinator;
@@ -361,6 +362,8 @@ public class PlayerManager implements ParseCallback {
     private boolean lutWarmupReloadPreviewPending;
     private boolean hardDecodeSwitchRetryArmed;
     private boolean softDecodeFallbackAttempted;
+    private final MpvDv5PlaybackPolicy mpvDv5Playback = new MpvDv5PlaybackPolicy();
+    private int dv5ErrorSeq = -1;
     private final MpvSoftwareFallbackPolicy mpvSoftwareFallback = new MpvSoftwareFallbackPolicy();
     private boolean lutAllowed = true;
     private boolean manualPlayerSwitchPending;
@@ -1030,6 +1033,7 @@ public class PlayerManager implements ParseCallback {
         resetSubtitleTranslation();
         releaseSubtitles();
         if (!(engine instanceof MpvPlayerEngine)) return;
+        mpvDv5Playback.reset();
         if (engine.isHard()) mpvSoftwareFallback.restoreHardwareForNewItem();
         mpvSoftwareFallback.beginItem();
     }
@@ -3124,8 +3128,25 @@ public void resetTrack(int type) {
      * over the cover image, so neither state is visible as an error.
      */
     private void maybeFallbackToSoftDecode(Tracks tracks) {
-        if (softDecodeFallbackAttempted) return;
-        if (engine == null || !isExo() || !engine.isHard()) return;
+        if (engine == null || player == null || !isExo()) return;
+        Dv5PlaybackPolicy.Action action = exoDv5Action(tracks);
+        if (action == Dv5PlaybackPolicy.Action.KEEP) return;
+        if (action == Dv5PlaybackPolicy.Action.UNSUPPORTED) {
+            // Track restoration may still select an alternative before the next main-loop turn.
+            int seq = prepareSeq;
+            Player current = player;
+            PlaySpec item = spec;
+            App.post(() -> {
+                if (prepareSeq != seq || player != current || spec != item || !isExo()
+                        || current.getPlayerError() != null || current.getPlaybackState() == Player.STATE_IDLE
+                        || current.getPlaybackState() == Player.STATE_ENDED) return;
+                if (exoDv5Action(current.getCurrentTracks()) == Dv5PlaybackPolicy.Action.UNSUPPORTED) {
+                    reportDv5Error(R.string.error_play_dv5_unsupported);
+                }
+            });
+            return;
+        }
+        if (softDecodeFallbackAttempted || !engine.isHard()) return;
         if (!PlaybackPerformanceSetting.isDecoderFallbackEnabled()) return;
         if (!needsSoftDecode(tracks)) return;
         softDecodeFallbackAttempted = true;
@@ -3145,6 +3166,23 @@ public void resetTrack(int type) {
         Format selected = getSelectedFormat(tracks, C.TRACK_TYPE_VIDEO);
         if (selected != null) return !ExoUtil.hasHardwareVideoDecoder(selected.sampleMimeType);
         return hasTrack(tracks, C.TRACK_TYPE_VIDEO) && !hasHandledTrack(tracks, C.TRACK_TYPE_VIDEO);
+    }
+
+    private Dv5PlaybackPolicy.Action exoDv5Action(Tracks tracks) {
+        if (spec != null && spec.getDrm() != null) return Dv5PlaybackPolicy.Action.DEFAULT;
+        return Dv5PlaybackPolicy.exo(tracks,
+                player.getTrackSelectionParameters().disabledTrackTypes.contains(C.TRACK_TYPE_VIDEO));
+    }
+
+    private void reportDv5Error(int message) {
+        if (dv5ErrorSeq == prepareSeq) return;
+        dv5ErrorSeq = prepareSeq;
+        App.removeCallbacks(runnable);
+        App.removeCallbacks(mpvVideoOutputRunnable);
+        PlaybackTrace.log("dv5-output", playbackTrace.current(), "unavailable player=%d decode=%d",
+                playerType, engine.getDecode());
+        player.pause();
+        callback.onError(ResUtil.getString(message));
     }
 
     private void fallbackToSoftDecode() {
@@ -6812,6 +6850,7 @@ public void resetTrack(int type) {
     }
 
     private void resetMpvOutputEvaluationState() {
+        mpvDv5Playback.reset();
         mpvAutoOutputEvaluated = false;
         mpvAutoOutputFrameReady = false;
         mpvAutoOutputEvaluationScheduled = false;
@@ -6948,7 +6987,10 @@ public void resetTrack(int type) {
         MpvAutoRenderPolicy.Decision renderDecision = MpvAutoRenderPolicy.evaluate(
                 PlaybackPerformanceSetting.isAuto(
                         PlayerSetting.MPV, PlaybackPerformanceCatalog.MPV_RENDER),
-                mpv.isHardwareOutputEligible(), dolbyVisionProfile, dolbyVisionSupport,
+                // A hardware request may already have fallen back on GL. Keep the gated DV5
+                // Vulkan mapper eligible, without making software eligible for surface direct.
+                dolbyVisionProfile == 5 ? mpv.isHard() : mpv.isHardwareOutputEligible(),
+                dolbyVisionProfile, dolbyVisionSupport,
                 MPVLib.isBundledVulkanEnabled(App.get()),
                 MPVLib.isDeviceVulkan13Capable(App.get()),
                 currentlyVulkan, mpvAutoVulkanDisabledForItem,
@@ -9056,7 +9098,50 @@ public void resetTrack(int type) {
     private void publishPlaybackTelemetryTick() {
         if (!playbackAutoSession.active()) return;
         publishPlaybackTelemetry();
+        checkMpvDv5Playback();
         schedulePlaybackTelemetry();
+    }
+
+    private void checkMpvDv5Playback() {
+        if (!(engine instanceof MpvPlayerEngine mpv) || !(player instanceof MpvPlayer nativeMpv)
+                || spec == null || dv5ErrorSeq == prepareSeq || !player.isPlaying()
+                || !mpv.hasSubmittedVideoFrame() || getEffectiveSpeed() != 1f || !isVod()
+                || mpvHlsManagedReload || mpv.hasProtectedVodOutput() || spec.getDrm() != null
+                || nativeMpv.hasStartedDiscNavigation() || nativeMpv.isAndroidFelActive()
+                || mpv.isSurfaceDirect() || mpv.isDv7FelOutputEnabled() || mpv.isDv7P81Active()) {
+            mpvDv5Playback.reset();
+            return;
+        }
+        // Unlike the diagnostic OSD, never substitute the first available track for a selection.
+        var video = nativeMpv.getSelectedVideoTrackDiagnostics();
+        String vo = nativeMpv.getObservedCurrentVideoOutput();
+        if (!MpvDv5PlaybackPolicy.isSoftwareProfile5(video.dolbyVisionProfile(),
+                nativeMpv.getObservedHwdecCurrent(), video.decoderName())
+                || !("gpu".equals(vo) || "gpu-next".equals(vo))) {
+            mpvDv5Playback.reset();
+            return;
+        }
+        // A hard request may already be decoding in software on the legacy GL renderer.
+        // Use the same per-item claim, resume position and next-item restoration as no-frame recovery.
+        if (MpvDv5PlaybackPolicy.needsMapping(vo, mpv.isHard(), mpv.isVulkanRenderer())
+                && mpvAutoOutputEvaluated && !mpvAutoOutputEvaluationScheduled
+                && MpvPerformanceSetting.getOutputMode() == MpvPerformanceSetting.OUTPUT_AUTO
+                && PlaybackPerformanceSetting.isDecoderFallbackEnabled()
+                && recoverMpvSoftwareOutput(mpv, "dv5-software-gpu-next")) return;
+
+        var timing = nativeMpv.getFrameTimingSnapshot();
+        if (!timing.observed()) {
+            mpvDv5Playback.reset();
+            return;
+        }
+        if (mpvDv5Playback.overloaded(prepareSeq, nativeMpv.videoRecoveryInterruption(),
+                SystemClock.elapsedRealtime(), nativeMpv.observedVideoRecoveryPositionMs(),
+                timing.outputDroppedFrames(), timing.avSyncSeconds())) {
+            PlaybackTrace.log("dv5-output", playbackTrace.current(),
+                    "software overload vo=%s outputDrops=%d avSyncMs=%d", vo,
+                    timing.outputDroppedFrames(), Math.round(timing.avSyncSeconds() * 1000));
+            reportDv5Error(R.string.error_play_dv5_overload);
+        }
     }
 
     private void maybeRecoverMpvVideoOutput(long now) {
