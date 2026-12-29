@@ -9,6 +9,18 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 public class EpisodeLabelParserTest {
+    @Test
+    public void shouldIgnoreTheCloudListOrdinalBeforeTheFileSize() {
+        EpisodeLabel fifth = EpisodeLabelParser.parse("1 [7.85GB]  Whispers.of.Time.2026.S01E05.2160p.WEB-DL.50fps.H.265.AAC.mp4");
+        EpisodeLabel sixth = EpisodeLabelParser.parse("6 [5.21GB]  Whispers.of.Time.2026.S01E06.2160p.WEB-DL.H.264.AAC.mp4");
+        assertEquals(Integer.valueOf(1), fifth.season());
+        assertEquals(Integer.valueOf(5), fifth.number());
+        assertEquals(Integer.valueOf(6), sixth.number());
+        assertTrue(fifth.isApiSafe());
+        assertEquals("whispersoftime2026|2160p|aac|h265|webdl", fifth.edition());
+        assertEquals("whispersoftime2026|2160p|aac|h264|webdl", sixth.edition());
+        assertEquals(Integer.valueOf(6), EpisodeLabelParser.parse("6 [5.21GB]").number());
+    }
 
     @Test
     public void shouldParseExplicitSeasonsSeparatelyFromEpisodes() {
