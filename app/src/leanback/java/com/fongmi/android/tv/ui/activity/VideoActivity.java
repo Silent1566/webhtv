@@ -1780,6 +1780,11 @@ private boolean runtimeHasSourceBundle;
         mPendingExplicitEpisodeHistoryMatch = false;
         invalidateVodRequests();
         saveHistory();
+        if (service() != null && isOwner()) {
+            player().reset();
+            player().stop();
+            player().clear();
+        }
         if (TextUtils.isEmpty(intent.getStringExtra("playId"))) clearPlayId();
         if (TextUtils.isEmpty(intent.getStringExtra("mark"))) getIntent().removeExtra("mark");
         getIntent().removeExtra(EXTRA_TMDB_PLAY_FLAG);
@@ -3061,11 +3066,6 @@ private boolean runtimeHasSourceBundle;
         // 换条目后初始焦点照旧交给预览框：手动模式下在预览框上按确认键即完成「全屏 + 起播」。
         requestInitialPlaybackFocus();
         updateVideoCover();
-        if (service() != null) {
-            player().reset();
-            player().stop();
-            player().clear();
-        }
         updateNavigationKey();
         // singleTop 切换条目时也要先按新 Intent 准备详情壳，不能沿用旧条目的操作按钮。
         prepareInitialDetailShell();
@@ -4889,7 +4889,7 @@ private boolean runtimeHasSourceBundle;
 
     private boolean isCurrentPlayerContentRequest(int requestId, int generation,
                                                    String key, String flag, String episode) {
-        return !isFinishing() && !isDestroyed()
+        return !isPlaybackExiting() && !isFinishing() && !isDestroyed()
                 && requestId == playerContentRequestId
                 && generation == playerContentGeneration
                 && isCurrentPlayerContentContext(key, flag, episode);
