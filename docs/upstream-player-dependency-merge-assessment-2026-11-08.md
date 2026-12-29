@@ -1,5 +1,7 @@
 # FongMi/TV 新提交合入评估（2026-11-08）
 
+- [C-SYNC-SILENT1566-20261229：Silent1566 合入 dev1，保留本地适配并修正手机 WebHome 全屏安全区](C-SYNC-SILENT1566-20261229-dev1-merge.md)。
+
 - [C-WAIT-20261228：网络点播起播等待](C-WAIT-20261228-vod-startup.md)。
 
 - [C-CAPTION-20261228：普通字幕透明底与系统无障碍样式](C-CAPTION-20261228-transparent-default.md)。

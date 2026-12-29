@@ -1821,6 +1821,12 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         resetMetadata();
         mBinding.swipeLayout.setRefreshing(true);
         saveHistory();
+        if (service() != null && isOwner()) {
+            subtitlePlaybackSession.stop(this);
+            player().reset();
+            player().stop();
+            player().clear();
+        }
         getIntent().removeExtra(EXTRA_TMDB_PLAY_FLAG);
         getIntent().removeExtra(EXTRA_TMDB_PLAY_FLAG_KEY);
         getIntent().removeExtra(EXTRA_TMDB_PLAY_EPISODE_NAME);
@@ -1845,12 +1851,6 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         mPendingDetailVod = null;
         mPendingPlayerResult = null;
         mAppliedPlayerResult = null;
-        if (service() != null) {
-            subtitlePlaybackSession.stop(this);
-            player().reset();
-            player().stop();
-            player().clear();
-        }
         if (mTmdbUIAdapter != null) mTmdbUIAdapter.beginDetailRequest();
         mSourceEpisodeSeasonCache.clear();
         mSourceVodName = "";
@@ -4289,7 +4289,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
 
     private boolean isCurrentPlayerContentRequest(int requestId, int generation,
                                                    String key, String flag, String episode) {
-        return !isFinishing() && !isDestroyed()
+        return !isPlaybackExiting() && !isFinishing() && !isDestroyed()
                 && requestId == playerContentRequestId
                 && generation == playerContentGeneration
                 && isCurrentPlayerContentContext(key, flag, episode);

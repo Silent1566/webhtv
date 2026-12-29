@@ -31,6 +31,8 @@ public class VodExplicitEpisodeMobileTest {
                 "public void onItemClick(Episode item)", "private void selectEpisode(Episode item, boolean manualStart)",
                 "private void selectEpisode(Episode item, boolean manualStart, boolean allowFullscreen)",
                 "private void onRefresh(boolean savePrevious)",
+                "private void onRefresh(boolean savePrevious, int retryKernel)",
+                "private boolean isCurrentPlayerContentRequest(int requestId, int generation,",
                 "private void updateHistory(Episode item, boolean sampleCurrent)"}) {
             methods.append(method(source, signature));
         }
@@ -91,6 +93,15 @@ public class VodExplicitEpisodeMobileTest {
         assertEquals("1::null", run.invoke(null, "intent-same-after-failed"));
         assertEquals("1:target:null", run.invoke(null, "intent-id"));
         assertEquals("1::null", run.invoke(null, "intent-site"));
+    }
+
+    @Test public void newIntentRetiresOnlyTheOldOwnerBeforeReplacingExtras() throws Exception {
+        assertEquals("site:1:1:1", run.invoke(null, "swap-owned"));
+        assertEquals(":0:0:0", run.invoke(null, "swap-other"));
+    }
+
+    @Test public void exitingRejectsLateRequestsBeforeFinish() throws Exception {
+        assertEquals("true:false", run.invoke(null, "exit"));
     }
 
     @Test public void playerRefreshNeverPlaysEpisodeZeroWhilePlayIdIsMissingAndManualSelectionRecovers() throws Exception {
@@ -170,6 +181,15 @@ public class VodExplicitEpisodeMobileTest {
                         EXTRA_TMDB_PLAY_SEASON_NUMBER="tmdb_season", EXTRA_TMDB_PLAY_EPISODE_NUMBER="tmdb_ep_num",
                         EXTRA_RESUME_FROM_HISTORY="resume_history", EXTRA_RESUME_HISTORY_CID="resume_cid", EXTRA_RESUME_HISTORY_KEY="resume_key";
                 static class C {static long TIME_UNSET=-1;}
+                static class PlayerSetting { static final int NONE = -1; }
+                boolean retryMissingDetail() { return false; }
+                boolean ownsPlayback, exiting; String stoppedKey = "";
+                int resets, stops, clears, playerContentRequestId, playerContentGeneration;
+                boolean isOwner() { return ownsPlayback; }
+                boolean isFinishing() { return false; }
+                boolean isDestroyed() { return false; }
+                boolean isPlaybackExiting() { return exiting; }
+                boolean isCurrentPlayerContentContext(String key, String flag, String episode) { return true; }
                 static class R {static class string {static int error_episode_not_found=7, play_ready=8;}}
                 static class View {static int GONE=0,VISIBLE=1;}
                 static class SpiderDebug {static void log(Object... args){}}
@@ -193,9 +213,11 @@ public class VodExplicitEpisodeMobileTest {
                 void requestManualEpisodeStart(){}
                 boolean isEmpty(){return false;} int getPlayer(){return 0;} String getHistoryKey(){return "k";}
                 String getEpisodePlayFlag(Flag f, Episode e){return f.getFlag();} Object takePrepared(Object... a){return null;}
-                void cancel(){} void stop(){} void stop(Object c){} void clear(){} void reset(){} void setCallback(Object c){} void clearLyrics(){} void clearKaraokeState(){}
+                void stop() { stops++; stoppedKey = getKey(); }
+                void reset() { resets++; } void clear() { clears++; }
+                void cancel(){} void stop(Object c){} void setCallback(Object c){} void clearLyrics(){} void clearKaraokeState(){}
                 void clearMetadataContent(){} Object miniTrack(){return null;} void invalidateShortDramaQueue(String r){} void resetMetadata(){}
-                void invalidateEpisodeTitlesCache(){} void resetPlaybackOwnership(){} void cancelPlayerContent(){} void invalidatePlayerContent(){}
+                void invalidateEpisodeTitlesCache(){} void resetPlaybackOwnership() { ownsPlayback = false; } void cancelPlayerContent(){} void invalidatePlayerContent(){}
                 void beginDetailRequest(){} boolean isShortDramaSource(){return false;} void exitFullscreen(){} void syncShortDramaGesture(){}
                 void applyImmersiveAudioSelection(Object r){} Flag resolveHistoryPlaybackFlag(List<Flag> f){return mHistory.getFlag();}
                 void loadTmdbRelatedVideosForCurrentEpisode(){} boolean isOriginSession(){return false;}
@@ -207,7 +229,7 @@ public class VodExplicitEpisodeMobileTest {
                 void applyAudioQueueMetadata(Episode e){} boolean isFullscreen(){return false;} String getString(Object... a){return "";}
                 boolean shouldEnterFullscreen(Episode e){return true;}
                 void onRefresh(){onRefresh(true);}
-                void getPlayer(Flag f, Episode e, Object prepared){dispatches++; playing=e; updateHistory(e,false); result=selected.getFlag()+":"+e.getUrl()+":"+mHistory.position+":"+mHistory.duration+":"+mPendingExplicitEpisodeHistoryMatch+":"+getPlayId();}
+                void getPlayer(Flag f, Episode e, Object prepared, int retryKernel){dispatches++; playing=e; updateHistory(e,false); result=selected.getFlag()+":"+e.getUrl()+":"+mHistory.position+":"+mHistory.duration+":"+mPendingExplicitEpisodeHistoryMatch+":"+getPlayId();}
                 void restoreFlagSelectionWithoutPlayback(){result="restored";}
                 void startFlow(){throw new AssertionError();} void showMissingEpisodeError(int id){result="error:"+id;}
                 void selectFlag(Flag f){selected=f;} void onItemClick(Flag f){result="fallback";}
@@ -218,6 +240,18 @@ public class VodExplicitEpisodeMobileTest {
                 public static String scenario(String s){return new ExplicitHook().test(s);}
                 String test(String s){
                     EpisodePositionCache.get().reset();
+                    if (s.startsWith("swap-")) {
+                        ownsPlayback = s.equals("swap-owned");
+                        intent.put("key", "site"); intent.put("id", "old");
+                        Intent next = new Intent(); next.put("key", "new"); next.put("id", "other");
+                        onNewIntent(next);
+                        return stoppedKey + ":" + resets + ":" + stops + ":" + clears;
+                    }
+                    if (s.equals("exit")) {
+                        boolean before = isCurrentPlayerContentRequest(0, 0, "site", "line", "episode");
+                        exiting = true;
+                        return before + ":" + isCurrentPlayerContentRequest(0, 0, "site", "line", "episode");
+                    }
                     if(s.startsWith("intent-")){
                         intent.put("id","v"); intent.put("key","site"); intent.put("mark","old");
                         if(!s.equals("intent-same-clean")) intent.put("playId","old");
