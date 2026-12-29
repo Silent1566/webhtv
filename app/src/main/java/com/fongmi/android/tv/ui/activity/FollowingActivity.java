@@ -114,8 +114,12 @@ public class FollowingActivity extends AppCompatActivity implements FollowingAda
             finish();
             return;
         }
+        if (!Util.isLeanback()) {
+            FollowingSystemBars.show(getWindow(), ThemeController.current().colorSurface(), ThemeController.current().colorSurface());
+        }
         binding = ActivityFollowingBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
+        FollowingSystemBars.applyInsets(binding.getRoot());
         ThemeController.bindTheme(binding.getRoot());
         addWallpaper();
         focusIdentity = getIntent().getStringExtra(EXTRA_IDENTITY_KEY);
@@ -162,7 +166,9 @@ public class FollowingActivity extends AppCompatActivity implements FollowingAda
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
-        if (hasFocus) Util.hideSystemUI(this);
+        if (!hasFocus) return;
+        if (Util.isLeanback()) Util.hideSystemUI(this);
+        else FollowingSystemBars.show(getWindow(), ThemeController.current().colorSurface(), ThemeController.current().colorSurface());
     }
 
     private void load() {

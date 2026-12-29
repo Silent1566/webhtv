@@ -8,16 +8,30 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.fongmi.android.tv.bean.Result;
 import com.fongmi.android.tv.databinding.AdapterQualityBinding;
+import com.fongmi.android.tv.ui.custom.RecyclerSafe;
 
 public class QualityAdapter extends RecyclerView.Adapter<QualityAdapter.ViewHolder> {
 
     private final OnClickListener listener;
+    private RecyclerView mRecyclerView;
     private Result result;
     private int position;
 
     public QualityAdapter(OnClickListener listener) {
         this.listener = listener;
         this.result = Result.empty();
+    }
+
+    @Override
+    public void onAttachedToRecyclerView(@NonNull RecyclerView recyclerView) {
+        super.onAttachedToRecyclerView(recyclerView);
+        mRecyclerView = recyclerView;
+    }
+
+    @Override
+    public void onDetachedFromRecyclerView(@NonNull RecyclerView recyclerView) {
+        if (mRecyclerView == recyclerView) mRecyclerView = null;
+        super.onDetachedFromRecyclerView(recyclerView);
     }
 
     public interface OnClickListener {
@@ -30,6 +44,10 @@ public class QualityAdapter extends RecyclerView.Adapter<QualityAdapter.ViewHold
     }
 
     public void setPosition(int position) {
+        RecyclerSafe.run(mRecyclerView, () -> applyPosition(position));
+    }
+
+    private void applyPosition(int position) {
         this.position = Math.max(position, 0);
         if (getItemCount() == 0) return;
         result.getUrl().set(this.position);
@@ -38,8 +56,11 @@ public class QualityAdapter extends RecyclerView.Adapter<QualityAdapter.ViewHold
     }
 
     public void addAll(Result result) {
-        this.result = result;
-        notifyDataSetChanged();
+        Result target = result == null ? Result.empty() : result;
+        RecyclerSafe.run(mRecyclerView, () -> {
+            this.result = target;
+            notifyDataSetChanged();
+        });
     }
 
     @Override
@@ -61,8 +82,10 @@ public class QualityAdapter extends RecyclerView.Adapter<QualityAdapter.ViewHold
     }
 
     private void onItemClick(int position) {
-        setPosition(position);
-        listener.onItemClick(result);
+        RecyclerSafe.run(mRecyclerView, () -> {
+            applyPosition(position);
+            listener.onItemClick(result);
+        });
     }
 
     public class ViewHolder extends RecyclerView.ViewHolder {

@@ -350,6 +350,7 @@ public class ExoUtil {
                 ExoDecoderRuntimeProfiles.currentOutput(
                         isTunnelingEnabled(decode, tunnelingFallbackAttempted));
         ExoDiagnosticCollector diagnostics = new ExoDiagnosticCollector();
+        if (dolbyVisionPlaybackState == null) dolbyVisionPlaybackState = new ExoDolbyVisionPlaybackState();
         RenderersFactory renderersFactory = withAssObserver(buildPlaybackRenderersFactory(
                 decode, automaticProfile ? decoderRuntimeSession : null, decoderOutput,
                 schedulingSettings, dolbyVisionPlaybackState, compressedAudioDirectPolicy,
@@ -575,7 +576,10 @@ public class ExoUtil {
     }
 
     public static CaptionStyleCompat getCaptionStyle() {
-        return PlayerSetting.isCaption() ? CaptionStyleCompat.createFromCaptionStyle(((CaptioningManager) App.get().getSystemService(Context.CAPTIONING_SERVICE)).getUserStyle()) : new CaptionStyleCompat(Color.WHITE, Color.TRANSPARENT, Color.TRANSPARENT, CaptionStyleCompat.EDGE_TYPE_OUTLINE, Color.BLACK, null);
+        CaptioningManager.CaptionStyle style = PlayerSetting.getSystemCaptionStyle(App.get());
+        if (style != null) return CaptionStyleCompat.createFromCaptionStyle(style);
+        return new CaptionStyleCompat(Color.WHITE, Color.TRANSPARENT, Color.TRANSPARENT,
+                CaptionStyleCompat.EDGE_TYPE_OUTLINE, Color.BLACK, null);
     }
 
     private static DefaultTrackSelector buildTrackSelector(int decode, boolean tunnelingFallbackAttempted) {
@@ -1429,8 +1433,11 @@ public class ExoUtil {
             } catch (Throwable ignored) {
             }
             int platformRendererIndex = out.size();
-            if (decoderRuntimeSession != null
-                    && videoRenderMode != EXTENSION_RENDERER_MODE_PREFER) {
+            // Manual playback still needs DV guards even when runtime blacklisting is disabled.
+            // Cache/probe factories with no configured video target keep the stock renderer.
+            boolean usePlaybackRenderer = decoderRuntimeSession != null
+                    || decoderOutput.target() != ExoDecoderRuntimeSession.OutputTarget.UNKNOWN;
+            if (usePlaybackRenderer && videoRenderMode != EXTENSION_RENDERER_MODE_PREFER) {
                 out.add(new ExoRuntimeAwareVideoRenderer(
                         context,
                         getCodecAdapterFactory(),
@@ -1441,9 +1448,31 @@ public class ExoUtil {
                         eventListener,
                         decoderRuntimeSession,
                         decoderOutput,
-                        frameSchedulingDecision, diagnostics));
+                        frameSchedulingDecision,
+                        diagnostics,
+                        dolbyVisionPlaybackState));
             } else {
                 super.buildVideoRenderers(context, videoRenderMode, videoCodecSelector, enableDecoderFallback, eventHandler, eventListener, allowedVideoJoiningTimeMs, out);
+                if (usePlaybackRenderer) {
+                    for (int i = platformRendererIndex; i < out.size(); i++) {
+                        if (out.get(i).getClass() == MediaCodecVideoRenderer.class) {
+                            out.set(i, new ExoRuntimeAwareVideoRenderer(
+                                    context,
+                                    getCodecAdapterFactory(),
+                                    videoCodecSelector,
+                                    allowedVideoJoiningTimeMs,
+                                    enableDecoderFallback,
+                                    eventHandler,
+                                    eventListener,
+                                    decoderRuntimeSession,
+                                    decoderOutput,
+                                    frameSchedulingDecision,
+                                    diagnostics,
+                                    dolbyVisionPlaybackState));
+                            break;
+                        }
+                    }
+                }
             }
             // Keep the platform DV renderer first; use the HDR10 view only when it
             // cannot claim the DV5/DV7 track. This preserves native DV playback.
@@ -1492,7 +1521,7 @@ public class ExoUtil {
             if (!decoderPrewarmingEnabled) return null;
             MediaCodecSelector videoCodecSelector = getVideoCodecSelector(mediaCodecSelector);
             if (diagnostics != null) videoCodecSelector = ExoDiagnosticCodecAdapter.selector(videoCodecSelector, diagnostics, "video-selector-result");
-            if (renderer instanceof ExoRuntimeAwareVideoRenderer && decoderRuntimeSession != null) {
+            if (renderer instanceof ExoRuntimeAwareVideoRenderer) {
                 return new ExoRuntimeAwareVideoRenderer(
                         context,
                         getCodecAdapterFactory(),
@@ -1503,7 +1532,9 @@ public class ExoUtil {
                         eventListener,
                         decoderRuntimeSession,
                         decoderOutput,
-                        frameSchedulingDecision, diagnostics);
+                        frameSchedulingDecision,
+                        diagnostics,
+                        dolbyVisionPlaybackState);
             }
             if (renderer.getClass() == MediaCodecVideoRenderer.class) {
                 return super.buildSecondaryVideoRenderer(renderer, context, videoRenderMode, videoCodecSelector, enableDecoderFallback, eventHandler, eventListener, allowedVideoJoiningTimeMs);
@@ -1527,9 +1558,13 @@ public class ExoUtil {
         }
 
         private MediaCodecSelector getVideoCodecSelector(MediaCodecSelector mediaCodecSelector) {
-            if (videoRenderMode == EXTENSION_RENDERER_MODE_PREFER) return mediaCodecSelector;
             return (mimeType, requiresSecureDecoder, requiresTunnelingDecoder) -> {
+                if (DolbyVisionCapabilityPolicy.MIME_DOLBY_VISION.equalsIgnoreCase(mimeType)
+                        && !DolbyVisionCapabilityPolicy.isPlatformDolbyVisionAvailable(Build.VERSION.SDK_INT)) {
+                    return List.of();
+                }
                 List<MediaCodecInfo> infos = mediaCodecSelector.getDecoderInfos(mimeType, requiresSecureDecoder, requiresTunnelingDecoder);
+                if (videoRenderMode == EXTENSION_RENDERER_MODE_PREFER) return infos;
                 if (mimeType == null || !mimeType.startsWith("video/")) return infos;
                 List<MediaCodecInfo> hardwareInfos = new ArrayList<>();
                 for (MediaCodecInfo info : infos) if (isHardwareDecoder(info)) hardwareInfos.add(info);
@@ -1643,29 +1678,9 @@ public class ExoUtil {
         if (format == null
                 || !MimeTypes.VIDEO_DOLBY_VISION.equals(format.sampleMimeType)
                 || format.codecs == null) return false;
-        if (ExoDv5GpuMappingPolicy.isProfile5(
-                format.sampleMimeType, format.codecs)) {
-            ExoDv5GpuMappingPolicy.Decision decision =
-                    ExoDv5GpuMappingPolicy.decide(
-                            new ExoDv5GpuMappingPolicy.Input(
-                                    true,
-                                    format.cryptoType != C.CRYPTO_TYPE_NONE,
-                                    false,
-                                    false,
-                                    Build.VERSION.SDK_INT,
-                                    false,
-                                    false,
-                                    false,
-                                    false,
-                                    false,
-                                    false,
-                                    true));
-            return decision.route()
-                    == ExoDv5GpuMappingPolicy.Route.LEGACY_HDR10_FALLBACK;
-        }
-        String codecs = format.codecs.toLowerCase(java.util.Locale.US);
-        return dv7FallbackEnabled && (codecs.startsWith("dvhe.07.")
-                || codecs.startsWith("dvh1.07."));
+        // Profile 5 has no HDR10-compatible base. Only a real DV renderer can handle it.
+        return dv7FallbackEnabled
+                && DolbyVisionCapabilityPolicy.isBackwardCompatibleProfile7(format);
     }
 
     private static class AutomaticVideoConstraintController implements AnalyticsListener {

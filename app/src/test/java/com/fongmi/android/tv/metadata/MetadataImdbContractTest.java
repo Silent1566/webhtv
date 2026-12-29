@@ -24,11 +24,13 @@ public class MetadataImdbContractTest {
         String standalone = Files.readString(sourceFile("app/src/main/java/com/fongmi/android/tv/ui/activity/TmdbDetailActivity.java"));
         String mobile = Files.readString(sourceFile("app/src/mobile/java/com/fongmi/android/tv/ui/activity/VideoActivity.java"));
         String tv = Files.readString(sourceFile("app/src/leanback/java/com/fongmi/android/tv/ui/activity/VideoActivity.java"));
-        assertTrue(header.contains("!metadataRatingsOwned.getAsBoolean()"));
-        assertTrue(header.contains("\"IMDB\".equals(chip[0]) && !showImdbRating()"));
+        String access = Files.readString(sourceFile("app/src/main/java/com/fongmi/android/tv/metadata/MetadataAccess.java"));
+        assertTrue(access.contains(".withPlatformRatings(MetadataAccess::resolveRatings)"));
+        assertTrue(header.contains("metadataRatingsOwned.getAsBoolean()"));
+        assertTrue(header.contains("MetadataRatingPresentation.allowLegacyChip("));
         assertTrue(mobile.contains("setMetadataRatingsOwned(this::isMetadataSessionBound)"));
-        assertTrue(standalone.contains("metadataSession == null || !metadataSession.isBound()"));
-        assertTrue(tv.contains("OmdbService.rating(jsonObj) != null && !isMetadataSessionBound()"));
+        assertTrue(standalone.contains("metadataSession != null && metadataSession.isBound()"));
+        assertTrue(tv.contains("MetadataRatingPresentation.allowLegacyOmdbSource(DetailMetadata.RatingSource.IMDB, sessionBound)"));
         for (String code : List.of(header, standalone, tv)) {
             assertTrue(code.contains("Rotten Tomatoes"));
             assertTrue(code.contains("Metacritic"));
@@ -56,19 +58,23 @@ public class MetadataImdbContractTest {
     }
 
     @Test public void supplementPreferencesAreIndependentAndRevisioned() throws Exception {
-        var imdb = Arrays.stream(MetadataPreferences.class.getMethods()).filter(m -> m.getName().equals("setImdbEnabled")).findFirst().orElse(null);
         var wd = Arrays.stream(MetadataPreferences.class.getMethods()).filter(m -> m.getName().equals("setWikidataEnabled")).findFirst().orElse(null);
-        assertNotNull("IMDb preference required", imdb);
         assertNotNull("Wikidata preference required", wd);
         MetadataPreferences.setEnabled(true);
-        imdb.invoke(null, true); wd.invoke(null, true);
+        MetadataPreferences.resetFieldRules();
+        wd.invoke(null, true);
         long before = MetadataPreferences.policyRevision();
-        imdb.invoke(null, false);
+        var ratingRule = MetadataPreferences.fieldRules().rule(MetadataFieldRules.Field.RATING);
+        var withoutImdb = ratingRule.order().stream().filter(o -> o != MetadataFieldRules.Origin.IMDB).toList();
+        MetadataPreferences.setFieldRules(MetadataPreferences.fieldRules().withRule(
+                MetadataFieldRules.Field.RATING, new MetadataFieldRules.Rule(ratingRule.mode(), withoutImdb)));
         assertEquals(before + 1, MetadataPreferences.policyRevision());
+        assertFalse(com.fongmi.android.tv.ui.helper.MetadataRatingPresentation.isRatingEnabled(DetailMetadata.RatingSource.IMDB));
         assertEquals(true, MetadataPreferences.class.getMethod("isWikidataEnabled").invoke(null));
-        imdb.invoke(null, true);
+        MetadataPreferences.resetFieldRules();
+        assertTrue(com.fongmi.android.tv.ui.helper.MetadataRatingPresentation.isRatingEnabled(DetailMetadata.RatingSource.IMDB));
         MetadataPreferences.setEnabled(false);
-        assertEquals(false, MetadataPreferences.class.getMethod("isImdbEnabled").invoke(null));
+        assertFalse(com.fongmi.android.tv.ui.helper.MetadataRatingPresentation.isRatingEnabled(DetailMetadata.RatingSource.IMDB));
         assertEquals(false, MetadataPreferences.class.getMethod("isWikidataEnabled").invoke(null));
         MetadataPreferences.setEnabled(true);
     }

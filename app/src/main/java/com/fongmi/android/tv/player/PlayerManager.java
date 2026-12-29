@@ -24,6 +24,10 @@ import androidx.media3.common.MediaMetadata;
 import androidx.media3.common.MimeTypes;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
+import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.analytics.AnalyticsListener;
+import androidx.media3.exoplayer.source.LoadEventInfo;
+import androidx.media3.exoplayer.source.MediaLoadData;
 import androidx.media3.common.TrackSelectionParameters;
 import androidx.media3.common.Timeline;
 import androidx.media3.common.Tracks;
@@ -100,6 +104,7 @@ import com.fongmi.android.tv.player.mpv.MpvAutoController;
 import com.fongmi.android.tv.player.mpv.MpvAutoControlPolicy;
 import com.fongmi.android.tv.player.mpv.MpvAutoOutputPolicy;
 import com.fongmi.android.tv.player.mpv.MpvAutoRenderPolicy;
+import com.fongmi.android.tv.player.mpv.MpvDv5PlaybackPolicy;
 import com.fongmi.android.tv.player.mpv.MpvBackCacheController;
 import com.fongmi.android.tv.player.mpv.MpvBackCachePolicy;
 import com.fongmi.android.tv.player.mpv.MpvCacheTargetCoordinator;
@@ -214,6 +219,8 @@ public class PlayerManager implements ParseCallback {
     private static final long LUT_PREVIEW_FRAME_INTERVAL_MS = 16L;
     private static final float[] SPEED_PRESETS = new float[]{0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f, 5f};
     private static final DecimalFormat SPEED_FORMAT = new DecimalFormat("0.##x");
+    private static final java.util.concurrent.atomic.AtomicLong TEMPORARY_SPEED_TOKENS =
+            new java.util.concurrent.atomic.AtomicLong();
     private static final Pattern HTTP_STATUS = Pattern.compile("(?i)(?:response code|http status|http error)\\D+(\\d{3})");
 
     private final Runnable runnable;
@@ -359,6 +366,8 @@ public class PlayerManager implements ParseCallback {
     private boolean lutWarmupReloadPreviewPending;
     private boolean hardDecodeSwitchRetryArmed;
     private boolean softDecodeFallbackAttempted;
+    private final MpvDv5PlaybackPolicy mpvDv5Playback = new MpvDv5PlaybackPolicy();
+    private int dv5ErrorSeq = -1;
     private final MpvSoftwareFallbackPolicy mpvSoftwareFallback = new MpvSoftwareFallbackPolicy();
     private boolean lutAllowed = true;
     private boolean manualPlayerSwitchPending;
@@ -399,6 +408,10 @@ public class PlayerManager implements ParseCallback {
     private int mpvOutputEvaluationSeq;
     private int mpvAutoOutputProbeAttempts;
     private float userPlaybackSpeed = 1f;
+    private long temporarySpeedToken;
+    private float temporaryPlaybackSpeed = Float.NaN;
+    private long speedRequestGeneration;
+    private float previousUserPlaybackSpeed = 1f;
     /** Guards the one speed-change audio rebuild; {@link #rebuildAudioPipeline()} re-applies speed. */
     private boolean speedChangeAudioRebuildInProgress;
     private float networkProtectionSpeed = 1f;
@@ -484,6 +497,8 @@ public class PlayerManager implements ParseCallback {
     }
 
     public void release() {
+        cancelSwitchStartup();
+        clearTemporarySpeed();
         resetKnownDuration();
         mediaSession.beforeRelease();
         PlayerSetting.clearActivePlayer();
@@ -943,6 +958,10 @@ public class PlayerManager implements ParseCallback {
         return engine instanceof ExoPlayerEngine exo && exo.hasOffsetPreloadedVod(targetKey);
     }
 
+    public long peekOffsetPreloadDurationMs(@Nullable String mediaId) {
+        return engine instanceof ExoPlayerEngine exo ? exo.peekOffsetPreloadDurationMs(mediaId) : C.TIME_UNSET;
+    }
+
     @Nullable
     public com.fongmi.android.tv.player.exo.ExoOffsetPreloader.Slot activateOffsetPreloadedVod(
             String targetKey,
@@ -977,10 +996,15 @@ public class PlayerManager implements ParseCallback {
 
     public com.fongmi.android.tv.player.engine.PlayerEngine.VodAdvanceResult advancePreparedVod(
             PlaySpec next, String mediaId, @Nullable androidx.media3.mpvplayer.VodMpvQueueTransport transport) {
+        return advancePreparedVod(next, mediaId, transport, 0L);
+    }
+
+    public com.fongmi.android.tv.player.engine.PlayerEngine.VodAdvanceResult advancePreparedVod(
+            PlaySpec next, String mediaId, @Nullable androidx.media3.mpvplayer.VodMpvQueueTransport transport, long startPositionMs) {
         if (engine == null || next == null || mediaId == null
                 || engine instanceof MpvPlayerEngine && mpvVulkanOpenGlFallbackForItem)
             return com.fongmi.android.tv.player.engine.PlayerEngine.VodAdvanceResult.REJECTED;
-        var result = engine.advancePreparedVod(next, mediaId, transport);
+        var result = engine.advancePreparedVod(next, mediaId, transport, startPositionMs);
         if (result == com.fongmi.android.tv.player.engine.PlayerEngine.VodAdvanceResult.STARTED) {
             resetDanmakuTimeOffset();
             beginPreparedMpvItem();
@@ -1014,6 +1038,7 @@ public class PlayerManager implements ParseCallback {
         resetSubtitleTranslation();
         releaseSubtitles();
         if (!(engine instanceof MpvPlayerEngine)) return;
+        mpvDv5Playback.beginItem();
         if (engine.isHard()) mpvSoftwareFallback.restoreHardwareForNewItem();
         mpvSoftwareFallback.beginItem();
     }
@@ -1227,12 +1252,16 @@ public class PlayerManager implements ParseCallback {
     }
 
     public float getEffectiveSpeed() {
-        return player == null ? userPlaybackSpeed : player.getPlaybackParameters().speed;
+        return player == null ? getRequestedSpeed() : player.getPlaybackParameters().speed;
+    }
+
+    private float getRequestedSpeed() {
+        return temporarySpeedToken == 0 ? userPlaybackSpeed : temporaryPlaybackSpeed;
     }
 
     public String getNetworkProtectionText() {
         if (!isExo() || !ExoPerformanceSetting.isNetworkProtectionEnabled()) return "";
-        if (Math.abs(userPlaybackSpeed - 1f) > 0.001f) return "手动倍速时停用";
+        if (temporarySpeedToken != 0 || Math.abs(userPlaybackSpeed - 1f) > 0.001f) return "手动倍速时停用";
         if (!isVod()) return "仅支持点播";
         ExoNetworkGuardEligibility.Decision eligibility = getNetworkProtectionEligibility();
         if (!eligibility.eligible()) return networkProtectionEligibilityText(eligibility.reason());
@@ -1532,7 +1561,7 @@ public class PlayerManager implements ParseCallback {
     }
 
     public String getSpeedText() {
-        return SPEED_FORMAT.format(getSpeed());
+        return SPEED_FORMAT.format(getRequestedSpeed());
     }
 
     /**
@@ -2361,6 +2390,7 @@ public class PlayerManager implements ParseCallback {
 
     public void setPlaybackForeground(boolean foreground) {
         playbackForeground = foreground;
+        if (!foreground) cancelTemporarySpeed("background");
         if (!foreground || pendingExoDecoderResourceRecovery == null) return;
         ExoDecoderResourceRecovery recovery = pendingExoDecoderResourceRecovery;
         pendingExoDecoderResourceRecovery = null;
@@ -2372,25 +2402,73 @@ public class PlayerManager implements ParseCallback {
     }
 
     public String setSpeed(float speed) {
+        // onPrepare synchronously restores history during the gesture's own audio rebuild.
+        if (speedChangeAudioRebuildInProgress && temporarySpeedToken != 0
+                && Math.abs(speed - userPlaybackSpeed) < 0.001f) return getSpeedText();
         speedToggleState.clear();
         return applySpeed(speed);
     }
 
+    /** Starts a gesture-only override. The opaque token belongs only to this manager. */
+    public long beginTemporarySpeed(float speed) {
+        if (!canSetSpeed(speed) || !player.isPlaying()) return 0;
+        long token;
+        do { token = TEMPORARY_SPEED_TOKENS.incrementAndGet(); } while (token == 0);
+        temporarySpeedToken = token;
+        temporaryPlaybackSpeed = speed;
+        speedRequestGeneration++;
+        disableRealtimeSubtitleForSpeed(speed);
+        resetNetworkProtectionSession("temporary-speed");
+        return temporarySpeedToken == token ? token : 0;
+    }
+
+    /** Releasing an absent, foreign, superseded or already released gesture is a no-op. */
+    public void endTemporarySpeed(long token) {
+        if (token == 0 || token != temporarySpeedToken) return;
+        cancelTemporarySpeed("temporary-speed-end");
+    }
+
+    private boolean clearTemporarySpeed() {
+        boolean active = temporarySpeedToken != 0;
+        temporarySpeedToken = 0;
+        temporaryPlaybackSpeed = Float.NaN;
+        if (active) exoSpeedRestoreState.deferSpeed(userPlaybackSpeed);
+        speedRequestGeneration++;
+        return active;
+    }
+
+    private void cancelTemporarySpeed(String reason) {
+        if (!clearTemporarySpeed()) return;
+        resetNetworkProtectionSession(reason);
+        if (Math.abs(userPlaybackSpeed - 1f) < 0.001f) scheduleNetworkProtection(0);
+    }
+
+    private boolean canSetSpeed(float speed) {
+        return speed > 0 && !Float.isInfinite(speed) && !Float.isNaN(speed)
+                && player != null && player.isCommandAvailable(Player.COMMAND_SET_SPEED_AND_PITCH);
+    }
+
     private String applySpeed(float speed) {
-        if (!player.isCommandAvailable(Player.COMMAND_SET_SPEED_AND_PITCH)) return getSpeedText();
+        if (!canSetSpeed(speed)) return getSpeedText();
+        clearTemporarySpeed();
+        disableRealtimeSubtitleForSpeed(speed);
+        if (Math.abs(speed - userPlaybackSpeed) >= 0.001f) {
+            invalidatePlaybackProfileAssessments(
+                    PlaybackProfileAbCoordinator.InvalidationReason.USER_SPEED);
+        }
+        previousUserPlaybackSpeed = userPlaybackSpeed;
+        userPlaybackSpeed = speed;
+        resetNetworkProtectionSession("user-speed");
+        if (Math.abs(speed - 1f) < 0.001f) scheduleNetworkProtection(0);
+        return getSpeedText();
+    }
+
+    private void disableRealtimeSubtitleForSpeed(float speed) {
         RealtimeSubtitleController realtime = RealtimeSubtitleController.get();
         if (Math.abs(speed - 1f) > 0.001f && (realtime.isEnabled() || realtime.isPreparing())) {
             realtime.disable();
             Notify.show(R.string.subtitle_realtime_speed_disabled);
         }
-        if (Math.abs(speed - userPlaybackSpeed) >= 0.001f) {
-            invalidatePlaybackProfileAssessments(
-                    PlaybackProfileAbCoordinator.InvalidationReason.USER_SPEED);
-        }
-        userPlaybackSpeed = speed;
-        resetNetworkProtectionSession("user-speed");
-        if (Math.abs(speed - 1f) < 0.001f) scheduleNetworkProtection(0);
-        return getSpeedText();
     }
 
     private void applyEffectiveSpeed(float speed, String reason) {
@@ -2410,6 +2488,7 @@ public class PlayerManager implements ParseCallback {
                 reason, speed, current, userPlaybackSpeed, player.getPlaybackState(), player.isPlaying(), player.isLoading()));
         if (prepareExoAudioForSpeed(speed, current, reason)) return;
         if (Math.abs(current - speed) < 0.001f) return;
+        if (player instanceof MpvPlayer) mpvDv5Playback.reset();
         player.setPlaybackParameters(player.getPlaybackParameters().withSpeed(speed));
         logNetworkGuard(String.format(java.util.Locale.US,
                 "apply result reason=%s requested=%.3f actual=%.3f", reason, speed, player.getPlaybackParameters().speed));
@@ -2419,9 +2498,22 @@ public class PlayerManager implements ParseCallback {
     private boolean prepareExoAudioForSpeed(float speed, float current, String reason) {
         if (!(engine instanceof ExoPlayerEngine exo)) return false;
         Player expectedPlayer = player;
+        int expectedPrepare = prepareSeq;
+        long expectedRequest = ++speedRequestGeneration;
+        boolean temporary = temporarySpeedToken != 0;
+        float rejectedRegularSpeed = "user-speed".equals(reason) ? previousUserPlaybackSpeed : userPlaybackSpeed;
         if (exo.applyPlaybackParametersForSpeed(player.getPlaybackParameters().withSpeed(speed), () -> {
-            if (player != expectedPlayer || engine != exo) return;
-            userPlaybackSpeed = player.getPlaybackParameters().speed;
+            if (player != expectedPlayer || engine != exo || prepareSeq != expectedPrepare
+                    || speedRequestGeneration != expectedRequest) return;
+            if (temporary) {
+                cancelTemporarySpeed("temporary-speed-rejected");
+            } else {
+                // Actual parameters can still contain the just-ended gesture's speed.
+                userPlaybackSpeed = rejectedRegularSpeed;
+                if (Math.abs(player.getPlaybackParameters().speed - rejectedRegularSpeed) >= 0.001f) {
+                    setActualPlaybackSpeed(rejectedRegularSpeed);
+                }
+            }
             networkProtectionSpeed = 1f;
             Notify.show(R.string.error_play_stage_audio_output);
         })) return true;
@@ -2457,10 +2549,11 @@ public class PlayerManager implements ParseCallback {
         networkProtectionSupportedSpeed = 1f;
         networkProtectionMediaBitrate = 0;
         networkProtectionExperimentToken = null;
-        if (isExo() && exoSpeedRestoreState.deferSpeed(userPlaybackSpeed)) {
-            if (SpiderDebug.isEnabled()) SpiderDebug.log("player", "exo speed deferred target=%.2f reason=%s", userPlaybackSpeed, reason);
+        float targetSpeed = getRequestedSpeed();
+        if (isExo() && exoSpeedRestoreState.deferSpeed(targetSpeed)) {
+            if (SpiderDebug.isEnabled()) SpiderDebug.log("player", "exo speed deferred target=%.2f reason=%s", targetSpeed, reason);
         } else {
-            applyEffectiveSpeed(userPlaybackSpeed, reason);
+            applyEffectiveSpeed(targetSpeed, reason);
         }
     }
 
@@ -2473,7 +2566,7 @@ public class PlayerManager implements ParseCallback {
                         PlaybackExperimentPolicy.Action.EXO_NETWORK_SPEED),
                 player != null && isExo(),
                 isVod(),
-                Math.abs(userPlaybackSpeed - 1f) < 0.001f,
+                temporarySpeedToken == 0 && Math.abs(userPlaybackSpeed - 1f) < 0.001f,
                 player != null && player.isCommandAvailable(Player.COMMAND_SET_SPEED_AND_PITCH),
                 PlayerSetting.isTunnel(),
                 audioOutputMode));
@@ -2646,7 +2739,7 @@ public class PlayerManager implements ParseCallback {
     }
 
     private String toggleSpeed(float normalSpeed, float fallbackSpeed) {
-        if (!player.isCommandAvailable(Player.COMMAND_SET_SPEED_AND_PITCH)) return getSpeedText();
+        if (player == null || !player.isCommandAvailable(Player.COMMAND_SET_SPEED_AND_PITCH)) return getSpeedText();
         return applySpeed(speedToggleState.next(getSpeed(), normalSpeed, PlayerSetting.getSpeed(), fallbackSpeed));
     }
 
@@ -2795,6 +2888,7 @@ public class PlayerManager implements ParseCallback {
     }
 
     public void pause() {
+        cancelTemporarySpeed("pause");
         invalidatePlaybackProfileAssessments(
                 PlaybackProfileAbCoordinator.InvalidationReason.PAUSED);
         player.pause();
@@ -2803,6 +2897,8 @@ public class PlayerManager implements ParseCallback {
     }
 
     public void stop() {
+        cancelSwitchStartup();
+        cancelTemporarySpeed("stop");
         timeshift.clear();
         stopSubtitlePlayback();
         stopNativeAudioSession();
@@ -2812,6 +2908,7 @@ public class PlayerManager implements ParseCallback {
     }
 
     public void clearMediaItems() {
+        cancelTemporarySpeed("clear-media-items");
         timeshift.clear();
         stopSubtitlePlayback();
         engine.cancelPendingPrepare();
@@ -2897,6 +2994,7 @@ public class PlayerManager implements ParseCallback {
     }
 
     public void reset() {
+        cancelSwitchStartup();
         App.removeCallbacks(runnable);
         cancelBufferingStallWatchdog();
         boolean activePlayback = player != null
@@ -2913,6 +3011,8 @@ public class PlayerManager implements ParseCallback {
     }
 
     public void clear() {
+        cancelSwitchStartup();
+        cancelTemporarySpeed("clear");
         resetKnownDuration();
         timeshift.clear();
         stopSubtitlePlayback();
@@ -2994,7 +3094,8 @@ public void resetTrack(int type) {
         waitingLutBeforePlay = false;
         applySubtitleStyle();
         startWithProxy(target, position, wasPlayWhenReady);
-        if (speed != 1f) setSpeed(speed);
+        if (speedChangeAudioRebuildInProgress) resetNetworkProtectionSession("speed-audio-rebuild");
+        else if (speed != 1f) setSpeed(speed);
         setRepeatOne(repeat);
         App.post(runnable, Constant.TIMEOUT_PLAY);
         callback.onPrepare();
@@ -3036,8 +3137,25 @@ public void resetTrack(int type) {
      * over the cover image, so neither state is visible as an error.
      */
     private void maybeFallbackToSoftDecode(Tracks tracks) {
-        if (softDecodeFallbackAttempted) return;
-        if (engine == null || !isExo() || !engine.isHard()) return;
+        if (engine == null || player == null || !isExo()) return;
+        Dv5PlaybackPolicy.Action action = exoDv5Action(tracks);
+        if (action == Dv5PlaybackPolicy.Action.KEEP) return;
+        if (action == Dv5PlaybackPolicy.Action.UNSUPPORTED) {
+            // Track restoration may still select an alternative before the next main-loop turn.
+            int seq = prepareSeq;
+            Player current = player;
+            PlaySpec item = spec;
+            App.post(() -> {
+                if (prepareSeq != seq || player != current || spec != item || !isExo()
+                        || current.getPlayerError() != null || current.getPlaybackState() == Player.STATE_IDLE
+                        || current.getPlaybackState() == Player.STATE_ENDED) return;
+                if (exoDv5Action(current.getCurrentTracks()) == Dv5PlaybackPolicy.Action.UNSUPPORTED) {
+                    reportDv5Error(R.string.error_play_dv5_unsupported);
+                }
+            });
+            return;
+        }
+        if (softDecodeFallbackAttempted || !engine.isHard()) return;
         if (!PlaybackPerformanceSetting.isDecoderFallbackEnabled()) return;
         if (!needsSoftDecode(tracks)) return;
         softDecodeFallbackAttempted = true;
@@ -3057,6 +3175,23 @@ public void resetTrack(int type) {
         Format selected = getSelectedFormat(tracks, C.TRACK_TYPE_VIDEO);
         if (selected != null) return !ExoUtil.hasHardwareVideoDecoder(selected.sampleMimeType);
         return hasTrack(tracks, C.TRACK_TYPE_VIDEO) && !hasHandledTrack(tracks, C.TRACK_TYPE_VIDEO);
+    }
+
+    private Dv5PlaybackPolicy.Action exoDv5Action(Tracks tracks) {
+        if (spec != null && spec.getDrm() != null) return Dv5PlaybackPolicy.Action.DEFAULT;
+        return Dv5PlaybackPolicy.exo(tracks,
+                player.getTrackSelectionParameters().disabledTrackTypes.contains(C.TRACK_TYPE_VIDEO));
+    }
+
+    private void reportDv5Error(int message) {
+        if (dv5ErrorSeq == prepareSeq) return;
+        dv5ErrorSeq = prepareSeq;
+        App.removeCallbacks(runnable);
+        App.removeCallbacks(mpvVideoOutputRunnable);
+        PlaybackTrace.log("dv5-output", playbackTrace.current(), "unavailable player=%d decode=%d",
+                playerType, engine.getDecode());
+        player.pause();
+        callback.onError(ResUtil.getString(message));
     }
 
     private void fallbackToSoftDecode() {
@@ -3238,6 +3373,18 @@ public void resetTrack(int type) {
     public void switchPlayer(int type, Result result, String key, MediaMetadata metadata, boolean useParse, long position, float speed, boolean repeat) {
         kernelFallbackState.clear();
         if (engine == null || player == null || result == null || result.hasMsg() || result.getRealUrl().isEmpty()) return;
+        switchPlayerWithResult(type, result, key, metadata, useParse, position, speed, repeat, null);
+    }
+
+    public void switchPlayer(int type, Result result, String key, MediaMetadata metadata, boolean useParse,
+                             long position, float speed, boolean repeat, @Nullable Runnable refresh) {
+        kernelFallbackState.clear();
+        if (engine == null || player == null || result == null || result.hasMsg() || result.getRealUrl().isEmpty()) return;
+        switchPlayerWithResult(type, result, key, metadata, useParse, position, speed, repeat, refresh);
+    }
+
+    private void switchPlayerWithResult(int type, Result result, String key, MediaMetadata metadata, boolean useParse,
+                                        long position, float speed, boolean repeat, @Nullable Runnable refresh) {
         timeshift.clear();
         beginIjkRuntimeManualOverride();
         beginPlaybackTrace("switch-player-result");
@@ -3259,6 +3406,7 @@ public void resetTrack(int type) {
         player = engine.getPlayer();
         playWhenReady = wasPlayWhenReady;
         callback.onPlayerRebuild(player, resetVideoSurface);
+        switchRefresh = refresh;
         if (result.needParse() || useParse) {
             pendingSwitchRestore = true;
             pendingSwitchPositionMs = position;
@@ -3360,6 +3508,7 @@ public void resetTrack(int type) {
     }
 
     private void rebuildPlayer(boolean resetVideoSurface) {
+        if (!speedChangeAudioRebuildInProgress) clearTemporarySpeed();
         stopSubtitleTranslation();
         stopNativeAudioSession();
         player = engine.rebuild(listener);
@@ -6639,6 +6788,7 @@ public void resetTrack(int type) {
                 && engine instanceof MpvPlayerEngine;
         if (restoreHardware) engine.setDecode(PlayerEngine.HARD);
         mpvSoftwareFallback.beginItem();
+        mpvDv5Playback.beginItem();
         resetMpvOutputEvaluationState();
         // 必须在 instanceof 早退之前注入：Exo 和 IJK 也要恢复外挂字幕。
         // 也必须在下面算 externalSubtitleActive 之前，否则 MPV 的输出模式判定
@@ -6723,6 +6873,7 @@ public void resetTrack(int type) {
     }
 
     private void resetMpvOutputEvaluationState() {
+        mpvDv5Playback.reset();
         mpvAutoOutputEvaluated = false;
         mpvAutoOutputFrameReady = false;
         mpvAutoOutputEvaluationScheduled = false;
@@ -6859,7 +7010,10 @@ public void resetTrack(int type) {
         MpvAutoRenderPolicy.Decision renderDecision = MpvAutoRenderPolicy.evaluate(
                 PlaybackPerformanceSetting.isAuto(
                         PlayerSetting.MPV, PlaybackPerformanceCatalog.MPV_RENDER),
-                mpv.isHardwareOutputEligible(), dolbyVisionProfile, dolbyVisionSupport,
+                // A hardware request may already have fallen back on GL. Keep the gated DV5
+                // Vulkan mapper eligible, without making software eligible for surface direct.
+                dolbyVisionProfile == 5 ? mpv.isHard() : mpv.isHardwareOutputEligible(),
+                dolbyVisionProfile, dolbyVisionSupport,
                 MPVLib.isBundledVulkanEnabled(App.get()),
                 MPVLib.isDeviceVulkan13Capable(App.get()),
                 currentlyVulkan, mpvAutoVulkanDisabledForItem,
@@ -7183,6 +7337,7 @@ public void resetTrack(int type) {
     }
 
     private PlayerEngine buildEngine(int type, int decode) {
+        if (!speedChangeAudioRebuildInProgress) clearTemporarySpeed();
         if (type != PlayerSetting.EXO) {
             exoSpeedRestoreState.clear();
             mediaSignals.detachPipeline();
@@ -7212,6 +7367,7 @@ public void resetTrack(int type) {
     }
 
     public void start(PlaySpec spec, long timeout, boolean playWhenReady, long positionMs) {
+        cancelTemporarySpeed("replace-start");
         mediaSession.begin(0L);
         timeshift.clear();
         playWhenReady = consumeManualEpisodeStart(playWhenReady);
@@ -7230,6 +7386,7 @@ public void resetTrack(int type) {
         pendingInitialStartPositionMs = positionMs > 0 ? positionMs : C.TIME_UNSET;
         prepareMpvOutputForNewItem();
         beginPlaybackTrace("start", false);
+        vodStartupPending = PlaybackStartupPolicy.isVodRequest(spec.getKey());
         this.playWhenReady = playWhenReady;
         manualPlayerSwitchPending = false;
         localProxyRetry = 0;
@@ -7250,6 +7407,7 @@ public void resetTrack(int type) {
 
     public void parse(String key, Result result, boolean useParse, MediaMetadata metadata,
                       boolean playWhenReady, long positionMs) {
+        cancelTemporarySpeed("replace-parse");
         mediaSession.begin(0L);
         timeshift.clear();
         playWhenReady = consumeManualEpisodeStart(playWhenReady);
@@ -7269,6 +7427,7 @@ public void resetTrack(int type) {
         pendingInitialStartPositionMs = positionMs > 0 ? positionMs : C.TIME_UNSET;
         prepareMpvOutputForNewItem();
         beginPlaybackTrace("parse", false);
+        vodStartupPending = PlaybackStartupPolicy.isVodRequest(spec.getKey());
         this.playWhenReady = playWhenReady;
         manualPlayerSwitchPending = false;
         localProxyRetry = 0;
@@ -7523,7 +7682,7 @@ public void resetTrack(int type) {
             return;
         }
         float actualSpeed = player.getPlaybackParameters().speed;
-        float targetSpeed = getSpeed();
+        float targetSpeed = getRequestedSpeed();
         // Avoid configuring MediaCodec with an accelerated operating rate on affected Android TV decoders.
         setActualPlaybackSpeed(exoSpeedRestoreState.beginPrepare(generation, targetSpeed));
         if (SpiderDebug.isEnabled()) SpiderDebug.log("player", "exo speed prepare generation=%d target=%.2f previous=%.2f", generation, targetSpeed, actualSpeed);
@@ -7571,7 +7730,12 @@ public void resetTrack(int type) {
         applyIjkAutoInitialControl();
         applyMpvAutoInitialControl();
         logPlaybackRoute();
-        if (SpiderDebug.isEnabled()) SpiderDebug.log("player", "setMediaItem timeout=%d notify=%s spec=%s", timeout, notifyPrepare, debugSpec());
+        long prepareTimeout = PlaybackStartupPolicy.prepareTimeoutMs(timeout,
+                vodStartupPending && reload == null && !timeshift.isActive() && switchRefresh == null,
+                Uri.parse(spec.getUrl()).getScheme());
+        vodStartupPending = prepareTimeout != timeout;
+        if (SpiderDebug.isEnabled()) SpiderDebug.log("player", "setMediaItem timeout=%d notify=%s spec=%s", prepareTimeout, notifyPrepare, debugSpec());
+        armSwitchStartup(timeout);
         resetNetworkProtectionSession("new-media");
         App.removeCallbacks(runnable);
         if (reload == null && !preserveDanmaku) setDanmakus(spec.getDanmakus());
@@ -7593,7 +7757,8 @@ public void resetTrack(int type) {
         schedulePlaybackTelemetry();
         scheduleMpvAutoOutputEvaluation();
         startNativeAudioSession(playWhenReady);
-        App.post(runnable, timeout);
+        // BUFFERING may be delivered synchronously inside start or later on the application looper.
+        if (prepareTimeout == timeout || vodStartupPending) App.post(runnable, prepareTimeout);
         if (notifyPrepare) callback.onPrepare();
     }
 
@@ -7625,6 +7790,7 @@ public void resetTrack(int type) {
     }
 
     private void runWithProxy(PlaySpec source, ProxyPlaybackAction action) {
+        if (!speedChangeAudioRebuildInProgress) cancelTemporarySpeed("media-prepare");
         ProxyStreamRegistration previousProxyRegistration = multiThreadProxyRegistration;
         PreparedProxyPlayback prepared = prepareProxyPlayback(source);
         try {
@@ -8699,6 +8865,7 @@ public void resetTrack(int type) {
 
     @Override
     public void onParseError() {
+        cancelSwitchStartup();
         recordParseHealth(false, ResUtil.getString(R.string.error_play_parse));
         if (pendingIjkRuntimeFallbackReparse) {
             ijkRuntimeProfileController.onSwitchStartFailed(
@@ -8732,6 +8899,8 @@ public void resetTrack(int type) {
     }
 
     private void beginPlaybackTrace(String reason, boolean finishCurrentSession) {
+        cancelSwitchStartup();
+        cancelTemporarySpeed("replace-" + reason);
         resetSubtitleTranslation();
         if (finishCurrentSession) {
             endPlaybackTelemetrySession("replace-" + reason);
@@ -8962,7 +9131,57 @@ public void resetTrack(int type) {
     private void publishPlaybackTelemetryTick() {
         if (!playbackAutoSession.active()) return;
         publishPlaybackTelemetry();
+        checkMpvDv5Playback();
         schedulePlaybackTelemetry();
+    }
+
+    private void checkMpvDv5Playback() {
+        if (!(engine instanceof MpvPlayerEngine mpv) || !(player instanceof MpvPlayer nativeMpv)
+                || spec == null || dv5ErrorSeq == prepareSeq || !player.isPlaying()
+                || !mpv.hasSubmittedVideoFrame() || getEffectiveSpeed() != 1f || !isVod()
+                || mpvHlsManagedReload || mpv.hasProtectedVodOutput() || spec.getDrm() != null
+                || nativeMpv.hasStartedDiscNavigation() || nativeMpv.isAndroidFelActive()
+                || mpv.isSurfaceDirect() || mpv.isDv7FelOutputEnabled() || mpv.isDv7P81Active()) {
+            mpvDv5Playback.reset();
+            return;
+        }
+        // Unlike the diagnostic OSD, never substitute the first available track for a selection.
+        var video = nativeMpv.getSelectedVideoTrackDiagnostics();
+        String vo = nativeMpv.getObservedCurrentVideoOutput();
+        if (!MpvDv5PlaybackPolicy.isSoftwareProfile5(video.dolbyVisionProfile(),
+                nativeMpv.getObservedHwdecCurrent(), video.decoderName())
+                || !("gpu".equals(vo) || "gpu-next".equals(vo))) {
+            mpvDv5Playback.reset();
+            return;
+        }
+        // A hard request may already be decoding in software on the legacy GL renderer.
+        // Use the same per-item claim, resume position and next-item restoration as no-frame recovery.
+        if (MpvDv5PlaybackPolicy.needsMapping(vo, mpv.isHard(), mpv.isVulkanRenderer())
+                && mpvAutoOutputEvaluated && !mpvAutoOutputEvaluationScheduled
+                && MpvPerformanceSetting.getOutputMode() == MpvPerformanceSetting.OUTPUT_AUTO
+                && PlaybackPerformanceSetting.isDecoderFallbackEnabled()
+                && recoverMpvSoftwareOutput(mpv, "dv5-software-gpu-next")) return;
+
+        var timing = nativeMpv.getFrameTimingSnapshot();
+        if (!timing.observed()) {
+            mpvDv5Playback.reset();
+            return;
+        }
+        var action = mpvDv5Playback.evaluate(prepareSeq, nativeMpv.videoRecoveryInterruption(),
+                SystemClock.elapsedRealtime(), nativeMpv.observedVideoRecoveryPositionMs(),
+                timing.outputDroppedFrames(), timing.avSyncSeconds(),
+                timing.contentFrameRate(), timing.displayFrameRate());
+        if (action == MpvDv5PlaybackPolicy.Action.STOP_DRIFT) {
+            PlaybackTrace.log("dv5-output", playbackTrace.current(),
+                    "software overload vo=%s outputDrops=%d avSyncMs=%d", vo,
+                    timing.outputDroppedFrames(), Math.round(timing.avSyncSeconds() * 1000));
+            reportDv5Error(R.string.error_play_dv5_overload);
+        } else if (action == MpvDv5PlaybackPolicy.Action.WARN_DROPS) {
+            PlaybackTrace.log("dv5-output", playbackTrace.current(),
+                    "heavy drops vo=%s outputDrops=%d avSyncMs=%d", vo,
+                    timing.outputDroppedFrames(), Math.round(timing.avSyncSeconds() * 1000));
+            Notify.show(R.string.play_dv5_heavy_drops);
+        }
     }
 
     private void maybeRecoverMpvVideoOutput(long now) {
@@ -10101,6 +10320,7 @@ public void resetTrack(int type) {
 
         @Override
         public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) {
+            if (!playWhenReady && !speedChangeAudioRebuildInProgress) cancelTemporarySpeed("play-when-ready");
             timeshift.onPlaybackPlayStateChanged(playWhenReady, player != null && player.isPlaying());
         }
 
@@ -10133,7 +10353,8 @@ public void resetTrack(int type) {
 
         @Override
         public void onPlaybackStateChanged(int state) {
-            if (state != Player.STATE_IDLE) App.removeCallbacks(runnable);
+            if (state == Player.STATE_READY || state == Player.STATE_ENDED) cancelSwitchStartup();
+            if (state != Player.STATE_IDLE && switchStartup == null && !vodStartupPending) App.removeCallbacks(runnable);
             if (SpiderDebug.isEnabled()) SpiderDebug.log("player", "state=%s spec=%s", stateName(state), debugSpec());
             publishPlaybackAutoContext(state != Player.STATE_IDLE);
             if (state == Player.STATE_READY) {
@@ -10165,6 +10386,8 @@ public void resetTrack(int type) {
                 networkProtectionReason = "buffering-hold";
             } else {
                 cancelBufferingStallWatchdog();
+                if (!speedChangeAudioRebuildInProgress
+                        && (state == Player.STATE_IDLE || state == Player.STATE_ENDED)) clearTemporarySpeed();
                 resetNetworkProtectionSession(state == Player.STATE_ENDED ? "ended" : "inactive");
             }
             recordBufferingState(state);
@@ -10276,6 +10499,7 @@ public void resetTrack(int type) {
 
         @Override
         public void onRenderedFirstFrame() {
+            cancelSwitchStartup();
             App.removeCallbacks(mpvVideoOutputRunnable);
             // A rendered video frame proves that the media and video decoder are
             // working even if a slow audio track keeps Exo in BUFFERING briefly.
@@ -10302,6 +10526,7 @@ public void resetTrack(int type) {
 
         @Override
         public void onPlayerError(@NonNull PlaybackException e) {
+            cancelSwitchStartup();
             App.removeCallbacks(mpvVideoOutputRunnable);
             if (recoverMpvDecoderInitialization(e)) return;
             App.removeCallbacks(runnable);
@@ -10360,6 +10585,13 @@ public void resetTrack(int type) {
                     && exo.observeDecoderRuntimeFailure(e);
             if (action == PlayerEngine.ErrorAction.DECODE && retryExoTunnelingFailure(e)) return;
             if (decoderRuntimeObserved && retryExoDecoderRuntimeFailure(e)) return;
+            if (hardDecodeSwitchRetryArmed && engine instanceof ExoPlayerEngine && engine.isHard()
+                    && player != null && !isEmpty() && PlaybackPerformanceSetting.isDecoderFallbackEnabled()
+                    && nextFallbackAction(PlayerSetting.getFailureFallback(), engine.getDecode()) == FALLBACK_DECODE
+                    && e.errorCode == PlaybackException.ERROR_CODE_FAILED_RUNTIME_CHECK
+                    && com.fongmi.android.tv.playback.vod.VodDetailRecovery.isCodecSurfaceFailure(e)) {
+                if (fallbackDecode(e)) return;
+            }
             if (action == PlayerEngine.ErrorAction.DECODE && retryHardDecodeSwitch(e)) return;
             if (action == PlayerEngine.ErrorAction.FATAL && retryLocalProxy(e)) return;
             if (retryTransientSourceFailure(e, failure)) return;
@@ -10427,7 +10659,8 @@ public void resetTrack(int type) {
         long position = Math.max(0, player.getCurrentPosition());
         long buffered = nativeBufferedPosition();
         bufferingStallWatchdog.observe(now, position, buffered);
-        if (bufferingStallWatchdog.shouldTimeout(now, position, buffered, player.isLoading())) {
+        // The prepare timer owns a VOD startup. Keep the ordinary stall rules for rebuffering.
+        if (!vodStartupPending && bufferingStallWatchdog.shouldTimeout(now, position, buffered, player.isLoading())) {
             onBufferingStall(position, buffered);
             return;
         }
@@ -10452,7 +10685,72 @@ public void resetTrack(int type) {
         callback.onError(ResUtil.getString(R.string.error_play_timeout));
     }
 
+    private boolean vodStartupPending;
+    private Runnable switchRefresh;
+    private SwitchStartupGuard switchStartup;
+    private ExoPlayer switchExo;
+    private AnalyticsListener switchLoads;
+
+    private void armSwitchStartup(long timeout) {
+        if (switchRefresh == null) return;
+        if (switchStartup != null || !SwitchStartupGuard.eligible(timeout == Constant.TIMEOUT_PLAY,
+                timeshift.isActive() || player.isCurrentMediaItemLive(), Uri.parse(spec.getUrl()).getScheme())) {
+            cancelSwitchStartup();
+            return;
+        }
+        SwitchStartupGuard guard = new SwitchStartupGuard(SystemClock.elapsedRealtime(), timeout);
+        switchStartup = guard;
+        if (!(player instanceof ExoPlayer exo)) return;
+        switchExo = exo;
+        switchLoads = new AnalyticsListener() {
+            @Override
+            public void onLoadCompleted(EventTime time, LoadEventInfo load, MediaLoadData data) {
+                if (switchStartup != guard || player != exo || exo.isCurrentMediaItemLive()) return;
+                if (data.dataType == C.DATA_TYPE_MANIFEST) guard.manifest(load.elapsedRealtimeMs, load.bytesLoaded);
+                if (data.dataType == C.DATA_TYPE_MEDIA && data.trackType != C.TRACK_TYPE_TEXT) {
+                    guard.media(load.elapsedRealtimeMs, load.bytesLoaded);
+                }
+            }
+        };
+        exo.addAnalyticsListener(switchLoads);
+    }
+
+    private void cancelSwitchStartup() {
+        if (vodStartupPending) {
+            vodStartupPending = false;
+            App.removeCallbacks(runnable);
+        }
+        if (switchStartup != null) {
+            switchStartup.cancel();
+            App.removeCallbacks(runnable);
+        }
+        if (switchExo != null) switchExo.removeAnalyticsListener(switchLoads);
+        switchExo = null;
+        switchLoads = null;
+        switchStartup = null;
+        switchRefresh = null;
+    }
+
+    private boolean handleSwitchTimeout() {
+        if (switchStartup == null) return false;
+        boolean vod = player != null && !player.isCurrentMediaItemLive() && !timeshift.isActive();
+        long remaining = switchStartup.remaining(SystemClock.elapsedRealtime());
+        if (vod && remaining > 0) {
+            SpiderDebug.log("player", "switch startup grace remainingMs=%d", remaining);
+            App.post(runnable, remaining);
+            return true;
+        }
+        Runnable refresh = switchRefresh;
+        boolean retry = switchStartup.takeRetry(vod && manualPlayerSwitchPending && PlayerSetting.getFailureFallback() != PlayerSetting.FALLBACK_DISABLED);
+        cancelSwitchStartup();
+        if (!retry) return false;
+        manualPlayerSwitchPending = false;
+        refresh.run();
+        return true;
+    }
+
     private void onPlaybackTimeout() {
+        if (handleSwitchTimeout()) return;
         cancelBufferingStallWatchdog();
         completeIjkBufferManagedReload(
                 false, "timeout", SystemClock.elapsedRealtime(), true);

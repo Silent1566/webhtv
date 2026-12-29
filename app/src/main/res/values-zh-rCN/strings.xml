@@ -141,6 +141,34 @@
     <string name="danmaku_color_colorful">彩色</string>
     <string name="danmaku_color_gradient">渐变</string>
     <string name="danmaku_color_override_hint">弹幕原始颜色将被忽略</string>
+    <string name="danmaku_rich_style">特效弹幕</string>
+    <string name="danmaku_rich_style_strength">样式强度</string>
+    <string name="danmaku_rich_style_strength_static">静态</string>
+    <string name="danmaku_rich_style_strength_local">局部微动</string>
+    <string name="danmaku_rich_style_strength_enhanced">流光增强</string>
+    <string name="danmaku_rich_style_strength_prism">炫动幻彩</string>
+    <string name="danmaku_prism_random">随机特效</string>
+    <string name="danmaku_prism_effect_range">随机范围（%1$d/%2$d）</string>
+    <string name="danmaku_prism_effect_title">随机范围（至少选一项）</string>
+    <string name="danmaku_prism_select_all">全选</string>
+    <!-- Item index is the persisted prism effect bit. -->
+    <string-array name="danmaku_prism_effects">
+        <item>极光幻彩</item>
+        <item>星河追光</item>
+        <item>赛博电弧</item>
+        <item>烈焰爆燃</item>
+        <item>Q弹波浪</item>
+        <item>流星拖尾</item>
+        <item>水晶镭射</item>
+        <item>超能爆发</item>
+        <item>折扇开合</item>
+        <item>音浪节拍</item>
+        <item>泡泡上浮</item>
+        <item>星环绕字</item>
+    </string-array>
+    <string name="danmaku_rich_preview_headline">前方高能</string>
+    <string name="danmaku_rich_preview_reply">哈哈哈哈哈</string>
+    <string name="danmaku_rich_style_ratio">带框比例</string>
     <string name="danmaku_auto">自动</string>
     <string name="danmaku_duration">滚动时间</string>
     <string name="danmaku_fixed_duration">固定显示时间</string>
@@ -320,6 +348,25 @@
     <string name="setting_intro_skip_kinds">跳过的片段类型</string>
     <string name="intro_skip_kinds_none">未选择</string>
     <string name="intro_skip_kinds_all">全部</string>
+    <string name="setting_intro_skip_sources">片段来源</string>
+    <string name="intro_skip_sources_summary">已自定义 %1$d/%2$d 类</string>
+    <string name="intro_skip_sources_global">全局优先级</string>
+    <string name="intro_skip_sources_ids">IntroDB 需要 IMDb ID、季号和集号。TheIntroDB 和 TODB 需要 TMDB ID。</string>
+    <string name="intro_skip_sources_hint">勾选片段类型可单独设置优先级，取消勾选则跟随全局。</string>
+    <string name="intro_skip_sources_customize">自定义%1$s</string>
+    <string name="intro_skip_sources_inherit">跟随全局：%1$s</string>
+    <string name="intro_skip_sources_off">来源已全部关闭</string>
+    <string name="intro_skip_sources_blocked">%1$s（全局已关闭）</string>
+    <string name="intro_skip_sources_up">上移</string>
+    <string name="intro_skip_sources_down">下移</string>
+    <string name="intro_skip_sources_reset">重置全部来源</string>
+    <string name="setting_intro_skip_highlights">进度条显示片段</string>
+    <string name="setting_intro_skip_colors">片段颜色</string>
+    <string name="setting_intro_skip_undo">自动跳过后可撤销（5 秒）</string>
+    <string name="intro_skip_reset_colors">恢复默认配色</string>
+    <string name="intro_skip_edit_colors">自定义</string>
+    <string name="intro_skip_undo_action">已跳过%1$s　撤销</string>
+    <string name="intro_skip_undo_remote">已跳过%1$s　按确定键撤销</string>
     <!-- 自动跳过后的提示，%1$s 为片段类型 -->
     <string name="intro_skip_notice_seeked">已跳过%1$s</string>
     <string name="intro_skip_notice_ended">%1$s已跳过，进入下一集</string>
@@ -1176,6 +1223,7 @@
     <string name="backup_success">备份成功</string>
     <string name="backup_fail">备份失败</string>
     <string name="backup_permission_denied">需要存储权限才能备份或恢复数据</string>
+    <string name="backup_delete_fail">删除备份失败</string>
 
     <!-- Device Sync -->
     <string name="device_select">选择设备</string>
@@ -1792,6 +1840,9 @@
     <string name="error_play_mpv_hls_unsupported">MPV 播放此 HLS 失败，请手动切换播放器或更换线路</string>
     <string name="error_play_mpv_load_failed">MPV 加载媒体失败，请检查网络或更换线路</string>
     <string name="error_play_mpv_network_failed">MPV 网络加载失败，请检查网络、请求头或更换线路</string>
+    <string name="error_play_dv5_unsupported">当前播放器无法正确显示杜比视界 Profile 5，请切换至 MPV、选择 HDR10 或 SDR 片源，或使用外部播放器。</string>
+    <string name="play_dv5_heavy_drops">杜比视界播放持续掉帧，建议降低清晰度或改用 HDR10、SDR 片源。</string>
+    <string name="error_play_dv5_overload">当前设备播放杜比视界 Profile 5 持续掉帧、音画不同步。请选择较低清晰度、HDR10 或 SDR 片源，或使用外部播放器。</string>
     <string name="error_play_mpv_drm_unsupported">MPV 不支持此 DRM 保护媒体，请手动切换播放器或更换线路</string>
     <string name="error_play_mpv_unexpected_image">MPV 加载到了图片而不是视频，请更换线路</string>
     <string name="error_play_mpv_no_av">MPV 没有读取到可播放的音视频数据</string>
@@ -1816,6 +1867,10 @@
     <string name="error_play_ijk_unavailable">当前设备不可用 IJK 内核</string>
     <string name="error_play_ijk_unavailable_switch">当前设备不可用 IJK 内核，已切换到 %1$s</string>
     <string name="error_play_tvbus">错误代码：<xliff:g name="name">%s</xliff:g></string>
+    <string name="error_detail_no_episodes">当前来源没有可播放的剧集，请重试或换源</string>
+    <string name="error_detail_dns">片源域名解析失败，请重试或换源</string>
+    <string name="error_detail_request">片源详情加载失败，请重试或换源</string>
+    <string name="play_detail_recovering">正在查找其他可用来源…</string>
     <string name="error_detail">暂无播放数据</string>
     <string name="error_empty">这里什麽都没有 👀</string>
 
@@ -2363,11 +2418,13 @@
     <string name="dialog_tmdb_image_host_label">TMDB 图片线路</string>
     <string name="dialog_tmdb_image_host_hint">例如 https://images.tmdb.org</string>
     <string name="dialog_tmdb_section_data">数据源</string>
-    <string name="dialog_tmdb_section_ratings">评分扩展</string>
     <string name="dialog_tmdb_section_rules">站点规则</string>
-    <string name="dialog_omdb_api_key_label">OMDb API Key（可选，用于 IMDB 评分）</string>
+    <string name="dialog_omdb_api_key_label">可选。补充缺少的 IMDb、烂番茄和 Metacritic 评分。</string>
     <string name="dialog_omdb_api_key_hint">输入 OMDb API Key</string>
     <string name="dialog_omdb_api_key_tip">免费获取 API Key（每天1000次）: https://www.omdbapi.com/apikey.aspx</string>
+    <string name="dialog_mdblist_api_key_label">可选。获取作品资料、预告片和多平台评分。</string>
+    <string name="dialog_mdblist_api_key_hint">输入 MDBList API Key</string>
+    <string name="dialog_mdblist_api_key_tip">免费获取 API Key（每天1000次）: https://mdblist.com/preferences/</string>
     <string name="dialog_tmdb_enable_label">启用 TMDB 元数据增强</string>
     <string name="dialog_tmdb_enable_tip">这里仅配置 TMDB 数据源、语言、图片域名与站点规则；启用状态在「详情页模式」中控制。</string>
     <string name="dialog_tmdb_enabled_sites_label">启用站点规则</string>
@@ -3356,4 +3413,7 @@
     <string name="tmdb_episode_picker_count">%1$d集</string>
     <string name="tmdb_episode_picker_results">显示%1$d / %2$d集</string>
     <string name="tmdb_episode_picker_no_results">没有匹配的剧集，清除搜索后返回。</string>
+    <string name="jar_md5_mismatch_title">JAR 校验不匹配</string>
+    <string name="jar_md5_mismatch_message">这个 JAR 文件与配置声明的 MD5 不一致。\n\n配置值：%1$s\n实际值：%2$s\n\n该文件可以在应用内执行代码。确认信任来源后才可以加载。</string>
+    <string name="jar_md5_mismatch_load">仍要加载</string>
 </resources>

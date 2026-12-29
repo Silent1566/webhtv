@@ -215,59 +215,6 @@
                     style="@style/Widget.WebHTV.Label"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="@string/dialog_tmdb_section_ratings" />
-
-                <com.google.android.material.textview.MaterialTextView
-                    style="@style/Widget.WebHTV.Label"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:paddingTop="14dp"
-                    android:paddingBottom="8dp"
-                    android:text="@string/dialog_omdb_api_key_label" />
-
-                <com.google.android.material.textfield.TextInputEditText
-                    android:id="@+id/omdbApiKeyInput"
-                    style="@style/Widget.WebHTV.Input"
-                    android:layout_width="match_parent"
-                    android:layout_height="44dp"
-                    android:gravity="center_vertical"
-                    android:hint="@string/dialog_omdb_api_key_hint"
-                    android:inputType="textVisiblePassword"
-                    android:maxLines="1"
-                    android:paddingStart="12dp"
-                    android:paddingEnd="12dp"
-                    android:selectAllOnFocus="false" />
-
-                <com.google.android.material.textview.MaterialTextView
-                    style="@style/Widget.WebHTV.Helper"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:paddingTop="4dp"
-                    android:text="@string/dialog_omdb_api_key_tip" />
-
-            </androidx.appcompat.widget.LinearLayoutCompat>
-        </com.google.android.material.card.MaterialCardView>
-
-        <com.google.android.material.card.MaterialCardView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
-            app:cardCornerRadius="18dp"
-            app:cardElevation="0dp"
-            app:strokeColor="?attr/colorOutlineVariant"
-            app:strokeWidth="1dp">
-
-            <androidx.appcompat.widget.LinearLayoutCompat
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:padding="16dp">
-
-                <com.google.android.material.textview.MaterialTextView
-                    style="@style/Widget.WebHTV.Label"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
                     android:text="@string/dialog_tmdb_section_rules" />
 
                 <com.google.android.material.textview.MaterialTextView

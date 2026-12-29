@@ -20,38 +20,70 @@ import com.fongmi.android.tv.player.extractor.Video;
 import com.fongmi.android.tv.player.extractor.Youtube;
 import com.fongmi.android.tv.player.exo.LocalSubtitleScanner;
 import com.fongmi.android.tv.setting.PlayerSetting;
-import com.github.catvod.crawler.SpiderDebug;
 import com.fongmi.android.tv.utils.Task;
+import com.fongmi.android.tv.utils.TorrentUrl;
+import com.github.catvod.crawler.SpiderDebug;
 
 import java.util.ArrayList;
 import java.util.Iterator;
-import java.util.Map;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 
 public class Source {
 
     private final List<Extractor> extractors;
+    private final Thunder thunder = new Thunder();
+    private long sequence;
+    private final Object lifecycleLock = new Object();
+    private final AtomicLong ownerSeq = new AtomicLong(0);
+    private final ThreadLocal<Long> threadOwner = new ThreadLocal<>();
+    private long activeOwner = 0;
 
     public Source() {
-        extractors = new ArrayList<>();
+        extractors = createExtractors();
+    }
+
+    Source(List<Extractor> extractors) {
+        this.extractors = extractors == null ? new ArrayList<>() : new ArrayList<>(extractors);
+    }
+
+    private List<Extractor> createExtractors() {
+        List<Extractor> extractors = new ArrayList<>();
         extractors.add(new Force());
         extractors.add(new JianPian());
         extractors.add(new Push());
         extractors.add(new Strm());
-        extractors.add(new Thunder());
+        extractors.add(thunder);
         extractors.add(new TVBus());
         extractors.add(new Video());
         extractors.add(new Youtube());
+        return extractors;
     }
 
     public static Source get() {
         return Loader.INSTANCE;
+    }
+
+    public long nextOwner() {
+        return ownerSeq.incrementAndGet();
+    }
+
+    public void bindOwner(long owner) {
+        threadOwner.set(owner);
+        synchronized (lifecycleLock) {
+            activeOwner = owner;
+        }
+    }
+
+    public void clearOwnerBinding() {
+        threadOwner.remove();
     }
 
     private Extractor getExtractor(Uri uri) {
@@ -60,10 +92,8 @@ public class Source {
 
     private void addCallable(Iterator<Episode> iterator, List<Callable<List<Episode>>> items) {
         String url = iterator.next().getUrl();
-        if (Thunder.Parser.match(url)) {
-            items.add(Thunder.Parser.get(url));
-            iterator.remove();
-        } else if (Youtube.Parser.match(url)) {
+        if (Thunder.Parser.match(url)) return;
+        if (Youtube.Parser.match(url)) {
             items.add(Youtube.Parser.get(url));
             iterator.remove();
         }
@@ -94,20 +124,91 @@ public class Source {
     }
 
     private String fetch(Result result, int playerType, boolean explicitPlayer) throws Exception {
+        Thunder.Request request = begin();
+        try {
+            String url = resolve(request, result, result.getUrl().v(), playerType, explicitPlayer);
+            publish(request, result, url);
+            return url;
+        } finally {
+            thunder.cancel(request);
+        }
+    }
+
+    public Thunder.Request begin() {
+        synchronized (lifecycleLock) {
+            checkOwner();
+            sequence++;
+            return thunder.begin();
+        }
+    }
+
+    public void prepareVodPlayback(Thunder.Request request) {
+        synchronized (lifecycleLock) {
+            checkOwner();
+            request.check();
+            stopOtherExtractors();
+        }
+    }
+
+    public void cancel(Thunder.Request request) {
+        thunder.cancel(request);
+    }
+
+    public void fail(Thunder.Request request) {
+        thunder.fail(request);
+    }
+
+    public boolean isCurrent(Thunder.Request request) {
+        return thunder.isCurrent(request);
+    }
+
+    public void publish(Thunder.Request request, Result result) {
+        publish(request, result, result.getUrl().v());
+    }
+
+    private void publish(Thunder.Request request, Result result, String url) {
+        synchronized (lifecycleLock) {
+            checkOwner();
+            thunder.publish(request, playable(result, url));
+        }
+    }
+
+    private boolean playable(Result result, String url) {
+        return url != null && !url.trim().isEmpty() && result.getCode() == 0 && !result.hasMsg();
+    }
+
+    private Long checkOwner() {
+        Long bound = threadOwner.get();
+        if (bound != null && activeOwner != bound) throw new CancellationException("Playback source owner superseded");
+        return bound;
+    }
+
+    public String resolve(Thunder.Request request, Result result, String id, int playerType, boolean explicitPlayer) throws Exception {
+        request.check();
+        Long bound;
+        synchronized (lifecycleLock) {
+            bound = checkOwner();
+            if (bound == null && activeOwner == 0) activeOwner = ownerSeq.incrementAndGet();
+        }
         Uri uri = result.getUrl().uri();
         String url = result.getUrl().v();
         int originalParse = result.getParse();
         Extractor extractor = getExtractor(uri);
-        if (extractor != null) result.setParse(0);
+        if (TorrentUrl.match(id) && extractor != thunder) throw new IllegalArgumentException("Torrent unavailable");
+        if (extractor != null && extractor != thunder) result.setParse(0);
         if (extractor instanceof Video) result.setParse(1);
         String fetched;
         try {
-            fetched = extractor == null ? url : extractor.fetch(result);
+            if (extractor == thunder) fetched = thunder.resolve(request, result, id);
+            else fetched = extractor == null ? url : extractor.fetch(result);
         } catch (Exception e) {
+            if (e instanceof CancellationException) throw e;
+            ensureOwnerActive(bound, extractor);
             if (!(extractor instanceof Youtube) || originalParse != 1) throw e;
             result.setParse(1);
             return url;
         }
+        ensureOwnerActive(bound, extractor);
         if (extractor instanceof Youtube && fetched.isEmpty() && originalParse == 1) {
             result.setParse(1);
             return url;
@@ -169,14 +270,53 @@ public class Source {
         return "";
     }
 
+    private void stopOtherExtractors() {
+        for (Extractor extractor : extractors) if (extractor != thunder) extractor.stop();
+    }
+
+    private void stopExtractors() {
+        thunder.stop();
+        stopOtherExtractors();
+    }
+
     public void stop() {
-        if (extractors == null) return;
-        extractors.forEach(Extractor::stop);
+        synchronized (lifecycleLock) {
+            if (checkOwner() == null) activeOwner = 0;
+            stopExtractors();
+        }
+    }
+
+    private void ensureOwnerActive(Long owner, Extractor extractor) {
+        if (owner == null) return;
+        synchronized (lifecycleLock) {
+            if (activeOwner == owner) return;
+            if (activeOwner == 0 && extractor != null) extractor.stop();
+            throw new CancellationException("Playback source owner superseded");
+        }
+    }
+
+    public boolean stopIfOwner(long owner) {
+        if (owner <= 0) return false;
+        synchronized (lifecycleLock) {
+            if (activeOwner != owner) return false;
+            activeOwner = 0;
+            stopExtractors();
+            return true;
+        }
     }
 
     public void exit() {
-        if (extractors == null) return;
-        Task.execute(() -> extractors.forEach(Extractor::exit));
+        long exiting;
+        synchronized (lifecycleLock) {
+            activeOwner = 0;
+            thunder.stop();
+            exiting = ++sequence;
+        }
+        Task.execute(() -> {
+            synchronized (lifecycleLock) {
+                if (sequence == exiting) extractors.forEach(Extractor::exit);
+            }
+        });
     }
 
     public interface Extractor {

@@ -7,12 +7,14 @@ import com.fongmi.android.tv.metadata.DetailMetadata.MediaType;
 import com.fongmi.android.tv.metadata.DetailMetadata.Query;
 import com.fongmi.android.tv.metadata.DetailMetadata.Resource;
 import com.fongmi.android.tv.metadata.DetailMetadata.Source;
+import com.fongmi.android.tv.metadata.MetadataFieldRules.*;
 
 import org.junit.Test;
 
 import java.io.IOException;
 import java.time.Clock;
 import java.util.EnumSet;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -108,6 +110,173 @@ public class MetadataRepositoryTest {
         assertEquals(2, douban.searches);
     }
 
+    @Test public void automaticMatchRetriesDoubanAndBangumiWithYearRemovedFromTitle() {
+        for (Source source : List.of(Source.DOUBAN, Source.BANGUMI)) {
+            enabled.retainAll(EnumSet.of(source));
+            Fixture fixture = source == Source.DOUBAN ? douban : bangumi;
+            Candidate expected = fixture.candidate(source == Source.DOUBAN ? "41" : "42", "Shared title", 2022, MediaType.TV);
+            fixture.candidatesByTitle.put("Shared title 2022", List.of());
+            fixture.candidatesByTitle.put("Shared title", List.of(expected));
+
+            DetailMetadata result = repository.resolve(ONE, new Query("Shared title 2022", 0, MediaType.TV, "zh-CN"), RAW, null);
+
+            assertEquals("must retry " + source, source + " summary", result.overview());
+            assertEquals(expected.identity(), fixture.loaded);
+            assertEquals(List.of(new Query("Shared title 2022", 0, MediaType.TV, "zh-CN"), QUERY), fixture.queries);
+            fixture.queries.clear();
+            fixture.candidatesByTitle.clear();
+            enabled.addAll(EnumSet.allOf(Source.class));
+        }
+    }
+
+    @Test public void automaticMatchDoesNotSearchWithoutYear() {
+        assertEquals(RAW, repository.resolve(ONE, new Query("Shared title", 0, MediaType.TV, "zh-CN"), RAW, null));
+        assertEquals(0, douban.searches + bangumi.searches);
+    }
+
+    @Test public void automaticMatchNeverSelectsAmbiguousSplitMatches() {
+        enabled.remove(Source.BANGUMI);
+        Candidate first = douban.candidate("91", "Shared title", 2022, MediaType.TV);
+        Candidate second = douban.candidate("92", "Shared title", 2022, MediaType.TV);
+        douban.candidatesByTitle.put("Shared title 2022", List.of());
+        douban.candidatesByTitle.put("Shared title", List.of(first, second));
+        assertEquals(RAW, repository.resolve(ONE, new Query("Shared title 2022", 0, MediaType.TV, "zh-CN"), RAW, null));
+        assertEquals(List.of(new Query("Shared title 2022", 0, MediaType.TV, "zh-CN"), QUERY), douban.queries);
+        assertEquals(0, douban.details);
+    }
+
+    @Test public void bracketedYearRetryPreservesQueryAndUsesStrictEmbeddedYear() {
+        enabled.retainAll(EnumSet.of(Source.DOUBAN));
+        for (String title : List.of("Shared title (2022)", "Shared title（2022）", "Shared title[2022]", "Shared title【2022】")) {
+            repository.clearCache();
+            douban.queries.clear();
+            douban.candidatesByTitle.put(title, List.of());
+            assertEquals("DOUBAN summary", repository.resolve(ONE, new Query(title, 0, MediaType.TV, "zh-CN"), RAW, null).overview());
+            assertEquals(List.of(new Query(title, 0, MediaType.TV, "zh-CN"), QUERY), douban.queries);
+        }
+    }
+
+    @Test public void originalTitleSuccessOrAmbiguityDoesNotRetry() {
+        enabled.retainAll(EnumSet.of(Source.DOUBAN));
+        Query query = new Query("Shared title 2022", 2022, MediaType.TV, "zh-CN");
+        Candidate first = douban.candidate("91", query.title(), 2022, MediaType.TV);
+        douban.candidatesByTitle.put(query.title(), List.of(first, first));
+        assertEquals("DOUBAN summary", repository.resolve(ONE, query, RAW, null).overview());
+        assertEquals(List.of(query), douban.queries);
+        assertEquals(first.identity(), douban.loaded);
+        repository.clearCache();
+        douban.queries.clear();
+        douban.candidatesByTitle.put(query.title(), List.of(first, douban.candidate("92", query.title(), 2022, MediaType.TV)));
+        assertEquals(RAW, repository.resolve(ONE, query, RAW, null));
+        assertEquals(List.of(query), douban.queries);
+        assertEquals(1, douban.details);
+    }
+
+    @Test public void numericConflictingAndMultipleYearsNeverExpandOrGuess() {
+        enabled.retainAll(EnumSet.of(Source.DOUBAN));
+        douban.candidates = List.of();
+        for (Query query : List.of(new Query("2022", 0, MediaType.TV, "zh-CN"),
+                new Query("1917", 2022, MediaType.TV, "zh-CN"),
+                new Query("Shared title 2022", 2021, MediaType.TV, "zh-CN"),
+                new Query("Shared title 2021 2022", 2022, MediaType.TV, "zh-CN"),
+                new Query("Shared title (2021) [2022]", 0, MediaType.TV, "zh-CN"),
+                new Query("Shared title2022", 0, MediaType.TV, "zh-CN"),
+                new Query("Shared title (2022]", 0, MediaType.TV, "zh-CN"))) {
+            repository.clearCache();
+            douban.queries.clear();
+            assertEquals(RAW, repository.resolve(ONE, query, RAW, null));
+            assertTrue("never broaden " + query, douban.queries.size() <= 1);
+            if (!douban.queries.isEmpty()) assertEquals(query, douban.queries.get(0));
+        }
+        assertEquals(0, douban.details);
+    }
+
+    @Test public void splitResultsKeepStrictSourceTypeTitleAndYear() {
+        enabled.retainAll(EnumSet.of(Source.DOUBAN));
+        Query query = new Query("Shared title 2022", 0, MediaType.MOVIE, "zh-CN");
+        for (Candidate invalid : List.of(douban.candidate("91", "Shared title", 2021, MediaType.MOVIE),
+                douban.candidate("91", "Shared title", 0, MediaType.MOVIE),
+                douban.candidate("91", "Shared title Season 2", 2022, MediaType.MOVIE),
+                douban.candidate("91", "Shared title", 2022, MediaType.TV),
+                bangumi.candidate("91", "Shared title", 2022, MediaType.MOVIE))) {
+            repository.clearCache();
+            douban.queries.clear();
+            douban.candidatesByTitle.put(query.title(), List.of());
+            douban.candidatesByTitle.put("Shared title", List.of(invalid));
+            assertEquals(RAW, repository.resolve(ONE, query, RAW, null));
+            assertEquals(2, douban.queries.size());
+        }
+        assertEquals(0, douban.details);
+    }
+
+    @Test public void photoEntryRetriesButManualSearchRemainsSingleQuery() throws Exception {
+        Query query = new Query("Shared title 2022", 0, MediaType.TV, "zh-CN");
+        douban.candidatesByTitle.put(query.title(), List.of());
+        assertTrue(repository.search(ONE, Source.DOUBAN, query).isEmpty());
+        assertEquals(List.of(query), douban.queries);
+        douban.queries.clear();
+        assertEquals(List.of("https://img.example/douban.jpg"), repository.resolvePhotos(ONE, query, null));
+        assertEquals(List.of(query, QUERY), douban.queries);
+        assertEquals(douban.candidates.get(0).identity(), douban.photoIdentity);
+        assertEquals(0, tmdb.searches + bangumi.searches + douban.details);
+    }
+
+    @Test public void originalFailureRetriesOnlyOnceAndStopsAfterInterrupt() {
+        enabled.retainAll(EnumSet.of(Source.DOUBAN));
+        Query query = new Query("Shared title 2022", 0, MediaType.TV, "zh-CN");
+        douban.candidates = List.of();
+        assertEquals(RAW, repository.resolve(ONE, query, RAW, null));
+        assertEquals(List.of(query, QUERY), douban.queries);
+        douban.queries.clear();
+        douban.afterSearch = () -> Thread.currentThread().interrupt();
+        try {
+            assertEquals(RAW, repository.resolve(ONE, query, RAW, null));
+            assertTrue(Thread.currentThread().isInterrupted());
+            assertEquals(List.of(query), douban.queries);
+        } finally { Thread.interrupted(); }
+        douban.afterSearch = () -> {};
+        douban.searchFailure = new InterruptedException("stop");
+        douban.queries.clear();
+        try {
+            assertEquals(RAW, repository.resolve(ONE, query, RAW, null));
+            assertTrue(Thread.currentThread().isInterrupted());
+            assertEquals(List.of(query), douban.queries);
+        } finally { Thread.interrupted(); }
+    }
+
+    @Test public void matchingRetryCannotBypassPinOrFieldPolicy() {
+        enabled.retainAll(EnumSet.of(Source.DOUBAN));
+        Query query = new Query("Shared title 2022", 0, MediaType.TV, "zh-CN");
+        Identity pin = new Identity(Source.DOUBAN, MediaType.TV, "88");
+        assertTrue(repository.pin(ONE, pin));
+        assertEquals("DOUBAN summary", repository.resolve(ONE, query, RAW, null).overview());
+        assertEquals(0, douban.searches);
+        repository.clear(ONE);
+        MetadataFieldRules sourceOnly = MetadataFieldRules.defaults();
+        for (Field field : Field.values()) sourceOnly = sourceOnly.withRule(field, new Rule(Mode.PRIORITY, List.of(Origin.SOURCE)));
+        final MetadataFieldRules policy = sourceOnly;
+        MetadataRepository restricted = new MetadataRepository(List.of(douban), new Bindings(), enabled::contains, Clock.systemUTC(), () -> policy);
+        assertEquals(RAW, restricted.resolve(ONE, query, RAW, null));
+        assertEquals(0, douban.searches);
+    }
+
+    @Test public void photosUseOnlyCurrentPinnedTitleForEmbeddedYearRetry() {
+        Identity pin = new Identity(Source.BANGUMI, MediaType.TV, "88");
+        bangumi.metadata = new DetailMetadata("Chosen show【2022】", "", "", "", 0, "", "", "", "", null);
+        assertTrue(repository.pin(ONE, pin));
+        Query raw = new Query("Untrusted raw 2020", 0, MediaType.TV, "zh-CN");
+        assertTrue(repository.resolvePhotos(ONE, raw, null).isEmpty());
+        assertEquals(0, douban.searches);
+        repository.resolve(ONE, raw, RAW, null);
+        douban.queries.clear();
+        douban.candidatesByTitle.put("Chosen show【2022】", List.of());
+        douban.candidatesByTitle.put("Chosen show", List.of(douban.candidate("41", "Chosen show", 2022, MediaType.TV)));
+        assertEquals(List.of("https://img.example/douban.jpg"), repository.resolvePhotos(ONE, raw, null));
+        assertEquals(List.of(new Query("Chosen show【2022】", 0, MediaType.TV, "zh-CN"),
+                new Query("Chosen show", 2022, MediaType.TV, "zh-CN")), douban.queries);
+        assertEquals(pin, repository.pinned(ONE));
+    }
+
     private static DetailMetadata metadata(String title, String overview, String actors) {
         return new DetailMetadata(title, overview, "", "", 0, "", "", actors, "", null);
     }
@@ -126,6 +295,12 @@ public class MetadataRepositoryTest {
         private int searches;
         private int details;
         private boolean fail;
+        private final Map<String, List<Candidate>> candidatesByTitle = new HashMap<>();
+        private final List<Query> queries = new ArrayList<>();
+        private Identity loaded, photoIdentity;
+        private Runnable afterSearch = () -> {};
+        private Exception searchFailure;
+        private DetailMetadata metadata;
 
         Fixture(Source source) {
             this.source = source;
@@ -137,14 +312,22 @@ public class MetadataRepositoryTest {
         }
         @Override public Source source() { return source; }
         @Override public Availability availability(Resource resource) { return availability; }
-        @Override public List<Candidate> search(Resource resource, Query query) {
+        @Override public List<Candidate> search(Resource resource, Query query) throws Exception {
             searches++;
-            return candidates;
+            queries.add(query);
+            afterSearch.run();
+            if (searchFailure != null) throw searchFailure;
+            return candidatesByTitle.getOrDefault(query.title(), candidates);
         }
         @Override public DetailMetadata detail(Resource resource, Identity identity, String language) throws IOException {
             details++;
+            loaded = identity;
             if (fail) throw new IOException();
-            return metadata(source + " title", source + " summary", "");
+            return metadata == null ? metadata(source + " title", source + " summary", "") : metadata;
+        }
+        @Override public List<String> photos(Resource resource, Identity identity, String language) {
+            photoIdentity = identity;
+            return List.of("https://img.example/" + source.name().toLowerCase() + ".jpg");
         }
     }
 }

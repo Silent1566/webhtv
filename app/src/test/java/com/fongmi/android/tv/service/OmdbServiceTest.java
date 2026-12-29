@@ -1,4 +1,7 @@
 package com.fongmi.android.tv.service;
+import com.fongmi.android.tv.metadata.DetailMetadata.Rating;
+import com.fongmi.android.tv.metadata.DetailMetadata.RatingResult;
+import com.fongmi.android.tv.metadata.DetailMetadata.RatingSource;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import java.io.BufferedReader;
@@ -67,5 +70,31 @@ public class OmdbServiceTest {
         assertNull(OmdbService.rating(null));
         assertEquals(0, OmdbService.rating(JsonParser.parseString("{\"imdbRating\":0}").getAsJsonObject()), 0);
         assertEquals(10, OmdbService.rating(JsonParser.parseString("{\"imdbRating\":10}").getAsJsonObject()), 0);
+    }
+
+    @Test public void parsesMultiPlatformRatingsVotesAndKeepsLegacyRatingCompatible() {
+        JsonObject json = JsonParser.parseString("{"
+                + "\"Response\":\"True\","
+                + "\"imdbID\":\"tt1375666\","
+                + "\"imdbRating\":\"8.8\","
+                + "\"imdbVotes\":\"2,500,000\","
+                + "\"Metascore\":\"74\","
+                + "\"Ratings\":[{\"Source\":\"Rotten Tomatoes\",\"Value\":\"87%\"},{\"Source\":\"Metacritic\",\"Value\":\"74/100\"}]"
+                + "}").getAsJsonObject();
+        assertEquals(8.8, OmdbService.rating(json), 0.001);
+        RatingResult result = OmdbService.ratings(json);
+        assertEquals(3, result.ratings().size());
+        Rating imdb = result.ratings().stream().filter(r -> r.source() == RatingSource.IMDB).findFirst().orElseThrow();
+        Rating rt = result.ratings().stream().filter(r -> r.source() == RatingSource.ROTTEN_TOMATOES).findFirst().orElseThrow();
+        Rating mc = result.ratings().stream().filter(r -> r.source() == RatingSource.METACRITIC).findFirst().orElseThrow();
+        assertEquals(8.8, imdb.value(), 0.001);
+        assertEquals(10, imdb.scale());
+        assertEquals(2500000L, imdb.votes());
+        assertEquals("https://www.imdb.com/title/tt1375666", imdb.url());
+        assertEquals(87.0, rt.value(), 0.001);
+        assertEquals(100, rt.scale());
+        assertEquals(74.0, mc.value(), 0.001);
+        assertEquals(100, mc.scale());
+        assertEquals(RatingResult.EMPTY, OmdbService.ratings(null));
     }
 }

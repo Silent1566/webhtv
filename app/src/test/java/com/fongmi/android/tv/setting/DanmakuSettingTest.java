@@ -7,15 +7,20 @@ import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
+import android.app.Activity;
+import android.content.Context;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Typeface;
 import android.text.Layout;
+import android.view.KeyEvent;
 import android.view.LayoutInflater;
 import android.view.View;
+import android.widget.ListView;
 import android.widget.TextView;
 
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.view.ContextThemeWrapper;
 import androidx.media3.ui.danmaku.DanmakuConfig;
 
@@ -31,16 +36,20 @@ import com.github.catvod.utils.Prefers;
 import com.google.android.material.slider.Slider;
 
 import org.junit.After;
+import org.junit.Assume;
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
 import org.robolectric.annotation.LooperMode;
+import org.robolectric.shadows.ShadowDialog;
+import org.robolectric.shadows.ShadowLooper;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -412,6 +421,239 @@ public class DanmakuSettingTest {
     }
 
     @Test
+    public void prismStrengthSurvivesPreferenceRoundTrip() {
+        DanmakuSetting.putRichStyleStrength(3);
+        assertEquals(3, DanmakuSetting.getRichStyleStrength());
+        assertEquals(3, DanmakuSetting.getConfig().richStyleStrength);
+        DanmakuSetting.putRichStyleStrength(90);
+        assertEquals(3, DanmakuSetting.getRichStyleStrength());
+        DanmakuSetting.putRichStyleStrength(-1);
+        assertEquals(0, DanmakuSetting.getRichStyleStrength());
+    }
+
+    @Test
+    public void prismRandomKeepsItsRangeUntilAppearanceReset() {
+        assertFalse(DanmakuSetting.isPrismRandom());
+        assertEquals(0xfff, DanmakuSetting.getPrismEffectMask());
+        assertFalse(DanmakuSetting.getConfig().prismRandom);
+        assertEquals(0xfff, DanmakuSetting.getConfig().prismEffectMask);
+
+        Prefers.put("danmaku_prism_effect_mask", 1 << 20);
+        assertEquals(0xfff, DanmakuSetting.getPrismEffectMask());
+        DanmakuSetting.putPrismEffectMask(0);
+        assertEquals(0xfff, DanmakuSetting.getConfig().prismEffectMask);
+        DanmakuSetting.putPrismEffectMask((1 << 20) | 0x801);
+        DanmakuSetting.putPrismRandom(true);
+        assertTrue(DanmakuSetting.getConfig().prismRandom);
+        assertEquals(0x801, DanmakuSetting.getConfig().prismEffectMask);
+        DanmakuSetting.putPrismRandom(false);
+        assertFalse(DanmakuSetting.getConfig().prismRandom);
+        assertEquals(0x801, DanmakuSetting.getPrismEffectMask());
+
+        DanmakuSetting.putPrismRandom(true);
+        DanmakuSetting.resetAppearance();
+        assertFalse(DanmakuSetting.isPrismRandom());
+        assertEquals(DanmakuConfig.PRISM_ALL_EFFECTS, DanmakuSetting.getPrismEffectMask());
+    }
+
+    @Test
+    public void prismControlsFollowStrengthAndRememberTheRangeWhenHidden() throws Exception {
+        DanmakuSetting.putPrismEffectMask(0x801);
+        bindAttachedPanel();
+        var ap = binding.appearance;
+        assertFalse(ap.prismRandomSwitch.isShown());
+        assertFalse(ap.prismEffectRange.isShown());
+        ap.richStyleSwitch.performClick();
+        assertFalse(ap.prismRandomSwitch.isShown());
+        assertTrue(ap.richStyleStrengthPrism.performClick());
+        assertTrue(ap.prismRandomSwitch.isShown());
+        assertFalse(ap.prismRandomSwitch.isChecked());
+        assertFalse(ap.prismEffectRange.isShown());
+        ap.prismRandomSwitch.performClick();
+        assertTrue(player.applied.prismRandom);
+        assertPrismRange(0x801, 2);
+        ap.prismRandomSwitch.performClick();
+        assertFalse(player.applied.prismRandom);
+        assertFalse(ap.prismEffectRange.isShown());
+        ap.prismRandomSwitch.performClick();
+        assertPrismRange(0x801, 2);
+        assertTrue(ap.richStyleStrengthEnhanced.performClick());
+        assertFalse(ap.prismRandomSwitch.isShown());
+        assertFalse(ap.prismEffectRange.isShown());
+        assertTrue(ap.richStyleStrengthPrism.performClick());
+        assertTrue(ap.prismRandomSwitch.isChecked());
+        assertPrismRange(0x801, 2);
+        ap.richStyleSwitch.performClick();
+        assertFalse(ap.prismRandomSwitch.isShown());
+        assertFalse(ap.prismEffectRange.isShown());
+        assertTrue(binding.reset.performClick());
+        assertFalse(ap.prismRandomSwitch.isChecked());
+        assertFalse(player.applied.prismRandom);
+        assertEquals(0xfff, player.applied.prismEffectMask);
+    }
+
+    @Test
+    @Config(qualifiers = "zh-rCN")
+    public void prismRangeRequiresOneEffectAndAppliesOnlyOnConfirm() throws Exception {
+        String[] labels = {"极光幻彩", "星河追光", "赛博电弧", "烈焰爆燃", "Q弹波浪", "流星拖尾",
+                "水晶镭射", "超能爆发", "折扇开合", "音浪节拍", "泡泡上浮", "星环绕字"};
+        DanmakuSetting.putRichStyleEnabled(true);
+        DanmakuSetting.putRichStyleStrength(DanmakuConfig.RICH_STRENGTH_PRISM);
+        bindAttachedPanel();
+        binding.appearance.prismRandomSwitch.performClick();
+        assertPrismRange(0xfff, 12);
+        AlertDialog dialog = openPrismRange();
+        ListView list = dialog.getListView();
+        assertEquals(ListView.CHOICE_MODE_MULTIPLE, list.getChoiceMode());
+        assertEquals(labels.length, list.getCount());
+        assertEquals(12, list.getCheckedItemCount());
+        for (int i = 0; i < labels.length; i++) {
+            assertEquals(labels[i], list.getItemAtPosition(i).toString());
+            toggleEffect(list, i);
+            assertFalse(labels[i], list.isItemChecked(i));
+        }
+        var confirm = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+        assertFalse(confirm.isEnabled());
+        toggleEffect(list, 11);
+        assertTrue(confirm.isEnabled());
+        assertPrismRange(0xfff, 12);
+        assertTrue(confirm.performClick());
+        ShadowLooper.idleMainLooper();
+        assertFalse(dialog.isShowing());
+        assertPrismRange(1 << 11, 1);
+
+        dialog = openPrismRange();
+        toggleEffect(dialog.getListView(), 0);
+        assertTrue(dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick());
+        ShadowLooper.idleMainLooper();
+        assertPrismRange(0x801, 2);
+    }
+
+    @Test
+    public void prismRangeDiscardsPendingSelectionsOnCancelAndBack() throws Exception {
+        DanmakuSetting.putRichStyleEnabled(true);
+        DanmakuSetting.putRichStyleStrength(DanmakuConfig.RICH_STRENGTH_PRISM);
+        DanmakuSetting.putPrismEffectMask(1);
+        bindAttachedPanel();
+        binding.appearance.prismRandomSwitch.performClick();
+        AlertDialog dialog = openPrismRange();
+        toggleEffect(dialog.getListView(), 3);
+        assertTrue(dialog.getListView().isItemChecked(3));
+        assertTrue(dialog.getButton(AlertDialog.BUTTON_NEGATIVE).performClick());
+        ShadowLooper.idleMainLooper();
+        assertFalse(dialog.isShowing());
+        assertPrismRange(1, 1);
+
+        dialog = openPrismRange();
+        assertTrue(dialog.getListView().isItemChecked(0));
+        assertFalse(dialog.getListView().isItemChecked(3));
+        assertTrue(dialog.getButton(AlertDialog.BUTTON_NEUTRAL).performClick());
+        ShadowLooper.idleMainLooper();
+        assertTrue(dialog.isShowing());
+        assertEquals(12, dialog.getListView().getCheckedItemCount());
+        assertPrismRange(1, 1);
+        dialog.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK));
+        dialog.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK));
+        ShadowLooper.idleMainLooper();
+        assertFalse(dialog.isShowing());
+        assertPrismRange(1, 1);
+    }
+
+    private void bindAttachedPanel() throws Exception {
+        Activity host = Robolectric.buildActivity(Activity.class).setup().get();
+        host.setTheme(R.style.Theme_App);
+        player = OffsetPlayer.create(0L);
+        bindPanel(host);
+        host.setContentView(binding.getRoot());
+        ShadowLooper.idleMainLooper();
+    }
+
+    private void assertPrismRange(int mask, int count) {
+        var range = binding.appearance.prismEffectRange;
+        assertTrue(range.isShown());
+        assertEquals(range.getContext().getString(R.string.danmaku_prism_effect_range, count, 12), range.getText().toString());
+        assertEquals(mask, DanmakuSetting.getPrismEffectMask());
+        assertEquals(mask, player.applied.prismEffectMask);
+    }
+
+    private AlertDialog openPrismRange() {
+        assertTrue(binding.appearance.prismEffectRange.performClick());
+        ShadowLooper.idleMainLooper();
+        AlertDialog dialog = (AlertDialog) ShadowDialog.getLatestDialog();
+        assertNotNull(dialog);
+        assertTrue(dialog.isShowing());
+        return dialog;
+    }
+
+    private static void toggleEffect(ListView list, int index) {
+        // Rows below the viewport are not necessarily attached to the list.
+        View row = list.getAdapter().getView(index, null, list);
+        assertTrue(list.performItemClick(row, index, list.getItemIdAtPosition(index)));
+    }
+
+    @Test
+    public void richAppearanceIsIndependentAndPreservesDisabledValuesUntilReset() throws Exception {
+        player = OffsetPlayer.create(0L);
+        DanmakuSetting.putShowSpecial(false);
+        bindPanel();
+        var appearance = binding.appearance;
+        assertFalse(appearance.richStyleSwitch.isChecked());
+        assertFalse(appearance.richStyleStrengthLocal.isEnabled());
+        assertFalse(appearance.richStyleStrengthPrism.isEnabled());
+        assertEquals(View.GONE, appearance.richStylePreview.getVisibility());
+        assertFalse(appearance.richStyleStrengthLocal.isFocusable());
+        assertFalse(appearance.richStyleRatioSlider.isFocusable());
+        assertEquals(35f, appearance.richStyleRatioSlider.getValue(), 0f);
+        assertEquals(5f, appearance.richStyleRatioSlider.getStepSize(), 0f);
+        assertEquals(1, DanmakuSetting.getConfig().richStyleStrength);
+        appearance.richStyleSwitch.performClick();
+        assertTrue(player.applied.richStyleEnabled);
+        assertTrue(appearance.richStyleRatioSlider.isEnabled());
+        assertTrue(appearance.richStyleStrengthEnhanced.isEnabled());
+        assertEquals(View.VISIBLE, appearance.richStylePreview.getVisibility());
+        assertFalse(appearance.richStylePreview.isFocusable());
+        assertTrue(appearance.richStyleStrengthEnhanced.performClick());
+        assertEquals(2, player.applied.richStyleStrength);
+        assertTrue(appearance.richStyleStrengthPrism.performClick());
+        assertEquals(DanmakuConfig.RICH_STRENGTH_PRISM, player.applied.richStyleStrength);
+        assertTrue(appearance.richStyleStrengthPrism.isSelected());
+        assertFalse(appearance.richStyleStrengthEnhanced.isSelected());
+        assertFalse(player.applied.showSpecial);
+        assertEquals(35, player.applied.richStyleRatio);
+        assertTrue(appearance.richStyleRatioSlider.isFocusable());
+        for (int i = 0; i < 6; i++) {
+            int key = android.view.KeyEvent.KEYCODE_DPAD_RIGHT;
+            assertTrue(appearance.richStyleRatioSlider.onKeyDown(key, new android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, key)));
+            appearance.richStyleRatioSlider.onKeyUp(key, new android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, key));
+        }
+        assertEquals(65, player.applied.richStyleRatio);
+        assertEquals("65%", appearance.richStyleRatioValue.getText().toString());
+        appearance.richStyleSwitch.performClick();
+        assertFalse(player.applied.richStyleEnabled);
+        assertFalse(appearance.richStyleRatioSlider.isEnabled());
+        assertFalse(appearance.richStyleStrengthStatic.isFocusable());
+        assertFalse(appearance.richStyleStrengthPrism.isFocusable());
+        assertEquals(View.GONE, appearance.richStylePreview.getVisibility());
+        appearance.richStyleSwitch.performClick();
+        assertEquals(65, player.applied.richStyleRatio);
+        assertEquals(DanmakuConfig.RICH_STRENGTH_PRISM, player.applied.richStyleStrength);
+        DanmakuSetting.resetDensity();
+        DanmakuSetting.resetTiming();
+        DanmakuSetting.resetDisplay();
+        assertTrue(DanmakuSetting.getConfig().richStyleEnabled);
+        assertEquals(65, DanmakuSetting.getConfig().richStyleRatio);
+        assertTrue(binding.reset.performClick());
+        assertFalse(player.applied.richStyleEnabled);
+        assertEquals(1, player.applied.richStyleStrength);
+        assertEquals(35, player.applied.richStyleRatio);
+        assertFalse(appearance.richStyleRatioSlider.isEnabled());
+        DanmakuSetting.putRichStyleRatio(150);
+        DanmakuSetting.putRichStyleStrength(-1);
+        assertEquals(100, DanmakuSetting.getConfig().richStyleRatio);
+        assertEquals(0, DanmakuSetting.getConfig().richStyleStrength);
+    }
+
+    @Test
     public void uiResetAppliesToCurrentPageThenAllPagesOnLongPress() throws Exception {
         DanmakuSetting.putTextScale(2.5f);
         DanmakuSetting.putDurationMs(11000L);
@@ -449,6 +691,43 @@ public class DanmakuSettingTest {
         assertEquals(0f, binding.timing.timeOffsetSlider.getValue(), 1e-4f);
         assertEquals("0.0s", binding.timing.timeOffsetValue.getText().toString());
         assertEquals(DanmakuConfig.DEFAULT.showScroll, binding.display.showScrollSwitch.isChecked());
+    }
+
+    @Test
+    public void richStyleSwitchIsReachableFromColorAndStrengthRowsOnTv() throws Exception {
+        Assume.assumeTrue("Leanback-only focus contract", Util.isLeanback());
+        bindPanel();
+
+        var appearance = binding.appearance;
+        int switchId = appearance.richStyleSwitch.getId();
+        assertEquals(appearance.colorDefault.getId(), appearance.richStyleSwitch.getNextFocusUpId());
+        assertEquals(View.NO_ID, appearance.richStyleSwitch.getNextFocusDownId());
+        assertEquals(switchId, appearance.colorDefault.getNextFocusDownId());
+        assertEquals(switchId, appearance.colorColorful.getNextFocusDownId());
+        assertEquals(switchId, appearance.colorGradient.getNextFocusDownId());
+
+        appearance.richStyleSwitch.setChecked(true);
+        assertTrue(appearance.richStyleSwitch.isChecked());
+        assertEquals(appearance.richStyleStrengthLocal.getId(), appearance.richStyleSwitch.getNextFocusDownId());
+        assertEquals(switchId, appearance.richStyleStrengthStatic.getNextFocusUpId());
+        assertEquals(switchId, appearance.richStyleStrengthLocal.getNextFocusUpId());
+        assertEquals(switchId, appearance.richStyleStrengthEnhanced.getNextFocusUpId());
+
+        appearance.richStyleStrengthEnhanced.performClick();
+        assertTrue(appearance.richStyleStrengthEnhanced.isSelected());
+        assertEquals(DanmakuConfig.RICH_STRENGTH_ENHANCED, DanmakuSetting.getRichStyleStrength());
+        assertEquals(appearance.richStyleStrengthEnhanced.getId(), appearance.richStyleSwitch.getNextFocusDownId());
+        assertTrue(appearance.richStyleStrengthEnhanced.requestFocus());
+        assertTrue(appearance.richStyleStrengthEnhanced.hasFocus());
+
+        appearance.richStyleSwitch.setChecked(false);
+        assertFalse(appearance.richStyleSwitch.isChecked());
+        assertTrue(appearance.richStyleSwitch.hasFocus());
+        assertEquals(View.NO_ID, appearance.richStyleSwitch.getNextFocusDownId());
+
+        appearance.richStyleSwitch.setChecked(true);
+        assertEquals(appearance.richStyleStrengthEnhanced.getId(), appearance.richStyleSwitch.getNextFocusDownId());
+        assertEquals(switchId, appearance.colorDefault.getNextFocusDownId());
     }
 
     @Test
@@ -508,6 +787,27 @@ public class DanmakuSettingTest {
             renderToFile(root, new File(directory, "danmaku-" + flavor + "-zh-night-" + PAGE_NAMES[index] + ".png"), flavor + "/" + PAGE_NAMES[index]);
         }
 
+        assertTrue(tabs[0].performClick());
+        layout(root, width, height);
+        View controls = (View) binding.appearance.getRoot().getParent().getParent();
+        controls.scrollTo(0, binding.appearance.richStyleStrengthLabel.getTop() - Math.round(156 * density));
+        renderToFile(root, new File(directory, "danmaku-" + flavor + "-rich-off.png"), flavor + "/rich-off");
+        binding.appearance.richStyleSwitch.performClick();
+        binding.appearance.richStyleStrengthEnhanced.performClick();
+        layout(root, width, height);
+        renderToFile(root, new File(directory, "danmaku-" + flavor + "-rich-on.png"), flavor + "/rich");
+        binding.appearance.richStyleStrengthPrism.performClick();
+        layout(root, width, height);
+        assertEquals(DanmakuConfig.RICH_STRENGTH_PRISM, player.applied.richStyleStrength);
+        renderToFile(root, new File(directory, "danmaku-" + flavor + "-prism.png"), flavor + "/prism");
+        binding.appearance.prismRandomSwitch.performClick();
+        layout(root, width, height);
+        assertTrue(player.applied.prismRandom);
+        assertEquals(View.VISIBLE, binding.appearance.prismEffectRange.getVisibility());
+        renderToFile(root, new File(directory, "mix-after-" + flavor + ".png"), flavor + "/mix-after");
+        binding.appearance.prismRandomSwitch.performClick();
+        controls.scrollTo(0, 0);
+
         if (binding.appearance.fontGroup.getChildCount() >= 3) {
             assertTrue(tabs[0].performClick());
             View externalChip = binding.appearance.fontGroup.getChildAt(1);
@@ -533,7 +833,10 @@ public class DanmakuSettingTest {
     }
 
     private void bindPanel() throws Exception {
-        ContextThemeWrapper context = new ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_App);
+        bindPanel(new ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_App));
+    }
+
+    private void bindPanel(Context context) throws Exception {
         binding = DialogDanmakuSettingBinding.inflate(LayoutInflater.from(context));
         Class<?> type = Class.forName(PANEL_CLASS);
         Constructor<?> constructor = type.getDeclaredConstructor(DialogDanmakuSettingBinding.class, PlayerManager.class);
@@ -548,6 +851,7 @@ public class DanmakuSettingTest {
 
     public static final class OffsetPlayer extends PlayerManager {
         private long offset;
+        private DanmakuConfig applied;
         List<LongConsumer> listeners;
 
         private OffsetPlayer() {
@@ -593,6 +897,7 @@ public class DanmakuSettingTest {
 
         @Override
         public void setDanmakuConfig(DanmakuConfig config) {
+            applied = config;
         }
     }
 

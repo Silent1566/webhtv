@@ -182,6 +182,29 @@ public class TmdbMatchPolicyTest {
     }
 
     @Test
+    public void singleEpisodeWithMultipleQualitiesDoesNotCreateMultiEpisodeSignal() {
+        SourceEpisodeEvidence numbers = TmdbMatchPolicy.extractSourceEpisodeEvidence(
+                "同名作品", "同名作品", "", -1, List.of(List.of(1, 1, 1)), List.of(3));
+        Flag flag = new Flag("正片");
+        for (String quality : List.of("720P", "1080P", "4K")) {
+            Episode episode = new Episode();
+            episode.setName("第1集 " + quality);
+            flag.getEpisodes().add(episode);
+        }
+        Vod vod = new Vod() {
+            @Override public List<Flag> getFlags() { return List.of(flag); }
+        };
+        SourceEpisodeEvidence parsed = TmdbMatchPolicy.extractSourceEpisodeEvidence("同名作品", vod);
+
+        for (SourceEpisodeEvidence evidence : List.of(numbers, parsed)) {
+            assertEquals(1, evidence.getObservedCount());
+            assertEquals(1, evidence.getMaxEpisodeNumber());
+            assertEquals(1, evidence.getCapacityRequired());
+            assertFalse(evidence.hasSignal());
+        }
+    }
+
+    @Test
     public void extractSourceEpisodeEvidenceParsesOngoingRemarksAndContiguousSlice() {
         List<Integer> slice = new ArrayList<>();
         for (int ep = 101; ep <= 140; ep++) slice.add(ep);
@@ -268,6 +291,34 @@ public class TmdbMatchPolicyTest {
         assertEquals(80, TmdbMatchPolicy.activeBroadcastYearBonus(2025, ongoingAnime, ongoingDetail));
         assertEquals(80, TmdbMatchPolicy.activeBroadcastYearBonus(2026, ongoingAnime, ongoingDetail));
         assertEquals(0, TmdbMatchPolicy.activeBroadcastYearBonus(2025, ongoingAnime, endedOld));
+    }
+
+    @Test
+    public void sourceKindCanRejectCandidateFromSearchGenresWithoutDetail() {
+        Vod animeVod = fakeVod("作品", "国产动漫", "", 0);
+        TmdbItem cachedLive = tvItem(9, "作品", "2024", List.of(18));
+
+        assertTrue(TmdbMatchPolicy.isAutoMatchIncompatible("作品", animeVod, cachedLive, null));
+    }
+
+    @Test
+    public void multipleSourceEpisodesRejectMovieEvenWithoutDetail() {
+        TmdbItem movie = new TmdbItem(9, "movie", "同名作品", "2024", "", "", "");
+        assertTrue(TmdbMatchPolicy.isAutoMatchIncompatible("同名作品", fakeVod("同名作品", "", "", 12), movie, null));
+    }
+
+    @Test
+    public void endedAndCanceledSeriesNeedAnExplicitSeasonYearRatherThanARecentLastAirDate() {
+        TmdbItem old = tvItem(1, "同名作品", "2020", List.of(16));
+        for (String status : List.of("Ended", "Canceled", "Unknown")) {
+            JsonObject detail = tvDetail(48, status, false, List.of(16), 24, 24);
+            detail.addProperty("first_air_date", "2020-01-01");
+            detail.addProperty("last_air_date", "2026-01-01");
+            assertEquals(status, 0, TmdbMatchPolicy.activeBroadcastYearBonus(2025, old, detail));
+
+            detail.getAsJsonArray("seasons").get(1).getAsJsonObject().addProperty("air_date", "2025-01-01");
+            assertEquals(status, 120, TmdbMatchPolicy.activeBroadcastYearBonus(2025, old, detail));
+        }
     }
 
     private static com.fongmi.android.tv.bean.Vod fakeVod(String name, String typeName, String remarks, int episodeCount) {

@@ -4,6 +4,7 @@ import com.fongmi.android.tv.App;
 import com.fongmi.android.tv.service.IntroSkipService;
 import com.fongmi.android.tv.service.IntroSkipService.IntroSkipPlan;
 import com.fongmi.android.tv.service.IntroSkipService.Segment;
+import com.fongmi.android.tv.setting.IntroSkipSourcePreferences;
 import com.fongmi.android.tv.setting.Setting;
 import com.fongmi.android.tv.utils.Task;
 import com.github.catvod.crawler.SpiderDebug;
@@ -11,6 +12,7 @@ import com.github.catvod.crawler.SpiderDebug;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.WeakHashMap;
+import java.util.function.Predicate;
 
 public class IntroSkipPlayback {
 
@@ -59,9 +61,11 @@ public class IntroSkipPlayback {
 
     private final IntroSkipService service = new IntroSkipService();
     private final Set<String> skipped = new HashSet<>();
+    private final Set<String> preloadedSignatures = java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<>());
     private IntroSkipPlan plan = IntroSkipPlan.empty();
     private String loadedKey = "";
     private String loadingKey = "";
+    private long sourceRevision = -1;
     private int generation;
     private boolean loading;
     private long resumeMs;
@@ -72,6 +76,41 @@ public class IntroSkipPlayback {
     private SkipConfirmListener skipConfirmListener;
     private Runnable skipConfirmDismisser;
     private SkipNoticeListener skipNoticeListener;
+    private UndoListener undoListener;
+    private Runnable resetListener;
+
+    public interface UndoListener {
+        boolean offer(Segment segment, Runnable undo);
+    }
+
+    public void setUndoListener(UndoListener listener) {
+        undoListener = listener;
+    }
+
+    public void setResetListener(Runnable listener) {
+        resetListener = listener;
+    }
+
+    public IntroSkipPlan getPlan() {
+        return plan;
+    }
+
+    /** Consume a rules change once, without forgetting skips or the resume position for this episode. */
+    public boolean refreshSourceRules() {
+        long revision = IntroSkipSourcePreferences.revision();
+        if (sourceRevision == revision) return false;
+        boolean changed = sourceRevision >= 0;
+        sourceRevision = revision;
+        if (!changed) return false;
+        generation++;
+        loading = false;
+        loadedKey = loadingKey = "";
+        plan = IntroSkipPlan.empty();
+        if (skipConfirmDismisser != null) skipConfirmDismisser.run();
+        releaseConfirmationState();
+        if (resetListener != null) resetListener.run();
+        return true;
+    }
 
     public void reset() {
         generation++;
@@ -80,6 +119,7 @@ public class IntroSkipPlayback {
         loadingKey = "";
         plan = IntroSkipPlan.empty();
         skipped.clear();
+        if (resetListener != null) resetListener.run();
         resumeMs = 0;
         suppressOpening = false;
         suppressEnding = false;
@@ -236,6 +276,41 @@ public class IntroSkipPlayback {
         return -1;
     }
 
+    /** 预计触发「本集看完」切下一集的探测片尾时长（距文件尾），供下一集预载窗口与退让决策使用。 */
+    public long getPreloadEndingMs(long durationMs) {
+        if (!Setting.isIntroSkipEnabled() || suppressEnding || durationMs <= 0) return 0;
+        return preloadEndingMsForPlan(plan, durationMs, resumeMs, this::isKindEnabled, this::isSegmentHandled);
+    }
+
+    static long preloadEndingMsForPlan(IntroSkipPlan targetPlan, long durationMs, long resumePositionMs,
+                                       Predicate<Segment> kindEnabled, Predicate<Segment> handled) {
+        if (targetPlan == null || targetPlan.isEmpty() || durationMs <= 0) return 0;
+        for (Segment segment : targetPlan.getEndings()) {
+            long start = segment.getStartMs();
+            if (handled.test(segment) || !kindEnabled.test(segment)) continue;
+            if (resumePositionMs > 0 && start <= resumePositionMs) continue;
+            if (start > 0 && start < durationMs && endsWithFile(segment, durationMs)) return durationMs - start;
+        }
+        return 0;
+    }
+
+    /** 读取邻集已预热的自动跳片头起点（无网络 IO），供下一集偏移预载对准正片落点。 */
+    public long peekCachedOpeningMs(IntroSkipService.Query query) {
+        if (Setting.getIntroSkipMode() != Setting.INTRO_SKIP_AUTO || query == null || !query.hasLookupKey()) return 0;
+        return openingOffsetMsForPlan(service.peekCached(query), this::isKindEnabled);
+    }
+
+    static long openingOffsetMsForPlan(IntroSkipPlan targetPlan, Predicate<Segment> kindEnabled) {
+        if (targetPlan == null || targetPlan.isEmpty()) return 0;
+        for (Segment segment : targetPlan.getOpenings()) {
+            if (!kindEnabled.test(segment)) continue;
+            long start = segment.getStartMs();
+            long end = segment.getEndMs();
+            if (start <= TOLERANCE_MS && end > MIN_SKIP_DELTA_MS) return end;
+        }
+        return 0;
+    }
+
     /**
      * 去重键带上归一后的时长：折算依赖时长，而时长在 onPrepare 时还是 0、到 STATE_READY 才有值。
      * 只按身份去重会让第二次请求被跳过，计划永远停在「按时长 0 折算」的状态。重解析走的是
@@ -243,7 +318,8 @@ public class IntroSkipPlayback {
      */
     private String signature(IntroSkipService.Query query) {
         long duration = query.getDurationMs();
-        return query.cacheKey() + "@" + (duration <= 0 ? 0 : duration / DURATION_BUCKET_MS);
+        return query.cacheKey() + "@" + (duration <= 0 ? 0 : duration / DURATION_BUCKET_MS)
+                + ":" + IntroSkipSourcePreferences.revision();
     }
 
     /**
@@ -252,10 +328,20 @@ public class IntroSkipPlayback {
      */
     public void preload(IntroSkipService.Query query) {
         if (query == null || !query.hasLookupKey()) return;
-        Task.execute(() -> service.preload(query));
+        if (service.hasCachedForDuration(query)) return;
+        String sig = signature(query);
+        if (!preloadedSignatures.add(sig)) return;
+        Task.execute(() -> {
+            try {
+                service.preload(query);
+            } finally {
+                preloadedSignatures.remove(sig);
+            }
+        });
     }
 
     public void request(IntroSkipService.Query query, Runnable onLoaded) {
+        refreshSourceRules();
         if (query == null || !query.hasLookupKey()) return;
         String key = signature(query);
         if (key.equals(loadedKey) || (loading && key.equals(loadingKey))) return;
@@ -267,6 +353,7 @@ public class IntroSkipPlayback {
             IntroSkipPlan loaded = result.getPlan();
             App.post(() -> {
                 if (current != generation || !key.equals(loadingKey)) return;
+                if (refreshSourceRules()) return;
                 loading = false;
                 // 不完整的 provider 响应不能把本次 key 标成最终结果，否则同一集后续不会重试。
                 loadedKey = result.isCacheable() ? key : "";
@@ -324,7 +411,7 @@ public class IntroSkipPlayback {
             SpiderDebug.log("intro-skip", "hit kind=%s provider=%s from=%d start=%d end=%d openEnded=%s target=%d canEnd=%s duration=%d mode=%d", segment.getKind(), segment.getProvider(), position, start, segment.getEndMs(), segment.isOpenEnded(), target, canEnd, duration, mode);
             if (mode == Setting.INTRO_SKIP_AUTO) {
                 int expectedGeneration = generation;
-                if (runSkip(player, segment, target, canEnd, onEnding)) {
+                if (runSkip(player, segment, target, canEnd, onEnding, position)) {
                     if (expectedGeneration == generation) skipped.add(id);
                     return true;
                 }
@@ -372,16 +459,28 @@ public class IntroSkipPlayback {
             cancelConfirmation(segment);
             return false; // 已经放过去了，无事可做
         }
-        boolean success = runSkip(player, segment, target, canEnd, onEnding);
+        boolean success = runSkip(player, segment, target, canEnd, onEnding, -1);
         if (success && expectedGeneration == generation) completeConfirmation(segment);
         else if (!success) cancelConfirmation(segment);
         return success;
     }
 
-    private boolean runSkip(PlayerManager player, Segment segment, long target, boolean canEnd, EndingAction onEnding) {
+    private boolean runSkip(PlayerManager player, Segment segment, long target, boolean canEnd,
+                            EndingAction onEnding, long automaticOrigin) {
         boolean seeked = target > 0;
         if (player == null || player.isReleased()) return false;
-        if (seeked) player.seekTo(target);
+        if (seeked) {
+            int current = generation;
+            String trace = player.getPlaybackTraceId();
+            player.seekTo(target);
+            if (automaticOrigin >= 0 && current == generation && Setting.isIntroSkipUndo() && undoListener != null
+                    && undoListener.offer(segment, () -> {
+                        if (current != generation || player.isReleased() || !Setting.isIntroSkipUndo()
+                                || !java.util.Objects.equals(trace, player.getPlaybackTraceId())) return;
+                        // Leave the segment in skipped: returning to it must not immediately skip again.
+                        player.seekTo(automaticOrigin);
+                    })) return true;
+        }
         // 末集也算「本次已处理」：EndingAction 会自行提示无下一集，若返回 false 仍继续留在
         // 当前时间点，下一次进度回调会不断重复触发同一个动作。
         boolean endingAttempted = !seeked && canEnd && onEnding != null;

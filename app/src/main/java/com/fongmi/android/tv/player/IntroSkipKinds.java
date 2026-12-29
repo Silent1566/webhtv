@@ -44,7 +44,11 @@ public final class IntroSkipKinds {
 
     public static String name(Segment segment) {
         if (segment == null) return "";
-        switch (segment.getKind()) {
+        return nameOf(segment.getKind());
+    }
+
+    public static String nameOf(Segment.Kind kind) {
+        switch (kind) {
             case RECAP: return ResUtil.getString(R.string.intro_skip_kind_recap);
             case INTRO: return ResUtil.getString(R.string.intro_skip_kind_intro);
             case OUTRO: return ResUtil.getString(R.string.intro_skip_kind_outro);

@@ -3,12 +3,17 @@ package com.fongmi.android.tv.ui.activity;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
+import com.fongmi.android.tv.bean.TmdbItem;
+import com.google.gson.JsonObject;
+
 import org.junit.Test;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.Supplier;
 
 /**
  * 锁定 TMDB 详情加载的两项性能契约（不涉及判定阈值）：
@@ -21,6 +26,26 @@ public class TmdbDetailDisambiguationPerfSourceTest {
 
     private static final Path SOURCE =
             Paths.get("src/main/java/com/fongmi/android/tv/ui/activity/TmdbDetailActivity.java");
+
+    @Test
+    public void requestBudgetIncludesFailuresAndIsLocalToOneLoad() {
+        var requests = new TmdbDetailActivity.MatchDetailRequests();
+        var failed = new CompletableFuture<JsonObject>();
+        failed.completeExceptionally(new java.io.IOException("unavailable"));
+        Supplier<java.util.concurrent.Future<JsonObject>> success = () -> CompletableFuture.completedFuture(new JsonObject());
+        TmdbItem series = new TmdbItem(1, "tv", "同名", "", "", "", "");
+        org.junit.Assert.assertSame(failed, requests.request(series, () -> failed));
+        org.junit.Assert.assertSame(failed, requests.request(new TmdbItem(1, "TV", "译名", "", "", "", ""), success));
+        TmdbItem movie = new TmdbItem(1, "movie", "同名", "", "", "", "");
+        var hit = requests.request(movie, success);
+        org.junit.Assert.assertNotSame(failed, hit);
+        for (int id = 2; id <= 5; id++) {
+            org.junit.Assert.assertNotNull(requests.request(new TmdbItem(id, "tv", "同名", "", "", "", ""), success));
+        }
+        org.junit.Assert.assertNull(requests.request(new TmdbItem(6, "tv", "同名", "", "", "", ""), success));
+        org.junit.Assert.assertSame(hit, requests.request(movie, success));
+        org.junit.Assert.assertNotSame(hit, new TmdbDetailActivity.MatchDetailRequests().request(movie, success));
+    }
 
     @Test
     public void disambiguationFetchesLiteDetailsConcurrentlyAndUpgradesOnlyTheWinner() throws Exception {
@@ -40,14 +65,20 @@ public class TmdbDetailDisambiguationPerfSourceTest {
         String strict = methodBody(source, "private TmdbBundle chooseTmdbBundle(");
         assertFalse("chooseTmdbBundle must exist", strict.isEmpty());
         assertFalse("strict disambiguation must not fetch full details per candidate", strict.contains("loadTmdbBundle("));
-        assertTrue(strict.contains("fetchDisambiguationDetails(candidates, count)"));
-        assertTrue(strict.contains("loadDisambiguationWinner(best.item)"));
+        assertTrue(strict.contains("fetchDisambiguationDetails(candidates, count, requests)"));
+        assertTrue(strict.contains("loadDisambiguationWinner(best.item, keyword, sourceVod)"));
 
         String smart = methodBody(source, "private TmdbBundle chooseSmartTmdbBundle(");
         assertFalse("chooseSmartTmdbBundle must exist", smart.isEmpty());
         assertFalse("smart disambiguation must not fetch full details per candidate", smart.contains("loadTmdbBundle("));
-        assertTrue(smart.contains("fetchDisambiguationDetails(candidates, count)"));
-        assertTrue(smart.contains("loadDisambiguationWinner(best.item)"));
+        assertTrue(smart.contains("fetchDisambiguationDetails(candidates, count, requests)"));
+        String complete = methodBody(source, "private void completeTmdbLoad(");
+        assertTrue(complete.contains("chooseTmdbBundle(result.searchItems(), query, finalVod, requests)"));
+        assertTrue(complete.contains("chooseTmdbBundle(split.items(), split.query(), finalVod, requests)"));
+        String season = methodBody(source, "private boolean tmdbSeasonYearMatches(");
+        assertFalse(season.contains("tmdbService.detail("));
+        assertTrue(fetch.contains("requests.") && fetch.contains("Task.largeExecutor()"));
+        assertTrue(smart.contains("loadDisambiguationWinner(best.item, keyword, sourceVod)"));
 
         String upgrade = methodBody(source, "private TmdbBundle loadDisambiguationWinner(");
         assertFalse("winner upgrade helper must exist", upgrade.isEmpty());

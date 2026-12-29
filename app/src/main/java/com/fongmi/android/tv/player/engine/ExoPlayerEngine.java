@@ -33,6 +33,7 @@ import com.fongmi.android.tv.player.exo.ExoAudioOutputState;
 import com.fongmi.android.tv.player.exo.ExoAudioSpeedTransition;
 import com.fongmi.android.tv.player.exo.ExoSpeedAudioRenderer;
 import com.fongmi.android.tv.player.exo.ExoDecoderRuntimeProfiles;
+import com.fongmi.android.tv.player.DolbyVisionFormatLabel;
 import com.fongmi.android.tv.player.exo.ExoDecoderRuntimeSession;
 import com.fongmi.android.tv.player.exo.ExoCompressedAudioDirectPolicy;
 import com.fongmi.android.tv.player.exo.ExoDolbyVisionPlaybackState;
@@ -127,6 +128,14 @@ public class ExoPlayerEngine implements PlayerEngine {
         @Override
         public void onRenderedFirstFrame() {
             firstFrameRendered = true;
+            if (SpiderDebug.isEnabled()) {
+                var dv = dolbyVisionPlaybackState.snapshot();
+                if (dv.sourceFormat() != null) {
+                    SpiderDebug.log("exo-dv", "first frame: %s",
+                            DolbyVisionFormatLabel.codecText(
+                                    getVideoPlaybackDetails(), dv.dualLayerJoined(), dv.rpuElType()));
+                }
+            }
             recordDecoderRuntimeFirstFrame();
             tunnelingWatchdog.onFirstFrame();
             App.removeCallbacks(tunnelingWatchdogRunnable);
@@ -446,6 +455,10 @@ public class ExoPlayerEngine implements PlayerEngine {
         return offsetPreloader != null && offsetPreloader.peekMatching(targetKey) != null;
     }
 
+    public long peekOffsetPreloadDurationMs(@androidx.annotation.Nullable String mediaId) {
+        return offsetPreloader == null ? C.TIME_UNSET : offsetPreloader.peekDurationMs(mediaId);
+    }
+
     @androidx.annotation.Nullable
     public ExoOffsetPreloader.Slot activateOffsetPreloadedVod(
             String targetKey,
@@ -495,6 +508,7 @@ public class ExoPlayerEngine implements PlayerEngine {
         SpiderDebug.log("exo-next-episode",
                 "actor=offset-preload phase=activated startMs=%d preloadedStartMs=%d bufferedMs=%d ready=%s loopback=%s",
                 position, slot.startPositionMs(), slot.bufferedMs(), slot.isReady(), slot.fromLoopback());
+        offsetPreloader.armHandoffFastStart(slot);
         player.setMediaSource(slot.mediaSource(), position);
         preCache.start(player, slot.mediaSource().getMediaItem(), nextSpec.getPlaybackTraceId(),
                 nextSpec.getPlaybackRoute(), null);
@@ -1294,7 +1308,8 @@ public class ExoPlayerEngine implements PlayerEngine {
         ExoDolbyVisionPlaybackState.Snapshot fallback =
                 dolbyVisionPlaybackState.snapshot();
         boolean transformed = fallback.hdr10FallbackActive()
-                || fallback.p81ConversionActive();
+                || fallback.p81ConversionActive()
+                || fallback.nativePassthroughActive();
         Format selected = TrackUtil.explicitlySelectedFormat(
                 getCurrentTracks(), C.TRACK_TYPE_VIDEO);
         Format runtime = currentAnalyticsSession

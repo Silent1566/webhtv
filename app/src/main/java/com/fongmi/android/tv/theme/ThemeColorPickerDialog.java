@@ -1,13 +1,21 @@
 package com.fongmi.android.tv.theme;
 
 import android.content.Context;
+import android.graphics.Rect;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.InsetDrawable;
 import android.text.InputType;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
+import android.view.inputmethod.EditorInfo;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
 
@@ -68,15 +76,18 @@ public final class ThemeColorPickerDialog {
 
         EditText hexInput = new EditText(context);
         hexInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        hexInput.setImeOptions(EditorInfo.IME_ACTION_DONE);
         hexInput.setSingleLine(true);
         hexInput.setHint(R.string.theme_editor_hex_hint);
         hexInput.setTextColor(tokens.colorOnSurface());
         hexInput.setHintTextColor(tokens.colorOnSurfaceVariant());
         hexInput.setBackgroundTintList(android.content.res.ColorStateList.valueOf(tokens.colorPrimary()));
+        hexInput.setMinimumHeight(dp(context, 44));
         root.addView(hexInput);
 
         TextView error = new TextView(context);
         error.setTextColor(ThemeEditorUi.readable(tokens.colorError(), tokens.colorSurface()));
+        error.setVisibility(View.GONE);
         root.addView(error);
 
         Button useHex = new Button(context);
@@ -86,7 +97,32 @@ public final class ThemeColorPickerDialog {
         useHex.setBackground(outlinedPill(context, tokens));
         int pillPadding = dp(context, 10);
         useHex.setPadding(pillPadding, pillPadding, pillPadding, pillPadding);
-        root.addView(useHex);
+        LinearLayout.LayoutParams applyParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        applyParams.topMargin = dp(context, 8);
+        root.addView(useHex, applyParams);
+
+        ScrollView scroll = new ScrollView(context);
+        scroll.setTag("webhtv:ignore");
+        scroll.setFillViewport(true);
+        scroll.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
+        scroll.addView(root, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        Runnable revealHexSection = () -> scroll.post(() -> {
+            if (!hexInput.hasFocus()) return;
+            int groupTop = hexLabel.getTop();
+            int groupBottom = useHex.getBottom();
+            if (scroll.getHeight() > 0 && groupBottom - groupTop <= scroll.getHeight()) {
+                root.requestRectangleOnScreen(new Rect(0, groupTop, root.getWidth(), groupBottom), true);
+            } else {
+                hexInput.requestRectangleOnScreen(new Rect(0, 0, hexInput.getWidth(), hexInput.getHeight()), true);
+            }
+        });
+        hexInput.setOnFocusChangeListener((view, hasFocus) -> {
+            if (hasFocus) revealHexSection.run();
+        });
+        scroll.addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+            if (bottom - top != oldBottom - oldTop && hexInput.hasFocus()) revealHexSection.run();
+        });
 
         java.util.function.IntConsumer showColor = color -> {
             GradientDrawable shape = new GradientDrawable();
@@ -95,6 +131,7 @@ public final class ThemeColorPickerDialog {
             swatch.setBackground(shape);
             hexInput.setText(toHex(color));
             error.setText("");
+            error.setVisibility(View.GONE);
         };
         // Integer HSV sliders are deliberately approximate. Only an actual slider edit
         // may quantize a color; opening or confirming an exact HEX must stay lossless.
@@ -123,6 +160,8 @@ public final class ThemeColorPickerDialog {
             String normalized = ThemeProfileValidator.normalizeColor(hexInput.getText().toString());
             if (normalized == null) {
                 error.setText(R.string.theme_editor_hex_invalid);
+                error.setVisibility(View.VISIBLE);
+                revealHexSection.run();
                 return;
             }
             int exact = ThemeProfileValidator.parseColor(normalized, 0xFF000000);
@@ -133,18 +172,32 @@ public final class ThemeColorPickerDialog {
             brightness.setProgress(Math.round(parsed[2] * 100f));
             showColor.accept(exact);
         });
+        hexInput.setOnEditorActionListener((view, actionId, event) -> {
+            if (actionId == EditorInfo.IME_ACTION_DONE || actionId == EditorInfo.IME_ACTION_GO) {
+                useHex.performClick();
+                return true;
+            }
+            return false;
+        });
 
         showColor.accept(start);
         AlertDialog dialog = new WebHtvAlertDialogBuilder(context)
                 .setTitle(title)
-                .setView(root)
+                .setView(scroll)
                 .setPositiveButton(R.string.theme_editor_confirm, null)
                 .setNegativeButton(R.string.theme_editor_cancel, null)
                 .create();
         // Validate before dismissing so an invalid hex never closes the picker.
         dialog.setOnShowListener(ignored -> {
-            if (dialog.getWindow() != null) {
-                dialog.getWindow().setBackgroundDrawable(ThemeEditorUi.shape(context, tokens.colorSurface(), 0, 0, 20));
+            Window window = dialog.getWindow();
+            if (window != null) {
+                int inset = dp(context, 16);
+                Drawable bg = new InsetDrawable(ThemeEditorUi.shape(context, tokens.colorSurface(), 0, 0, 20), inset, inset, inset, inset);
+                window.setBackgroundDrawable(bg);
+                window.getDecorView().setPadding(inset, inset, inset, inset);
+                WindowManager.LayoutParams lp = window.getAttributes();
+                int stateMode = lp.softInputMode & WindowManager.LayoutParams.SOFT_INPUT_MASK_STATE;
+                window.setSoftInputMode(stateMode | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
             }
             TextView dialogTitle = dialog.findViewById(androidx.appcompat.R.id.alertTitle);
             if (dialogTitle != null) dialogTitle.setTextColor(tokens.colorOnSurface());
@@ -154,6 +207,8 @@ public final class ThemeColorPickerDialog {
                 String normalized = ThemeProfileValidator.normalizeColor(hexInput.getText().toString());
                 if (normalized == null) {
                     error.setText(R.string.theme_editor_hex_invalid);
+                    error.setVisibility(View.VISIBLE);
+                    revealHexSection.run();
                     return;
                 }
                 listener.onColorPicked(normalized);

@@ -344,6 +344,19 @@ public class DetailMetadataSessionTest {
         assertTrue("Legacy consumers should not queue hidden photo work", work.tasks.isEmpty());
     }
 
+    @Test public void policyRefreshClearsExistingOverlayBeforePublishingNewResult() {
+        session.bind(ONE, QUERY, data("Raw"), null);
+        work.next(); ui.drain();
+        assertEquals("Resolved 7", last().title());
+        session.refresh(); work.next();
+        repository.pin(ONE, new Identity(Source.DOUBAN, MediaType.MOVIE, "9"));
+        session.refreshPolicy();
+        ui.drain();
+        assertNull(last());
+        work.next(); ui.drain();
+        assertEquals("Resolved 9", last().title());
+    }
+
     @Test public void matchButtonsKeepDpadFocusWithoutConsumingFirstTouch() {
         android.content.Context app = org.robolectric.RuntimeEnvironment.getApplication();
         com.github.catvod.Init.set(app);

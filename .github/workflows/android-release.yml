@@ -71,6 +71,7 @@ jobs:
       title: ${{ steps.meta.outputs.title }}
       version_name: ${{ steps.meta.outputs.version_name }}
       version_code: ${{ steps.meta.outputs.version_code }}
+      database_version: ${{ steps.room.outputs.database_version }}
       short_sha: ${{ steps.meta.outputs.short_sha }}
       channel: ${{ steps.meta.outputs.channel }}
       apk_suffix: ${{ steps.meta.outputs.apk_suffix }}
@@ -80,6 +81,12 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+
+      - name: Check Room compatibility with both release channels
+        id: room
+        run: |
+          python3 -m unittest discover -s scripts/tests -p 'test_release_room_schema.py'
+          python3 scripts/check_release_room_schema.py >> "$GITHUB_OUTPUT"
 
       - name: Resolve release tag
         id: meta
@@ -181,6 +188,9 @@ jobs:
           ./gradlew \
             :app:testMobileArm64_v8aDebugUnitTest \
             --tests 'com.fongmi.android.tv.player.danmaku.*' \
+            --tests 'com.fongmi.android.tv.bean.UpdateDatabaseTest' \
+            --tests 'com.fongmi.android.tv.bean.UpdateOrderingTest' \
+            --tests 'com.fongmi.android.tv.db.StableRoom51CompatibilityTest' \
             --tests 'com.fongmi.android.tv.UpdateChannelTest' \
             --tests 'com.fongmi.android.tv.UpdaterFutureTest' \
             --tests 'com.fongmi.android.tv.utils.GithubTest' \
@@ -193,6 +203,9 @@ jobs:
             :app:testLeanbackArm64_v8aDebugUnitTest \
             --tests 'com.fongmi.android.tv.ui.dialog.UpdateDialogLayoutTest' \
             --no-daemon
+
+      - name: Verify Room generated the checked-in schema
+        run: git diff --exit-code -- app/schemas/com.fongmi.android.tv.db.AppDatabase
 
   build:
     name: Build ${{ matrix.variant }} APK
@@ -455,6 +468,7 @@ jobs:
                   "desc": f"{tag} - ${{ needs.meta.outputs.short_sha }}",
                   "channel": "${{ needs.meta.outputs.channel }}",
                   "code": int("${{ needs.meta.outputs.version_code }}"),
+                  "databaseVersion": int("${{ needs.meta.outputs.database_version }}"),
                   "apk": f"{release_download_base}/{base}.apk",
                   "size": len(content),
                   "sha256": hashlib.sha256(content).hexdigest(),

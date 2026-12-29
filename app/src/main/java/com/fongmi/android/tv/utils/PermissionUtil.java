@@ -45,7 +45,12 @@ public class PermissionUtil {
     }
 
     private static boolean shouldRequestFileManager() {
-        return Setting.hasFileManager() && App.get().getApplicationInfo().targetSdkVersion >= Build.VERSION_CODES.R;
+        return App.get().getApplicationInfo().targetSdkVersion >= Build.VERSION_CODES.R
+                && shouldRequestFileManager(Build.VERSION.SDK_INT, Setting.hasFileManager());
+    }
+
+    public static boolean shouldRequestFileManager(int sdkInt, boolean managerAvailable) {
+        return sdkInt >= Build.VERSION_CODES.R && managerAvailable;
     }
 
     private static boolean hasFileAccess(Consumer<Boolean> callback) {

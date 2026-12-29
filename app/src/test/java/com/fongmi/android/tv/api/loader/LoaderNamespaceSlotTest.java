@@ -9,16 +9,16 @@ import static org.junit.Assert.assertTrue;
 
 import com.fongmi.android.tv.bean.Site;
 import com.github.catvod.crawler.Spider;
-import com.github.catvod.utils.Util;
 
 import org.junit.Test;
 
-import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.util.Map;
+import java.util.List;
+
+import dalvik.system.DexClassLoader;
 
 /**
  * 锁定桥接解析的缓存隔离：桥接出来的 Site 必须带着 configKey 作为命名空间进 loader 槽位，
@@ -33,8 +33,6 @@ public class LoaderNamespaceSlotTest {
 
     @Test
     public void sameSiteKeyUnderDifferentConfigKeysHitsIndependentLoaderSlots() throws Exception {
-        JarLoader loader = new JarLoader();
-        Map<String, Spider> spiders = map(loader, "spiders");
         String jar = "";
 
         // 三条配置里的同名 siteKey：命名空间取自真实 Site（桥接时由 VodSiteCatalog 打上 configKey）。
@@ -45,10 +43,19 @@ public class LoaderNamespaceSlotTest {
         Spider alpha = new Spider() {};
         Spider beta = new Spider() {};
 
-        // 三个实例分别占住「激活配置（空命名空间）」与两条桥接配置的槽位。
-        spiders.put(Util.md5(jar) + BaseLoader.slot(activeSite.getNamespace(), activeSite.getKey()), active);
-        spiders.put(Util.md5(jar) + BaseLoader.slot(alphaSite.getNamespace(), alphaSite.getKey()), alpha);
-        spiders.put(Util.md5(jar) + BaseLoader.slot(betaSite.getNamespace(), betaSite.getKey()), beta);
+        // 只替换 Dex 和实例工厂；三个站点的 api/ext/jar 完全相同，只靠命名空间隔离。
+        var instances = List.of(active, alpha, beta).iterator();
+        JarLoader loader = new JarLoader() {
+            @Override
+            protected Spider createSpiderInstance(DexClassLoader dex, String key, String api, String ext) {
+                return instances.next();
+            }
+        };
+        assertTrue(loader.publishSharedForTest(loader.currentClearEpoch(), JarLoader.md5String(jar),
+                new DexClassLoader("", "", null, null) {}));
+        loader.getSpider(activeSite.getKey(), "csp_Demo", "", jar);
+        loader.getSpider(alphaSite.getNamespace(), alphaSite.getKey(), "csp_Demo", "", jar);
+        loader.getSpider(betaSite.getNamespace(), betaSite.getKey(), "csp_Demo", "", jar);
 
         assertSame("空命名空间必须仍然命中原来的键（激活配置路径逐字节不变）",
                 active, loader.getSpider(activeSite.getNamespace(), activeSite.getKey(), "csp_Demo", "", jar));
@@ -110,16 +117,6 @@ public class LoaderNamespaceSlotTest {
         site.setKey(key);
         site.setNamespace(namespace);
         return site;
-    }
-
-    @SuppressWarnings("unchecked")
-    private static Map<String, Spider> map(JarLoader loader, String name) throws Exception {
-        Field field = JarLoader.class.getDeclaredField(name);
-        field.setAccessible(true);
-        SpiderRegistry registry = (SpiderRegistry) field.get(loader);
-        Field spiders = SpiderRegistry.class.getDeclaredField("spiders");
-        spiders.setAccessible(true);
-        return (Map<String, Spider>) spiders.get(registry);
     }
 
     private static String read(String relative) {

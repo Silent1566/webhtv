@@ -31,6 +31,7 @@ import com.fongmi.android.tv.db.dao.PlaybackDeleteTombstoneDao;
 import com.fongmi.android.tv.db.dao.SiteDao;
 import com.fongmi.android.tv.db.dao.TrackDao;
 import com.fongmi.android.tv.db.dao.TmdbSeasonProgressDao;
+import com.fongmi.android.tv.setting.Setting;
 import com.fongmi.android.tv.utils.AppBackup;
 import com.fongmi.android.tv.utils.Notify;
 import com.fongmi.android.tv.utils.Task;
@@ -51,8 +52,8 @@ public abstract class AppDatabase extends RoomDatabase {
 
     public abstract HistoryDeletionEventDao getHistoryDeletionEventDao();
 
-    // Version 50 adds WebDAV sync metadata without replacing the established dev1 schema.
-    public static final int VERSION = 50;
+    // Version 51 keeps a VOD resume snapshot on the favorite itself.
+    public static final int VERSION = 51;
     public static final String NAME = "tv";
     public static final String SYMBOL = "@@@";
     private static final int BACKUP_KEEP_COUNT = 7;
@@ -101,6 +102,13 @@ public abstract class AppDatabase extends RoomDatabase {
     }
 
     private static void backup(com.fongmi.android.tv.impl.Callback callback, AppBackup.Progress progress, boolean automatic) {
+        com.fongmi.android.tv.impl.Callback targetCallback = callback != null ? callback : new com.fongmi.android.tv.impl.Callback();
+        if (!Setting.hasFileAccess()) {
+            SpiderDebug.log("backup", "local create skipped reason=no-file-access");
+            if (automatic) finishAutoBackup();
+            App.post(targetCallback::error);
+            return;
+        }
         Task.execute(() -> {
             try {
                 synchronized (BACKUP_LOCK) {
@@ -110,14 +118,14 @@ public abstract class AppDatabase extends RoomDatabase {
                         File target = new File(Path.tv(), AppBackup.fileName(result.hasWarning()));
                         publishBackup(temporary, target);
                         App.post(() -> {
-                            callback.success();
+                            targetCallback.success();
                             if (result.hasWarning()) Notify.show(result.warning);
                         });
                         cleanOld();
                     } catch (Exception e) {
                         SpiderDebug.log("backup", "local create failed error=%s", e.getMessage());
                         SpiderDebug.log("backup", e);
-                        App.post(callback::error);
+                        App.post(targetCallback::error);
                     } finally {
                         Path.clear(temporary);
                     }
@@ -137,9 +145,7 @@ public abstract class AppDatabase extends RoomDatabase {
     }
 
     static void publishBackup(File temporary, File target) throws IOException {
-        if (temporary.renameTo(target)) return;
-        if (target.exists() && !target.delete()) throw new IOException("Unable to replace backup: " + target.getAbsolutePath());
-        if (!temporary.renameTo(target)) throw new IOException("Unable to publish backup: " + target.getAbsolutePath());
+        AppBackup.publishFile(temporary, target);
     }
 
     public static void restore(File file, com.fongmi.android.tv.impl.Callback callback) {
@@ -206,6 +212,7 @@ public abstract class AppDatabase extends RoomDatabase {
                 .addMigrations(Migrations.MIGRATION_47_48)
                 .addMigrations(Migrations.MIGRATION_48_49)
                 .addMigrations(Migrations.MIGRATION_49_50)
+                .addMigrations(Migrations.MIGRATION_50_51)
                 .openHelperFactory(new IntegrityRecoveringOpenHelperFactory(new FrameworkSQLiteOpenHelperFactory()))
                 .allowMainThreadQueries().build();
     }

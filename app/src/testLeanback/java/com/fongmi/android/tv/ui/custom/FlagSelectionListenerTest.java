@@ -91,13 +91,15 @@ public class FlagSelectionListenerTest {
     @Test
     public void synchronousFocusAndEpisodeRefreshReproduceReportedException() {
         setComputingLayout(true);
-        IllegalStateException focusError = assertThrows(IllegalStateException.class,
-                () -> adapter.setNextFocusDown(R.id.array));
-        assertTrue(focusError.getMessage().contains("computing a layout or scrolling"));
-        // Local FlagAdapter.toggle deliberately stays notify-free during layout (cb21feb422),
-        // so only the focus refresh still asserts. The listener must still defer the whole
-        // route switch, because that refresh runs inside the selection dispatch.
+        IllegalStateException directNotifyError = assertThrows(IllegalStateException.class,
+                () -> adapter.notifyDataSetChanged());
+        assertTrue(directNotifyError.getMessage().contains("computing a layout or scrolling"));
+        // FlagAdapter now updates attached focus IDs and episode selection without notifyDataSetChanged().
+        adapter.setNextFocusDown(R.id.array);
+        assertEquals(R.id.array, grid.getChildAt(0).findViewById(R.id.text).getNextFocusDownId());
         adapter.toggle(flags.get(1).getEpisodes().get(0));
+        adapter.toggle(flags.get(0).getEpisodes().get(0));
+        assertTrue(flags.get(0).getEpisodes().get(0).isSelected());
     }
 
     @Test

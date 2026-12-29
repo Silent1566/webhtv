@@ -279,20 +279,17 @@
         tools:text="王林是一个普通的少年……"
         tools:visibility="visible" />
 
-    <HorizontalScrollView
-        android:id="@+id/tmdbActionsScroll"
+    <FrameLayout
+        android:id="@+id/tmdbActionsContainer"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:fillViewport="false"
-        android:overScrollMode="never"
         android:paddingStart="16dp"
         android:paddingTop="14dp"
-        android:paddingEnd="16dp"
-        android:scrollbars="none">
+        android:paddingEnd="16dp">
 
         <androidx.appcompat.widget.LinearLayoutCompat
             android:id="@+id/tmdbActions"
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="horizontal">
 
@@ -351,7 +348,7 @@
                 android:layout_height="40dp"
                 android:layout_marginStart="10dp"
                 android:minWidth="60dp"
-                android:text="@string/detail_tmdb_rematch"
+                android:text="@string/metadata_match_action"
                 android:textAllCaps="false"
                 android:textColor="@color/tmdb_action_button_text"
                 android:textSize="13sp"
@@ -378,9 +375,25 @@
                 app:strokeWidth="1dp"
                 tools:text="浅色" />
 
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/tmdbMore"
+                style="?attr/materialButtonOutlinedStyle"
+                android:layout_width="wrap_content"
+                android:layout_height="48dp"
+                android:layout_marginStart="8dp"
+                android:text="@string/player_audio_more"
+                android:textAllCaps="false"
+                android:textColor="@color/tmdb_action_button_text"
+                android:textSize="13sp"
+                android:visibility="gone"
+                app:backgroundTint="@color/tmdb_action_button_bg"
+                app:cornerRadius="20dp"
+                app:strokeColor="@color/tmdb_action_button_stroke"
+                app:strokeWidth="1dp" />
+
         </androidx.appcompat.widget.LinearLayoutCompat>
 
-    </HorizontalScrollView>
+    </FrameLayout>
 
     <!-- 站源/线路/选集容器（移到演员上方） -->
     <androidx.appcompat.widget.LinearLayoutCompat

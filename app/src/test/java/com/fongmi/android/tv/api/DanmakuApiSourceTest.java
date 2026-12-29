@@ -41,6 +41,19 @@ public class DanmakuApiSourceTest {
         assertTrue("manual keyword must precede resolver titles", manual < titles);
     }
 
+    @Test
+    public void autoSearchResolvesTitlesOnBackgroundExecutor() throws Exception {
+        Path sourcePath = findMainJavaPath().resolve(Path.of("com", "fongmi", "android", "tv", "api", "DanmakuApi.java"));
+        String source = new String(Files.readAllBytes(sourcePath), StandardCharsets.UTF_8);
+        int method = source.indexOf("public static OwnedSearch searchOwned(MediaTitleRequest request");
+        int end = source.indexOf("private static boolean containsTitle", method);
+        String search = source.substring(method, end);
+        int task = search.indexOf("Task.submitLarge(() ->");
+        int titles = search.indexOf("resolver.queryTitles(request, 3)");
+
+        assertTrue("auto danmaku title resolution must run in a background task", task >= 0 && task < titles);
+    }
+
     private static Path findMainJavaPath() {
         Path moduleRelative = Path.of("src", "main", "java");
         if (Files.exists(moduleRelative)) return moduleRelative;

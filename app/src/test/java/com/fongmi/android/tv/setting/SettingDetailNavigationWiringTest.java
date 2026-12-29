@@ -120,11 +120,13 @@ public class SettingDetailNavigationWiringTest {
             for (String removed : new String[]{"metadataDouban", "metadataBangumi", "metadataImdb"})
                 assertFalse("Obsolete source row: " + removed, layout.contains("@+id/" + removed));
             int previous = -1;
-            for (String row : new String[]{"metadataEnabled", "metadataFieldRules", "metadataWikidata", "metadataTerms", "tmdbSource"}) {
+            for (String row : new String[]{"metadataEnabled", "metadataFieldRules", "metadataWikidata", "metadataTerms", "tmdbSource", "omdbApiKey", "mdblistApiKey", "tmdbMatchMode"}) {
                 int position = layout.indexOf("@+id/" + row + "\"");
                 assertTrue("Incorrect settings order: " + row, position > previous);
                 previous = position;
             }
+            assertTrue(layout.contains("@string/setting_omdb_api_key"));
+            assertTrue(layout.contains("@string/setting_mdblist_api_key"));
             assertTrue(layout.contains("@+id/metadataPrivacyHint"));
             assertTrue(layout.contains("@+id/tmdbSource"));
             assertTrue(layout.contains("@+id/tmdbMatchMode"));
@@ -133,7 +135,7 @@ public class SettingDetailNavigationWiringTest {
 
         var tvDocument = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(
                 root.resolve(Path.of("src", "leanback", "res", "layout", "activity_setting_tmdb.xml")).toFile());
-        String[] focusOrder = {"metadataEnabled", "metadataFieldRules", "metadataWikidata", "metadataTerms", "tmdbSource", "tmdbMatchMode", "historyAggregation"};
+        String[] focusOrder = {"metadataEnabled", "metadataFieldRules", "metadataWikidata", "metadataTerms", "tmdbSource", "omdbApiKey", "mdblistApiKey", "tmdbMatchMode", "historyAggregation"};
         for (int i = 0; i < focusOrder.length; i++) {
             Element row = element(tvDocument, focusOrder[i]);
             assertEquals(focusOrder[i], "true", row.getAttribute("android:focusable"));

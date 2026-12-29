@@ -105,8 +105,14 @@ public class PlaybackOwnershipSourceTest {
         int cancelMethod = viewModel.indexOf("public void cancelPlayerContent()");
         assertTrue("SiteViewModel must expose a player-content cancellation hook", cancelMethod > 0);
         String cancelBody = viewModel.substring(cancelMethod, viewModel.indexOf("\n    }", cancelMethod));
+        int resetMethod = viewModel.indexOf("private int resetPlayerTaskLocked()");
+        assertTrue("SiteViewModel must expose resetPlayerTaskLocked()", resetMethod > 0);
+        String resetBody = viewModel.substring(resetMethod, viewModel.indexOf("\n    }", resetMethod));
         assertTrue("cancellation must invalidate the pending playback controller request",
-                cancelBody.contains("playback.invalidate();") && cancelBody.contains("cancelPlayerFuture();"));
+                cancelBody.contains("resetPlayerTaskLocked();")
+                        && resetBody.contains("playback.invalidate();")
+                        && resetBody.contains("futures.remove(TaskType.PLAYER)")
+                        && resetBody.contains("future.cancel(true)"));
         assertTrue("cancellation must clear stale LiveData",
                 cancelBody.contains("player.setValue(null);"));
         assertTrue("playback controller must reject stale deliveries after invalidation",

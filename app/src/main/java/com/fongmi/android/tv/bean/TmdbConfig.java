@@ -57,6 +57,8 @@ public class TmdbConfig {
     private String accessToken;
     @SerializedName(value = "omdbApiKey", alternate = {"omdbKey", "imdbApiKey"})
     private String omdbApiKey;
+    @SerializedName(value = "mdblistApiKey", alternate = {"mdblistKey"})
+    private String mdblistApiKey;
     @SerializedName("language")
     private String language;
     /**
@@ -170,6 +172,7 @@ public class TmdbConfig {
         accessToken = trimOr(accessToken, "");
         if (!TextUtils.isEmpty(accessToken) && accessToken.equals(apiKey) && !isAccessToken(accessToken)) accessToken = "";
         omdbApiKey = trimOr(omdbApiKey, "");
+        mdblistApiKey = trimOr(mdblistApiKey, "");
         language = trimOr(language, DEFAULT_LANGUAGE);
         backdropBase = normalizeImageInput(trimOr(backdropBase, ""));
         if (TmdbProxy.isImageWrapper(imageBase)) imageBase = TmdbProxy.imageWrapperBase(imageBase, "w342");
@@ -274,6 +277,18 @@ public class TmdbConfig {
 
     public String getOmdbApiKey() {
         return omdbApiKey;
+    }
+
+    public void setOmdbApiKey(String value) {
+        omdbApiKey = trimOr(value, "");
+    }
+
+    public String getMdblistApiKey() {
+        return mdblistApiKey;
+    }
+
+    public void setMdblistApiKey(String value) {
+        mdblistApiKey = trimOr(value, "");
     }
 
     public String getLanguage() {
@@ -403,6 +418,11 @@ public class TmdbConfig {
     public String toJson() {
         TmdbConfig persistable = copy();
         if (persistable.isTransientSubscriptionCredential()) {
+            String transientKey = trimOr(persistable.apiKey, "");
+            if (!TextUtils.isEmpty(transientKey)) {
+                if (transientKey.equals(trimOr(persistable.omdbApiKey, ""))) persistable.omdbApiKey = "";
+                if (transientKey.equals(trimOr(persistable.mdblistApiKey, ""))) persistable.mdblistApiKey = "";
+            }
             persistable.apiKey = "";
             persistable.apiKeyCompat = "";
             persistable.accessToken = "";
@@ -422,6 +442,7 @@ public class TmdbConfig {
         copy.apiKeyCompat = apiKeyCompat;
         copy.accessToken = accessToken;
         copy.omdbApiKey = omdbApiKey;
+        copy.mdblistApiKey = mdblistApiKey;
         copy.language = language;
         copy.languageConfigured = languageConfigured;
         copy.imageBase = imageBase;

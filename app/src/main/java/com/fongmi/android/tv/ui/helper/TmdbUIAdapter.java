@@ -136,6 +136,7 @@ public class TmdbUIAdapter {
     private volatile boolean episodeMetadataLoaded;
 
     private volatile int loadGeneration;
+    private volatile int autoMatchGeneration = -1;
     private volatile int episodeMetadataGeneration;
     private volatile int relatedVideoGeneration;
     private volatile SubscriptionTmdbCredentialStore.Scope subscriptionScope;
@@ -818,6 +819,7 @@ public class TmdbUIAdapter {
     public void autoMatch(String videoName, Vod vod, String searchKeyword) {
         refreshRuntimeConfig();
         int generation = resetLoadState();
+        autoMatchGeneration = generation;
         captureSourceSeason(vod, videoName);
         cancelActivePrefetch();
         detailPrefetch.cancel();
@@ -854,14 +856,17 @@ public class TmdbUIAdapter {
                     SpiderDebug.log("tmdb", "auto match search cost=%dms hit=%s name=%s", System.currentTimeMillis() - searchStart, matched != null, videoName);
                 }
                 if (!isCurrentGeneration(generation)) return;
+                if (isSupersededByManualMatch(vod, matched)) {
+                    notifyLoadComplete(vod, generation);
+                    return;
+                }
                 if (matched == null) {
                     SpiderDebug.log("tmdb", "auto match miss name=%s total=%dms", videoName, System.currentTimeMillis() - start);
                     tmdbItem = null;
                     notifyLoadComplete(vod, generation);
                     return;
                 }
-                saveMatch(vod, matched);
-                tmdbItem = matched;
+                // 等完整详情回到当前代再写缓存；用户在网络请求期间仍可能改选。
                 SpiderDebug.log("tmdb", "auto match ready title=%s total=%dms", matched.getTitle(), System.currentTimeMillis() - start);
                 loadDetailSync(vod, matched, generation);
             } catch (Exception e) {
@@ -878,21 +883,23 @@ public class TmdbUIAdapter {
         MediaTitleResolver resolver = new MediaTitleResolver();
         MediaTitleResolution resolution = resolver.resolve(request);
         List<String> attempted = new ArrayList<>();
+        // 卡片、原搜索词、清洗和 AI 兜底均属于同一轮自动匹配。
+        Map<String, JsonObject> detailCache = new HashMap<>();
         int attempts = 0;
         for (String title : resolution.queryTitles()) {
             if (!addAttemptedTmdbQuery(attempted, title)) continue;
-            TmdbItem item = tmdbMatcher.searchAndMatch(title, vod);
+            TmdbItem item = tmdbMatcher.searchAndMatch(title, vod, detailCache);
             if (item != null) return item;
             if (++attempts >= 4) break;
         }
-        TmdbItem keywordMatch = searchKeywordMatch(searchKeyword, vod, attempted);
+        TmdbItem keywordMatch = searchKeywordMatch(searchKeyword, vod, attempted, detailCache);
         if (keywordMatch != null) return keywordMatch;
 
         List<String> cleanedTitles = resolver.queryCleanedTitles(request, 4);
         SpiderDebug.log("tmdb", "auto match cleaned fallback raw=%s titles=%s", videoName, cleanedTitles);
         for (String title : cleanedTitles) {
             if (!addAttemptedTmdbQuery(attempted, title)) continue;
-            TmdbItem item = tmdbMatcher.searchAndMatch(title, vod);
+            TmdbItem item = tmdbMatcher.searchAndMatch(title, vod, detailCache);
             if (item != null) return item;
         }
         MediaTitleRequest aiRequest = buildTitleRequest(videoName, vod, searchKeyword, true);
@@ -900,7 +907,7 @@ public class TmdbUIAdapter {
         SpiderDebug.log("tmdb", "auto match ai fallback source=%s raw=%s titles=%s", fallback.getSource(), videoName, fallback.queryTitles());
         for (String title : fallback.queryTitles()) {
             if (!addAttemptedTmdbQuery(attempted, title)) continue;
-            TmdbItem item = tmdbMatcher.searchAndMatch(title, vod);
+            TmdbItem item = tmdbMatcher.searchAndMatch(title, vod, detailCache);
             if (item != null) return item;
         }
         return null;
@@ -919,9 +926,9 @@ public class TmdbUIAdapter {
                 .build();
     }
 
-    private TmdbItem searchKeywordMatch(String searchKeyword, Vod vod, List<String> attempted) {
+    private TmdbItem searchKeywordMatch(String searchKeyword, Vod vod, List<String> attempted, Map<String, JsonObject> detailCache) {
         if (TextUtils.isEmpty(searchKeyword) || !addAttemptedTmdbQuery(attempted, searchKeyword)) return null;
-        TmdbItem item = tmdbMatcher.searchAndMatch(searchKeyword, vod);
+        TmdbItem item = tmdbMatcher.searchAndMatch(searchKeyword, vod, detailCache);
         SpiderDebug.log("tmdb", "auto match search keyword=%s hit=%s", searchKeyword, item != null);
         return item;
     }
@@ -1457,6 +1464,10 @@ public class TmdbUIAdapter {
             if (cast.isEmpty()) cast = tmdbService.cast(detail, tmdbConfig);
             SpiderDebug.log("tmdb", "detail core castParse source=%s cost=%dms count=%d title=%s", cachedCast == null || cachedCast.isEmpty() ? "service" : "memory-cache", System.currentTimeMillis() - castStart, cast.size(), item.getTitle());
             if (!isCurrentGeneration(generation)) return;
+            if (generation == autoMatchGeneration && isSupersededByManualMatch(vod, item)) {
+                notifyLoadComplete(vod, generation);
+                return;
+            }
             this.vod = vod;
             if (activeFlag != null) {
                 int activeIndex = flagIndex(vod == null ? null : vod.getFlags(), activeFlag);
@@ -1888,13 +1899,26 @@ public class TmdbUIAdapter {
         return vod != null && Setting.getTmdbMatchCache().isManual(cacheSiteKey(vod), cacheVodId(vod), vod.getName());
     }
 
-    private boolean isCachedSplitSeasonMismatch(String videoName, Vod vod, TmdbItem item) {
+    private boolean isSupersededByManualMatch(Vod vod, TmdbItem item) {
+        if (vod == null) return false;
+        String title = TextUtils.isEmpty(sourceCacheTitle) ? vod.getName() : sourceCacheTitle;
+        TmdbItem manual = Setting.getTmdbMatchCache().findManual(cacheSiteKey(vod), cacheVodId(vod), title);
+        return manual != null && (item == null || item.getTmdbId() != manual.getTmdbId()
+                || !Objects.equals(item.getMediaType(), manual.getMediaType()));
+    }
+
+    private boolean isCachedSplitSeasonMismatch(String videoName, Vod vod, TmdbItem item) throws InterruptedException {
         try {
             JsonObject detail = tmdbService.detail(item, tmdbConfig, false);
             return TmdbMatchPolicy.isUnwantedSplitSeasonVariant(matchSourceText(videoName, vod), detail)
                     || TmdbMatchPolicy.isAutoMatchIncompatible(videoName, vod, item, detail);
-        } catch (Throwable ignored) {
-            return false;
+        } catch (TmdbService.AuthException | CancellationException e) {
+            throw e;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw e;
+        } catch (Exception e) {
+            return TmdbMatchPolicy.isAutoMatchIncompatible(videoName, vod, item, null);
         }
     }
 

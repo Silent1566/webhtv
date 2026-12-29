@@ -1,6 +1,10 @@
 package com.fongmi.android.tv.ui.custom;
 
 import android.content.Context;
+import android.content.res.TypedArray;
+import android.graphics.Canvas;
+import android.graphics.Path;
+import android.graphics.Rect;
 import android.os.SystemClock;
 import android.util.AttributeSet;
 import android.util.Log;
@@ -19,6 +23,9 @@ import androidx.media3.ui.DefaultTimeBar;
 import androidx.media3.ui.TimeBar;
 
 import com.fongmi.android.tv.R;
+import com.fongmi.android.tv.player.IntroSkipKinds;
+import com.fongmi.android.tv.service.IntroSkipService.IntroSkipPlan;
+import com.fongmi.android.tv.setting.Setting;
 import com.fongmi.android.tv.player.cache.PlaybackDiskBufferStore;
 import com.github.catvod.crawler.SpiderDebug;
 
@@ -47,7 +54,8 @@ public class CustomSeekView extends FrameLayout implements Player.Listener, Time
     private final Formatter timeFormatter = new Formatter(timeBuilder, Locale.getDefault());
     private final TextView positionView;
     private final TextView durationView;
-    private final DefaultTimeBar timeBar;
+    private final SegmentTimeBar timeBar;
+    private IntroSkipTimeline timeline;
     private final Runnable runnable;
     private long currentDuration;
     private long currentPosition;
@@ -88,6 +96,27 @@ public class CustomSeekView extends FrameLayout implements Player.Listener, Time
         setFocusableInTouchMode(false);
         setDescendantFocusability(ViewGroup.FOCUS_BEFORE_DESCENDANTS);
         resetView();
+    }
+
+    public void setIntroSkipTimeline(IntroSkipPlan plan, long opening, long ending) {
+        if (Setting.isIntroSkipHighlights()) {
+            if (timeline == null) timeline = new IntroSkipTimeline();
+            timeline.update(plan, opening, ending);
+        } else {
+            timeline = null;
+        }
+        timeBar.setSegments(timeline);
+    }
+
+    private void showScrubPosition(long position) {
+        positionView.setText(stringToTime(position));
+        if (timeline == null) return;
+        var kind = timeline.kindAt(position, currentDuration);
+        // Keep the measured time slot stable so the slider does not shift under the finger.
+        if (durationView.getWidth() > 0) durationView.setWidth(durationView.getWidth());
+        durationView.setSingleLine(true);
+        durationView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        durationView.setText(kind == null ? stringToTime(currentDuration) : IntroSkipKinds.nameOf(kind));
     }
 
     public void setPlayer(Player player) {
@@ -393,18 +422,98 @@ public class CustomSeekView extends FrameLayout implements Player.Listener, Time
     public void onScrubStart(@NonNull TimeBar timeBar, long position) {
         clearPendingSeek();
         scrubbing = true;
-        positionView.setText(stringToTime(position));
+        showScrubPosition(position);
     }
 
     @Override
     public void onScrubMove(@NonNull TimeBar timeBar, long position) {
-        positionView.setText(stringToTime(position));
+        showScrubPosition(position);
     }
 
     @Override
     public void onScrubStop(@NonNull TimeBar timeBar, long position, boolean canceled) {
         scrubbing = false;
+        if (timeline != null) {
+            durationView.setMinWidth(0);
+            durationView.setMaxWidth(Integer.MAX_VALUE);
+            durationView.setText(stringToTime(currentDuration));
+        }
         if (!canceled) seekToTimeBarPosition(position);
         else updateProgress();
+    }
+
+    /** Adds display-only tint; DefaultTimeBar still owns drawing and handling the playhead. */
+    public static final class SegmentTimeBar extends DefaultTimeBar implements TimeBar.OnScrubListener {
+        private final Rect track = new Rect();
+        private final Path playheadCutout = new Path();
+        private final int trackHeight, trackInset;
+        private final int enabledSize, disabledSize, draggedSize;
+        private IntroSkipTimeline segments;
+        private long duration, position;
+        private long scrubPosition = C.TIME_UNSET;
+
+        public SegmentTimeBar(Context context, @Nullable AttributeSet attrs) {
+            super(context, attrs);
+            float density = getResources().getDisplayMetrics().density;
+            TypedArray a = context.obtainStyledAttributes(attrs, androidx.media3.ui.R.styleable.DefaultTimeBar);
+            try {
+                trackHeight = a.getDimensionPixelSize(androidx.media3.ui.R.styleable.DefaultTimeBar_bar_height,
+                        Math.round(DEFAULT_BAR_HEIGHT_DP * density));
+                enabledSize = a.getDimensionPixelSize(androidx.media3.ui.R.styleable.DefaultTimeBar_scrubber_enabled_size,
+                        Math.round(DEFAULT_SCRUBBER_ENABLED_SIZE_DP * density));
+                disabledSize = a.getDimensionPixelSize(androidx.media3.ui.R.styleable.DefaultTimeBar_scrubber_disabled_size,
+                        Math.round(DEFAULT_SCRUBBER_DISABLED_SIZE_DP * density));
+                draggedSize = a.getDimensionPixelSize(androidx.media3.ui.R.styleable.DefaultTimeBar_scrubber_dragged_size,
+                        Math.round(DEFAULT_SCRUBBER_DRAGGED_SIZE_DP * density));
+            } finally {
+                a.recycle();
+            }
+            trackInset = (Math.max(draggedSize, Math.max(enabledSize, disabledSize)) + 1) / 2;
+            addListener(this);
+        }
+
+        private void setSegments(@Nullable IntroSkipTimeline segments) {
+            this.segments = segments;
+            invalidate();
+        }
+
+        @Override public void setDuration(long duration) {
+            this.duration = duration;
+            super.setDuration(duration);
+        }
+
+        @Override public void setPosition(long position) {
+            this.position = position;
+            super.setPosition(position);
+        }
+
+        @Override public void onScrubStart(@NonNull TimeBar timeBar, long position) { scrubPosition = position; }
+        @Override public void onScrubMove(@NonNull TimeBar timeBar, long position) { scrubPosition = position; }
+        @Override public void onScrubStop(@NonNull TimeBar timeBar, long position, boolean canceled) {
+            scrubPosition = C.TIME_UNSET;
+        }
+
+        @Override public void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            if (segments == null || duration <= 0) return;
+            // The two seek layouts use Media3's centered rail and circular scrubber.
+            int top = (getHeight() - trackHeight) / 2;
+            track.set(getPaddingLeft() + trackInset, top,
+                    getWidth() - getPaddingRight() - trackInset, top + trackHeight);
+            if (track.isEmpty()) return;
+            boolean scrubbing = scrubPosition != C.TIME_UNSET;
+            long time = Util.constrainValue(scrubbing ? scrubPosition : position, 0, duration);
+            int playhead = track.left + (int) (track.width() * time / duration);
+            int radius = (scrubbing || isFocused() ? draggedSize : isEnabled() ? enabledSize : disabledSize) / 2;
+            int saved = canvas.save();
+            if (radius > 0) {
+                playheadCutout.rewind();
+                playheadCutout.setFillType(Path.FillType.INVERSE_WINDING);
+                playheadCutout.addCircle(playhead, track.centerY(), radius, Path.Direction.CW);
+                canvas.clipPath(playheadCutout);
+            }
+            segments.draw(canvas, track, duration);
+            canvas.restoreToCount(saved);
+        }
     }
 }

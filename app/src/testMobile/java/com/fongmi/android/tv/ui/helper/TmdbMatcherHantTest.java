@@ -4,6 +4,7 @@ import com.fongmi.android.tv.bean.TmdbConfig;
 import com.fongmi.android.tv.bean.TmdbItem;
 import com.fongmi.android.tv.service.TmdbService;
 import com.github.catvod.utils.Trans;
+import com.google.gson.JsonObject;
 
 import org.junit.After;
 import org.junit.Test;
@@ -107,6 +108,12 @@ public class TmdbMatcherHantTest {
         @Override
         public List<TmdbItem> search(String keyword, TmdbConfig config) {
             return new ArrayList<>(results);
+        }
+
+        @Override
+        public JsonObject detailForDisambiguation(TmdbItem item, TmdbConfig config) {
+            // 简繁匹配只依赖本地候选，不能让测试密钥向真实服务请求详情。
+            return new JsonObject();
         }
     }
 }

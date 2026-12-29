@@ -520,6 +520,119 @@ public class MetadataPeopleCoreTest {
         assertEquals(1, douban.searchCalls);
     }
 
+    @Test public void peopleYearRetryIsFreshAndLimitedToRequestedExternalSource() throws Exception {
+        for (Fixture fixture : List.of(douban, bangumi)) {
+            Query original = new Query(QUERY.title() + "（2023）", 0, MediaType.UNKNOWN, "zh-CN");
+            fixture.candidatesByTitle.put(original.title(), List.of());
+            fixture.candidatesByTitle.put(QUERY.title(), List.of(candidate(fixture.subject), candidate(fixture.subject)));
+            Scope accepted = repository.resolvePeopleScope(RESOURCE, fixture.source, original);
+            assertNotNull(accepted);
+            assertEquals(fixture.subject, accepted.subject());
+            assertEquals(List.of(original, new Query(QUERY.title(), 2023, MediaType.UNKNOWN, "zh-CN")), fixture.queries);
+            assertEquals(List.of(fixture.credit), repository.people(accepted, "zh-CN"));
+            assertEquals(2, fixture.searchCalls);
+        }
+        assertEquals(0, tmdb.searchCalls);
+    }
+
+    @Test public void peopleOriginalMatchAndAmbiguityStopBeforeRetry() throws Exception {
+        Query original = new Query(QUERY.title() + " 2023", 2023, MediaType.MOVIE, "zh-CN");
+        Candidate first = new Candidate(douban.subject, original.title(), 2023, "");
+        douban.candidatesByTitle.put(original.title(), List.of(first, first));
+        Scope accepted = repository.resolvePeopleScope(RESOURCE, Source.DOUBAN, original);
+        assertNotNull(accepted);
+        assertEquals(douban.subject, accepted.subject());
+        assertEquals(List.of(original), douban.queries);
+        douban.queries.clear();
+        douban.candidatesByTitle.put(original.title(), List.of(first,
+                new Candidate(new Identity(Source.DOUBAN, MediaType.MOVIE, "32"), original.title(), 2023, "")));
+        assertNull(repository.resolvePeopleScope(RESOURCE, Source.DOUBAN, original));
+        assertEquals(List.of(original), douban.queries);
+    }
+
+    @Test public void peopleRetryKeepsStrictValidationAndNeverUsesScalarCache() throws Exception {
+        Query original = new Query(QUERY.title() + " 2023", 0, MediaType.MOVIE, "zh-CN");
+        assertFalse(repository.search(RESOURCE, Source.DOUBAN, QUERY).isEmpty());
+        for (List<Candidate> candidates : List.of(List.<Candidate>of(),
+                List.of(new Candidate(douban.subject, QUERY.title(), 2022, "")),
+                List.of(new Candidate(douban.subject, QUERY.title() + " sequel", 2023, "")),
+                List.of(new Candidate(new Identity(Source.DOUBAN, MediaType.TV, "31"), QUERY.title(), 2023, "")),
+                List.of(candidate(douban.subject), candidate(new Identity(Source.DOUBAN, MediaType.MOVIE, "32"))))) {
+            douban.queries.clear();
+            douban.candidatesByTitle.put(original.title(), List.of());
+            douban.candidatesByTitle.put(QUERY.title(), candidates);
+            assertNull(repository.resolvePeopleScope(RESOURCE, Source.DOUBAN, original));
+            assertEquals(List.of(original, QUERY), douban.queries);
+        }
+        douban.candidatesByTitle.put(QUERY.title(), List.of(candidate(tmdb.subject)));
+        assertThrows(IllegalArgumentException.class, () -> repository.resolvePeopleScope(RESOURCE, Source.DOUBAN, original));
+        assertEquals(0, tmdb.searchCalls + bangumi.searchCalls);
+    }
+
+    @Test public void peopleRetryRejectsInterruptPolicyPinGenerationAndNewScopeBeforeSecondIo() throws Exception {
+        Query original = new Query(QUERY.title() + " [2023]", 0, MediaType.MOVIE, "zh-CN");
+        for (int action = 0; action < 6; action++) {
+            repository.clearCache(); pins.clear(); disabled.clear(); rules = MetadataFieldRules.defaults();
+            douban.queries.clear();
+            douban.candidatesByTitle.put(original.title(), List.of());
+            douban.candidatesByTitle.put(QUERY.title(), List.of(candidate(douban.subject)));
+            final int current = action;
+            douban.after = () -> {
+                switch (current) {
+                    case 0 -> Thread.currentThread().interrupt();
+                    case 1 -> revision.addAndGet(2);
+                    case 2 -> repository.clearCache();
+                    case 3 -> { repository.pin(RESOURCE, douban.subject); repository.clear(RESOURCE); }
+                    case 4 -> disabled.add(Source.DOUBAN);
+                    default -> {
+                        douban.after = () -> {};
+                        try { assertNotNull(scope()); }
+                        catch (Exception e) { throw new AssertionError(e); }
+                    }
+                }
+            };
+            try {
+                assertNull(repository.resolvePeopleScope(RESOURCE, Source.DOUBAN, original));
+                assertEquals(current == 5 ? List.of(original, QUERY) : List.of(original), douban.queries);
+            } finally { Thread.interrupted(); }
+        }
+    }
+
+    @Test public void peopleCannotGuessNoYearConflictMultipleYearsOrRetryTmdb() throws Exception {
+        douban.candidates = List.of();
+        for (Query query : List.of(new Query(QUERY.title(), 0, MediaType.MOVIE, "zh-CN"),
+                new Query("2023", 0, MediaType.MOVIE, "zh-CN"),
+                new Query(QUERY.title() + " 2023", 2022, MediaType.MOVIE, "zh-CN"),
+                new Query(QUERY.title() + " 2022 2023", 0, MediaType.MOVIE, "zh-CN"))) {
+            douban.queries.clear();
+            assertNull(repository.resolvePeopleScope(RESOURCE, Source.DOUBAN, query));
+            assertTrue(douban.queries.size() <= 1);
+        }
+        assertNull(repository.resolvePeopleScope(RESOURCE, Source.TMDB, new Query(QUERY.title() + " 2023", 0, MediaType.MOVIE, "zh-CN")));
+        assertEquals(0, tmdb.searchCalls);
+        tmdb.candidates = List.of();
+        Query original = new Query(QUERY.title() + " 2023", 2023, MediaType.MOVIE, "zh-CN");
+        assertNull(repository.resolvePeopleScope(RESOURCE, Source.TMDB, original));
+        assertEquals(List.of(original), tmdb.queries);
+    }
+
+    @Test public void peopleRetryUsesEmbeddedYearOfCurrentPinnedSnapshotNeverRawTitle() throws Exception {
+        repository.pin(RESOURCE, tmdb.subject);
+        Query raw = new Query("Untrusted raw 2020", 0, MediaType.MOVIE, "zh-CN");
+        assertNull(repository.resolvePeopleScope(RESOURCE, Source.DOUBAN, raw));
+        assertEquals(0, douban.searchCalls);
+        tmdb.metadata = new DetailMetadata("Chosen show (2023)", "", "", "", 0, "", "", "", "", null);
+        repository.resolve(RESOURCE, raw, DetailMetadata.EMPTY, null);
+        douban.candidatesByTitle.put("Chosen show (2023)", List.of());
+        douban.candidatesByTitle.put("Chosen show", List.of(new Candidate(douban.subject, "Chosen show", 2023, "")));
+        Scope accepted = repository.resolvePeopleScope(RESOURCE, Source.DOUBAN, raw);
+        assertNotNull(accepted);
+        assertEquals(douban.subject, accepted.subject());
+        assertEquals(List.of(new Query("Chosen show (2023)", 0, MediaType.MOVIE, "zh-CN"),
+                new Query("Chosen show", 2023, MediaType.MOVIE, "zh-CN")), douban.queries);
+        assertEquals(tmdb.subject, repository.pinned(RESOURCE));
+    }
+
     private Scope scope() throws Exception { return repository.resolvePeopleScope(RESOURCE, Source.DOUBAN, QUERY); }
     private static Candidate candidate(Identity identity) { return new Candidate(identity, QUERY.title(), QUERY.year(), ""); }
 
@@ -538,6 +651,8 @@ public class MetadataPeopleCoreTest {
         Runnable after = () -> {};
         Exception error;
         Query lastQuery;
+        final List<Query> queries = new ArrayList<>();
+        final Map<String, List<Candidate>> candidatesByTitle = new HashMap<>();
         int calls, searchCalls, peopleCalls, personCalls;
         Fixture(Source source) {
             this.source = source;
@@ -553,7 +668,9 @@ public class MetadataPeopleCoreTest {
         public List<Candidate> search(Resource resource, Query query) { return candidates; }
         public DetailMetadata detail(Resource resource, Identity identity, String language) { return metadata; }
         public List<Candidate> searchPeople(Resource resource, Query query) throws Exception {
-            searchCalls++; lastQuery = query; call(); return candidates;
+            searchCalls++; lastQuery = query; queries.add(query);
+            List<Candidate> found = candidatesByTitle.getOrDefault(query.title(), candidates);
+            call(); return found;
         }
         public List<Credit> people(Resource resource, Identity identity, String language) throws Exception {
             peopleCalls++; call(); return credits;

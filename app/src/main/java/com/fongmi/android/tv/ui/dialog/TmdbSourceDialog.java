@@ -53,7 +53,6 @@ public class TmdbSourceDialog {
     private MaterialAutoCompleteTextView imageHostInput;
     private EditText apiCustomInput;
     private EditText imageCustomInput;
-    private EditText omdbApiKeyInput;
     private EditText ruleInputField;
     private EditText disabledRuleInputField;
     private View addBtnField;
@@ -95,7 +94,6 @@ public class TmdbSourceDialog {
         setupRouteDropdown(imageHostInput, imageOptionLabels(), activity.getString(R.string.dialog_tmdb_image_host_label));
         apiCustomInput = view.findViewById(R.id.apiCustomInput);
         imageCustomInput = view.findViewById(R.id.imageCustomInput);
-        omdbApiKeyInput = view.findViewById(R.id.omdbApiKeyInput);
         EditText ruleInput = view.findViewById(R.id.ruleInput);
         EditText disabledRuleInput = view.findViewById(R.id.disabledRuleInput);
         TextView addBtn = view.findViewById(R.id.add);
@@ -132,7 +130,6 @@ public class TmdbSourceDialog {
         imageHostInput.setText(imageDisplayFor(config), false);
         apiCustomInput.setText(apiCustomValueFor(config));
         imageCustomInput.setText(imageCustomValueFor(config));
-        omdbApiKeyInput.setText(config.getOmdbApiKey());
         updateChipsDisplay();
         updateRouteCustomVisibility();
 
@@ -177,24 +174,22 @@ public class TmdbSourceDialog {
 
     private void testConfig(View testButton) {
         String credential = inputText(apiKeyInput);
-        String omdbApiKey = inputText(omdbApiKeyInput);
         updateRouteCustomVisibility();
         final String apiHost = apiValueFor(inputText(apiHostInput));
         final String imageHost = imageValueFor(inputText(imageHostInput));
         AlertDialog sourceDialog = dialog;
         testButton.setEnabled(false);
         Task.execute(() -> {
-            TmdbConfigTestService.Result result = TmdbConfigTestService.test(credential, apiHost, imageHost, "", omdbApiKey);
+            TmdbConfigTestService.Result result = TmdbConfigTestService.test(credential, apiHost, imageHost, "", "");
             activity.runOnUiThread(() -> {
                 testButton.setEnabled(true);
                 if (activity.isFinishing() || activity.isDestroyed() || sourceDialog == null
                         || dialog != sourceDialog || !sourceDialog.isShowing()) return;
                 String apiResult = resultText(result.api, R.string.dialog_tmdb_test_api_success, R.string.dialog_tmdb_test_api_failed);
                 String imageResult = resultText(result.image, R.string.dialog_tmdb_test_image_success, R.string.dialog_tmdb_test_image_failed);
-                String omdbResult = resultText(result.omdb, R.string.dialog_tmdb_test_omdb_success, R.string.dialog_tmdb_test_omdb_failed);
                 new WebHtvAlertDialogBuilder(dialogContext, R.style.Theme_WebHTV_Dialog)
                         .setTitle(R.string.dialog_tmdb_test_result_title)
-                        .setMessage(apiResult + "\n" + imageResult + "\n" + omdbResult)
+                        .setMessage(apiResult + "\n" + imageResult)
                         .setPositiveButton(R.string.dialog_positive, null)
                         .show();
             });
@@ -461,13 +456,13 @@ public class TmdbSourceDialog {
         wireRouteDpadFocus(imageHostInput, imageOptionLabels(),
                 activity.getString(R.string.dialog_tmdb_image_host_label),
                 isCustomVisible(apiCustomInput) ? apiCustomInput : apiHostInput,
-                isCustomVisible(imageCustomInput) ? imageCustomInput : omdbApiKeyInput);
+                isCustomVisible(imageCustomInput) ? imageCustomInput : ruleInput);
         if (isCustomVisible(imageCustomInput)) {
-            wireTextDpadFocus(imageCustomInput, imageHostInput, omdbApiKeyInput, null, null);
+            wireTextDpadFocus(imageCustomInput, imageHostInput, ruleInput, null, null);
         }
-        wireTextDpadFocus(omdbApiKeyInput, isCustomVisible(imageCustomInput) ? imageCustomInput : imageHostInput, ruleInput, null, null);
-        wireTextDpadFocus(ruleInput, omdbApiKeyInput, disabledRuleInput, null, addBtn);
-        wireDpadFocus(addBtn, omdbApiKeyInput, addDisabledBtn, ruleInput, null);
+        View imageRoute = isCustomVisible(imageCustomInput) ? imageCustomInput : imageHostInput;
+        wireTextDpadFocus(ruleInput, imageRoute, disabledRuleInput, null, addBtn);
+        wireDpadFocus(addBtn, imageRoute, addDisabledBtn, ruleInput, null);
         wireTextDpadFocus(disabledRuleInput, ruleInput, manageBtn, null, addDisabledBtn);
         wireDpadFocus(addDisabledBtn, addBtn, testBtn, disabledRuleInput, null);
         wireDpadFocus(manageBtn, disabledRuleInput, positive, null, testBtn);
@@ -525,7 +520,6 @@ public class TmdbSourceDialog {
         String language = text(languageInput);
         String apiHost = apiValueFor(text(apiHostInput));
         String imageHost = imageValueFor(text(imageHostInput));
-        String omdbApiKey = text(omdbApiKeyInput);
         boolean isToken = apiKey.split("\\.").length >= 3;
         StringBuilder sb = new StringBuilder("{");
         if (isToken) sb.append("\"accessToken\":\"").append(escape(apiKey)).append("\",");
@@ -545,16 +539,16 @@ public class TmdbSourceDialog {
         sb.append("\"imageAuto\":").append(imageAuto).append(',');
         sb.append("\"imageRouteConfigured\":true,");
         sb.append("\"imageRouteMode\":\"").append(imageAuto ? "auto" : TmdbProxy.isOfficialImageHost(imageHost) ? "direct" : "custom").append("\",");
-        if (!TextUtils.isEmpty(omdbApiKey)) {
-            sb.append("\"omdbApiKey\":\"").append(escape(omdbApiKey)).append("\",");
-        }
         sb.append("\"excludeKeywordsConfigured\":true,");
         sb.append("\"enabledSites\":").append(toJsonArray(tempEnabledRules)).append(',');
         sb.append("\"allowedSites\":").append(toJsonArray(tempAllowedSites)).append(',');
         sb.append("\"disabledSites\":").append(toJsonArray(tempDisabledSites));
         sb.append('}');
-        String savedConfig = TmdbConfig.objectFrom(sb.toString()).toJson();
-        Setting.putTmdbConfig(savedConfig);
+        TmdbConfig saved = TmdbConfig.objectFrom(sb.toString());
+        TmdbConfig current = TmdbConfig.objectFrom(Setting.getTmdbConfig());
+        saved.setOmdbApiKey(current.getOmdbApiKey());
+        saved.setMdblistApiKey(current.getMdblistApiKey());
+        Setting.putTmdbConfig(saved.toJson());
         if (apiAuto || imageAuto) {
             String warmupApi = apiAuto ? TmdbProxy.AUTO : apiHost;
             String warmupImage = imageAuto ? TmdbProxy.AUTO : imageHost;

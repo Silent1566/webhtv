@@ -105,9 +105,11 @@ public class TvMetadataWiringTest {
         String apply = extractMethod(source, "private void applyMetadataRatingDisplay()");
         assertFalse("Must not collapse aggregate", apply.contains("mDetailMetadataOverlay.rating()"));
         assertTrue(apply.contains("mDetailMetadataOverlay.ratings()"));
-        assertTrue(apply.contains("rating.scale()"));
-        assertTrue(apply.contains("rating.value()"));
-        assertTrue(apply.contains("toPlainString()"));
+        assertTrue(apply.contains("MetadataRatingPresentation.formatValue(rating)"));
+        assertTrue(apply.contains("MetadataRatingPresentation.shortLabel(rating.source())"));
+        assertTrue(apply.contains("MetadataRatingPresentation.colorHex(rating.source())"));
+        assertTrue(apply.contains("MetadataRatingPresentation.resolveRatingUrl("));
+        assertTrue(apply.contains("syncTmdbRatingsScrollVisibility(container)"));
         assertFalse(apply.contains("formatRating(rating.value())"));
         assertTrue(apply.contains("child.getTag(R.id.tmdbOmdbRatings)"));
         assertTrue(apply.contains("matchesMetadataRatingSource"));

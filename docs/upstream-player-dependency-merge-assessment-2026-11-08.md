@@ -1,5 +1,21 @@
 # FongMi/TV 新提交合入评估（2026-11-08）
 
+- [C-WAIT-20261228：网络点播起播等待](C-WAIT-20261228-vod-startup.md)。
+
+- [C-CAPTION-20261228：普通字幕透明底与系统无障碍样式](C-CAPTION-20261228-transparent-default.md)。
+
+- [C-SYNC-SILENT1566-20261223：Silent1566 合入 dev2，启动缓存、点播与特效弹幕](C-SYNC-SILENT1566-20261223-dev2-merge.md)，上游 `8cce198ad439b72023508eeb2fbf1dfc8533dd15`。
+
+- 特效弹幕自动混排与独立强度、比例：[C-DANMAKU-RICH-STYLES](C-DANMAKU-RICH-STYLES-research.md)（设计评审与离线示例）→ [C-DANMAKU-RICH-STYLES-IMPL](C-DANMAKU-RICH-STYLES-IMPL-native.md)（双端设置、Media3 原生绘制与定向制品，默认关闭）。
+
+- B 站模式 7 轨迹动画扩展（保留现有定位格式及富样式）：[C-DANMAKU-MODE7](C-DANMAKU-MODE7-special-effects.md)，适配 CatTV 运动路径、透明度与旋转字段，并由 WebHTV 播放时钟同步。
+
+- 普通滚动弹幕第四档与预览：[C-DANMAKU-PRISM · 炫动幻彩](C-DANMAKU-PRISM-prismatic-motion.md)，保留原三档与源生 Mode 7。
+
+- 随机多选与四种新动效：[C-DANMAKU-MIX · 炫动幻彩随机范围](C-DANMAKU-MIX-random-effects.md)。
+
+- DV7 独立轨误合并与 ON 硬解选择器窄修复：[C-DV7-REVIEW-FIX-20261220](C-DV7-REVIEW-FIX-20261220-pairing-and-hardware.md)；上游基线 `840f2027336a37bdc4e7878f190d6c44d1f62d28`，先修本工作树再供 dev1 合入。
+
 - 外挂与实时文字字幕翻译：[C-TV-SUBTITLE-TRANSLATION](C-TV-SUBTITLE-TRANSLATION-text.md)。
 
 - 双端外挂文本字幕内容浏览：[C-TV-SUBTITLE-CONTENT](C-TV-SUBTITLE-CONTENT-external-text.md)。
@@ -43,7 +59,7 @@
 | 中 | E4-LIBASS外挂配置子项 | 沿既有任务补充 | null/空字幕过滤、稳定选轨身份；上游UUID不能直接替换本地ASS index解析契约，不重做libass |
 | 低/待需求 | 通知封面、SAF ABI、直播回看、目录筛选、网页工作台 | 有条件或暂缓 | 各自补确切失败样本/交互合同/安全边界，不以框架更整齐为合入理由 |
 | 暂缓 | C-TV-MOTION-INTERPOLATION | 独立 Exo→MPV 阶段 | 新光流插帧不同于本地已有MPV通用平滑运动；需要新renderer/native/API/同锁双ABI制品和GPU/画质/功耗验证，不能只合设置页 |
-| 暂缓 | C-TV-RUNTIME-MODULES | 另立刚需再评估 | 外置模块/WASM/原生Python/配对QuickJS SDK-JNI，不应绑进播放器修复；签名、安装重启、双ABI与包体待证 |
+| 已完成/2026-12-18 | C-TV-RUNTIME-MODULES | 2026-12-17 用户选择三项内置扩展 | [唯一任务记录](C-TV-RUNTIME-MODULES-extensions.md)：Thunder Java 增强、Java/QuickJS WASM、Python cryptography/pywasm；明确排除 Node.js 与外置插件框架；验收证据、残余边界与回滚见任务记录 |
 | 忽略 | 已有libass/双字幕/手动视频解码/诊断TXT；Gson R8保留；版本/网站维护 | 不重复实现 | 当前已有等价/更强机制；R8随Gson2.14.0规则覆盖，不是证实缺陷；部分能力仍有原任务实机边界，不改写为新任务 |
 
 最小执行顺序：纯App安全与正确性小簇可独立；涉及播放器依赖严格 Exo→MPV→common。先验证输入与取消/所有权不变量，再讨论新模块或插帧；不同时叠加大重构和制品升级。
@@ -283,8 +299,12 @@
 - 预计需要的验证 / 未完成门槛：若获批：无Origin/伪Host/跨站/未授权拒绝；路径逃逸、8会话/2MiB/超时/取消、重复上传/断网/错sha、保存冲突、旧日志导出/移动TV页面和包内资产差分。
 
 ### C-TV-RUNTIME-MODULES — Python native依赖、WASM和模块APK外置链
+
+- 2026-12-17 当前范围与授权：用户选择 Thunder、Java/QuickJS WASM、Python cryptography/pywasm，随后明确去掉 Node.js；三项保持内置，不引入整套 RuntimeModule。三路实现、独立复审与最终快照验收完成；未引入 Node.js 或外置 RuntimeModule，未修改 Thunder AAR。
+- 当前本地基线：Silent1566 `83ff40c2a4d2b4764f4745e8118f4433bfdafa78`；下游 dev2 只读参考 `6808e57d15067c7badad372cfd9f90686e8b23e0`。
+- 当前实现/来源/门槛/回滚的唯一记录：[C-TV-RUNTIME-MODULES](C-TV-RUNTIME-MODULES-extensions.md)；以下为旧外置链评估，不表示当前已实现或获准整体移植。
 - 所属审查分类：common（实际Exo/MPV/common按适配所有权分阶段）
-- 建议：暂缓
+- 历史建议：暂缓整外置链；当前仅实施上述内置窄适配。
 - 涉及仓库及完整 commit ID：
   - FongMi/TV [`99be430d54d848a9ad996648f57bbb4459edb682`](https://github.com/FongMi/TV/commit/99be430d54d848a9ad996648f57bbb4459edb682)
   - FongMi/TV [`2e2196de0efc8a54ab91ef22389daa6a0c024ba4`](https://github.com/FongMi/TV/commit/2e2196de0efc8a54ab91ef22389daa6a0c024ba4)
@@ -550,7 +570,7 @@ Android ZIP/SAF/16KiB官方页读取受阻，当前无完整最佳实践通过�
 | C-TV-SEEK-OWNERSHIP | [TV seek所有权](C-TV-SEEK-OWNERSHIP-tv-keys.md) | 两条seek提交合为一单元、250ms不变、取消完整TV入口，不改变换台/音频/PiP |
 | C-TV-ASYNC-RESULT-OWNERSHIP | [弹幕查询所有权](C-TV-ASYNC-RESULT-OWNERSHIP-danmaku.md) | 双端当前会话校验，拒绝迟到回调，不迁controller/不取消新owner |
 | C-TV-DANMAKU-SETTINGS | [弹幕四页设置与完整接入](C-TV-DANMAKU-SETTINGS-danmaku-four-tab-settings.md) | 全部弹幕续项已通过Lead验收：Mobile127/Leanback157，双端Java编译，12张中夜间截图与三路独立复审；临时偏移/内容/字体/Spider直播/站点opt-out/来源隔离均适配，采用专题分支真实双亲merge；无native升级/整仓merge或push，实机待测 |
-| C-TV-DANMAKU-CONTENT-UI | [内容页加载与可读性](C-TV-DANMAKU-CONTENT-UI.md) | 已验收：修复防御式快照引用比较导致的永久加载与多次重复过滤，改为阅读优先中性深色面板与宽屏横排搜索；Mobile131/Leanback161通过，4张渲染图复核，不改Media3制品 |
+| C-TV-DANMAKU-CONTENT-UI | 内容页加载与可读性 | 已验收：修复防御式快照引用比较导致的永久加载与多次重复过滤，改为阅读优先中性深色面板与宽屏横排搜索；Mobile131/Leanback161通过，4张渲染图复核，不改Media3制品 |
 | C-TV-SUBTITLE-SEARCH | [在线字幕搜索与服务管理](C-TV-SUBTITLE-SEARCH-online-subtitle-search.md) | 已验收：9 个字幕来源、VOD 配置继承、安全下载解压与在用缓存保护、双端搜索与设置 UI、点播重载保进度/暂停/倍速与 VTT 上传；Leanback 62 / Mobile 62 定向单测、双端编译与双端渲染图通过，不改原生/Media3 制品 |
 | C-TV-VOD-CATALOG | [点播目录、显式选集、相对封面与首页刷新](C-TV-VOD-CATALOG-directory-explicit-episode-home-refresh.md) | 已验收：显式选集 `vod_play_id`、目录筛选保留导航栈、按站刷新首页分类与分页清理、XML/JSON 相对封面自动补全与简介首尾空白裁剪；保留 WebHome、E-SP14、`wallPic` 与既有 `Action` 分支；Leanback 110 / Mobile 113 定向单测、双端编译与独立复审整改全通过，不改原生/Media3 制品 |
 
@@ -588,3 +608,29 @@ Android ZIP/SAF/16KiB官方页读取受阻，当前无完整最佳实践通过�
 - 唯一任务记录：[C-SYNC-SILENT1566-20261217-LATEST](C-SYNC-SILENT1566-20261217-latest-merge.md)。
 - dev2 基线 `9131ab2d9703d0460faee9f864e968233087bbf2`；上游 `c59f5aaba9d070563f51c4f191aa2b726451ad06`；共同祖先 `9cd615e88825bcd39c66bcdc8d3ee72b3bfcb37e`。
 - 已合入 `dev2` 的 `0c28f316f7faa867d2d66878b7f584040861a62c`，偏移预载、手动选集与直播时移已完成双端定向验证。详见 [beta 交付记录](C-BETA-PR-20261218-playback.md)。
+
+## C-TV-MOTION-INTERPOLATION — 2026-12-17 依赖升级 gate（blocked）
+
+用户选择「升级依赖做新运动插帧」后复核公开来源：Media3 `FfmpegMotionRenderersFactory` / `FfmpegMotionInterpolationController` 不存在于 Google Maven media3（至 1.12.0-rc01）或 FongMi/media 任一分支；FongMi/TV fongmi 头 `7354aa2cacd15d5cddcefd5c6cbea3e7e78b561f` 也未声明 media3 依赖。MPV 新 motion 提交 `1ebb6dd72dba9c3c92d7936c6bfd3305522fac4c` 需配套 libplacebo motion SDK，且跨 858 个提交、23 个本地 patch 需重排。结论：blocked，不开始改 lock/源码；详见 [C-TV-MOTION-INTERPOLATION](C-TV-MOTION-INTERPOLATION-motion.md)。
+
+## C-SYNC-SILENT1566-20261220-DEV1 — dev1 合并 Silent1566 最新增量（含上游修复）
+
+- 唯一任务记录：[C-SYNC-SILENT1566-20261220-DEV1](C-SYNC-SILENT1566-20261220-dev1-merge.md)。
+- 本地基线 `3f861ac85aab921c37914c90953765984d753c69`；冻结上游 `66f9951496bad74a1133552f0d0f1c2ec859fb2c`（包含原目标 `840f2027336a37bdc4e7878f190d6c44d1f62d28` 及先于上游 `/home/maple/orca/workspaces/webhtv/dottyback` 修复的 `69176cccc250134232b18296be1b3f3ca0580dd9` 与 `66f9951496bad74a1133552f0d0f1c2ec859fb2c`）；共同祖先 `f0073fd1b5f3c510ab9b815dd477cbfdf656b44f`。
+- 保留本地 FFmpeg/hardware-first、ON 模式 `ExoRuntimeAwareVideoRenderer`、预载/异步属性/直播重试隔离契约；验证与本地恢复标签见任务文档，不推送。
+
+## C-SYNC-SILENT1566-20261218 — dev2 合并 Silent1566 运行时扩展
+
+- [合并与验证记录](C-SYNC-SILENT1566-20261218-runtime-merge.md)，上游 `2169ff4c9563183e26fbdb4d74bf73c96fee45cb`，基线 `4718fe9be8c635d323ebe3e35e410fc346543cc3`。
+
+## E-SP16-UPSTREAM-REFRESH-HANDOFF-20261218 — 刷新后保留下一集 HLS 就绪缓冲
+
+- 任务：[原位刷新与实际媒体接管验收](E-SP16-UPSTREAM-REFRESH-HANDOFF-20261218-buffer-retention.md)。基线 `657c2e13700b46f117182f4f33f02eccc23eaa03`。
+- 用户现场的同 URL 晚期刷新重建了已完成槽，切集缓冲为0；改为完整来源/请求输入一致时原位采纳最新解析，不放宽签名URL及来源校验。
+- 受控HLS红测复现原缓冲源被替换；绿测刷新+暂停+阻断新媒体传输后仍用原10秒缓冲出首帧，全设备回归10/10通过。
+
+## E-SP16-DEV2-READY-ADMISSION-20261218 — 暂停心跳保留已缓冲槽
+
+- 上游共用缺陷已先以 `8c8140cd6205a548723d1cbe1cf5ce9d5544dfef` 修复推送，`b39f6ab213c2fc4edc083ec4b9ba1da531b03adb` 本地合入。
+- [dev2许可修复与现场接管记录](E-SP16-DEV2-READY-ADMISSION-20261218-ready-retention.md)：暂停后的心跳不销毁已就绪槽，未完成任务仍按许可清理。
+- 双端各73项、设备10项通过；实际第6→7集接管10320ms缓冲，但仍记录1201ms重新就绪及后续自动片头seek，不承诺零等待。

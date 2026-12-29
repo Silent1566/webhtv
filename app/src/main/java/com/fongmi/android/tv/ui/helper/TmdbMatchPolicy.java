@@ -268,7 +268,7 @@ public class TmdbMatchPolicy {
                     if (num > maxNum) maxNum = num;
                 }
             }
-            int flagCount = (distinctNumbers.size() >= 2 && numberedItems * 2 >= rawCount) ? distinctNumbers.size() : rawCount;
+            int flagCount = (!distinctNumbers.isEmpty() && numberedItems * 2 >= rawCount) ? distinctNumbers.size() : rawCount;
             boolean contiguous = distinctNumbers.size() >= 2 && maxNum >= minNum
                     && (maxNum - minNum + 1) <= distinctNumbers.size() * 2;
             int flagCapacity = contiguous ? Math.max(flagCount, maxNum) : flagCount;
@@ -309,7 +309,7 @@ public class TmdbMatchPolicy {
                     if (value > maxNum) maxNum = value;
                 }
             }
-            int flagCount = (distinctNumbers.size() >= 2 && numberedItems * 2 >= rawCount) ? distinctNumbers.size() : rawCount;
+            int flagCount = (!distinctNumbers.isEmpty() && numberedItems * 2 >= rawCount) ? distinctNumbers.size() : rawCount;
             boolean contiguous = distinctNumbers.size() >= 2 && maxNum >= minNum
                     && (maxNum - minNum + 1) <= distinctNumbers.size() * 2;
             int flagCapacity = contiguous ? Math.max(flagCount, maxNum) : flagCount;
@@ -481,7 +481,7 @@ public class TmdbMatchPolicy {
 
     public static boolean isAutoMatchIncompatible(@Nullable String keyword, @Nullable Vod vod,
                                                   @Nullable TmdbItem item, @Nullable JsonObject detail) {
-        if (item == null || detail == null) return false;
+        if (item == null) return false;
         SourceKind sourceKind = detectSourceKind(keyword, vod);
         if (animationKindScore(sourceKind, isTmdbAnimation(item, detail)) < 0) return true;
         SourceEpisodeEvidence evidence = extractSourceEpisodeEvidence(keyword, vod);
@@ -501,6 +501,10 @@ public class TmdbMatchPolicy {
                 if (firstYear(string(season, "air_date")) == sourceYear) return 120;
             }
         }
+        String status = string(detail, "status").toLowerCase(Locale.ROOT);
+        if ("ended".equals(status) || "canceled".equals(status)) return 0;
+        if (!booleanValue(detail, "in_production", false) && !"returning series".equals(status)
+                && !"in production".equals(status)) return 0;
         return firstYear(string(detail, "last_air_date")) >= sourceYear ? 80 : 0;
     }
 

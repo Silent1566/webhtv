@@ -19,6 +19,7 @@ import com.fongmi.android.tv.event.ConfigEvent;
 import com.fongmi.android.tv.impl.Callback;
 import com.fongmi.android.tv.setting.CustomCspSetting;
 import com.fongmi.android.tv.setting.LiveSetting;
+import com.fongmi.android.tv.utils.Task;
 import com.fongmi.android.tv.utils.UrlUtil;
 import com.github.catvod.bean.Header;
 import com.github.catvod.bean.Proxy;
@@ -94,18 +95,23 @@ public class LiveConfig extends BaseConfig {
     }
 
     public LiveConfig config(Config config) {
-        this.config = config;
-        if (config.isEmpty()) return this;
-        this.sync = config.getUrl().equals(VodConfig.getUrl());
+        synchronized (stateLock) {
+            this.config = config;
+            if (config.isEmpty()) return this;
+            this.sync = config.getUrl().equals(VodConfig.getUrl());
+        }
         return this;
     }
 
     public LiveConfig clear() {
-        ads = null;
-        home = null;
-        lives = null;
-        rules = null;
-        hlsRules = null;
+        synchronized (stateLock) {
+            invalidateTasksLocked();
+            ads = null;
+            home = null;
+            lives = null;
+            rules = null;
+            hlsRules = null;
+        }
         RuleConfig.get().invalidate();
         HlsRuleConfig.invalidate();
         return this;
@@ -128,15 +134,26 @@ public class LiveConfig extends BaseConfig {
     }
 
     @Override
+    protected void load(int id, Config config) throws Throwable {
+        loadWithGeneration(id, config, true);
+    }
+
+    @Override
     protected void load(Config config) throws Throwable {
+        loadWithGeneration(0, config, false);
+    }
+
+    private void loadWithGeneration(int id, Config config, boolean enforceGeneration) throws Throwable {
         if (config.isEmpty()) {
-            initLive(config, new JsonObject());
+            initLive(id, config, new JsonObject(), enforceGeneration);
             return;
         }
-        Decoder.LiveContent content = Decoder.loadLive(UrlUtil.convert(config.getUrl()), TAG);
+        String httpTag = taskHttpTag(id);
+        Decoder.LiveContent content = Decoder.loadLive(UrlUtil.convert(config.getUrl()), httpTag);
         String json = content.text();
-        if (Json.isObj(json)) checkJson(config, Json.parse(json).getAsJsonObject());
-        else parseText(config, content);
+        if (enforceGeneration && !isActiveTask(id, config)) return;
+        if (Json.isObj(json)) checkJson(id, config, Json.parse(json).getAsJsonObject(), enforceGeneration, httpTag);
+        else parseText(id, config, content, enforceGeneration);
     }
 
     @Override
@@ -166,83 +183,116 @@ public class LiveConfig extends BaseConfig {
         load(new Callback());
     }
 
-    private void parseText(Config config, Decoder.LiveContent content) {
+    private void parseText(int id, Config config, Decoder.LiveContent content, boolean enforceGeneration) {
         Live live = new Live(UrlUtil.getName(config.getUrl()), config.getUrl()).sync();
-        lives = new ArrayList<>(List.of(live));
+        List<Live> staged = new ArrayList<>(List.of(live));
         live.setAuth(content.auth());
         LiveParser.text(live, content.text());
-        finishLive(config, "");
+        commitLiveList(id, config, staged, "", enforceGeneration);
     }
 
-    private void checkJson(Config config, JsonObject object) throws Throwable {
+    private void checkJson(int id, Config config, JsonObject object, boolean enforceGeneration, String httpTag) throws Throwable {
         if (object.has("msg")) {
             throw new Exception(object.get("msg").getAsString());
         } else if (object.has("urls")) {
-            parseDepot(config, object);
+            parseDepot(id, config, object, enforceGeneration);
         } else {
-            parseConfig(config, object);
+            parseConfig(id, config, object, enforceGeneration, httpTag);
         }
     }
 
-    private void parseDepot(Config config, JsonObject object) throws Throwable {
+    private void parseDepot(int id, Config config, JsonObject object, boolean enforceGeneration) throws Throwable {
         List<Depot> items = Depot.arrayFrom(object.getAsJsonArray("urls").toString());
         List<Config> configs = new ArrayList<>();
         for (Depot item : items) configs.add(Config.find(item, LIVE));
         if (configs.isEmpty()) throw new Exception("Depot urls is empty");
-        load(this.config = configs.get(0));
-        Config.delete(config.getUrl());
+        Config child = configs.get(0);
+        if (enforceGeneration) handoffTaskConfigLocked(id, config, child);
+        else synchronized (stateLock) { this.config = child; }
+        try {
+            loadWithGeneration(id, child, enforceGeneration);
+        } catch (Throwable t) {
+            if (enforceGeneration) {
+                restoreTaskConfigIfCurrentLocked(id, child, config);
+            } else {
+                synchronized (stateLock) {
+                    if (child.equals(this.config)) this.config = config;
+                }
+            }
+            throw t;
+        }
+        if (!enforceGeneration || isActiveTask(id, child)) {
+            Config.delete(config.getUrl());
+        }
     }
 
-    private void parseConfig(Config config, JsonObject object) {
-        CustomCspSetting.inject(object);
-        initList(object);
-        initLive(config, object);
+    private void parseConfig(int id, Config config, JsonObject object, boolean enforceGeneration, String httpTag) {
+        JsonObject working = object.deepCopy();
+        CustomCspSetting.inject(working);
+        List<Header> stagedHeaders = Header.arrayFrom(fetchArray(working, "headers", httpTag));
+        List<Proxy> stagedProxy = Proxy.arrayFrom(fetchArray(working, "proxy", httpTag));
+        List<Rule> stagedRules = Rule.arrayFrom(fetchArray(working, "rules", httpTag));
+        if (enforceGeneration && !isActiveTask(id, config)) return;
+        List<HlsAdRule> stagedHlsRules = HlsAdRule.arrayFrom(fetchArray(working, "hlsRules", httpTag));
+        List<String> stagedHosts = Json.safeListString(working, "hosts");
+        List<String> stagedAds = Json.safeListString(working, "ads");
+        if (enforceGeneration && !isActiveTask(id, config)) return;
+        synchronized (stateLock) {
+            if (enforceGeneration && !isActiveTask(id, config)) return;
+            setHeaders(stagedHeaders);
+            setProxy(stagedProxy);
+            setRules(stagedRules);
+            setHlsRules(stagedHlsRules);
+            setHosts(stagedHosts);
+            setAds(stagedAds);
+        }
+        initLive(id, config, working, enforceGeneration);
     }
 
     public void parse(JsonObject object) {
-        initLive(getConfig(), object);
+        Config target;
+        int id;
+        synchronized (stateLock) {
+            invalidateTasksLocked();
+            if (this.config == null) this.config = defaultConfig();
+            target = this.config;
+            id = beginTaskLocked(target);
+        }
+        initLive(id, target, object, true);
     }
 
-    private void initList(JsonObject object) {
-        setHeaders(Header.arrayFrom(fetchArray(object, "headers")));
-        setProxy(Proxy.arrayFrom(fetchArray(object, "proxy")));
-        setRules(Rule.arrayFrom(fetchArray(object, "rules")));
-        setHlsRules(HlsAdRule.arrayFrom(fetchArray(object, "hlsRules")));
-        setHosts(Json.safeListString(object, "hosts"));
-        setAds(Json.safeListString(object, "ads"));
-    }
-
-    private void initLive(Config config, JsonObject object) {
+    private void initLive(int id, Config config, JsonObject object, boolean enforceGeneration) {
         String spider = Json.safeString(object, "spider");
-        BaseLoader.get().parseJar(spider, false);
-        setLives(Json.safeListElement(object, "lives").stream().map(e -> Live.objectFrom(e, spider)).distinct().collect(Collectors.toCollection(ArrayList::new)));
-        finishLive(config, spider);
+        List<Live> staged = Json.safeListElement(object, "lives").stream()
+                .map(e -> Live.objectFrom(e, spider))
+                .distinct()
+                .collect(Collectors.toCollection(ArrayList::new));
+        commitLiveList(id, config, staged, spider, enforceGeneration);
     }
 
-    private void finishLive(Config config, String spider) {
-        CustomCspSetting.inject(getLives(), spider);
-        getLives().removeIf(Live::isEmpty);
-        // 旧版本曾把简繁转换后的名字写进主键，历史行因此按“译文名”落库；这里按归一后的名字兜一次，
-        // 让已经在繁体态保存过收藏/屏蔽/上次频道的用户在升级后仍能匹配上，而不是静默丢失。
-        // 归一化显式传 pass=false，与当前界面语言无关，否则同一份数据在两种语言下会得到不同键。
+    private void commitLiveList(int id, Config config, List<Live> staged, String spider, boolean enforceGeneration) {
+        CustomCspSetting.inject(staged, spider);
+        staged.removeIf(Live::isEmpty);
         Map<String, Live> items = new HashMap<>();
         for (Live item : Live.findAll()) items.putIfAbsent(Trans.s2t(false, item.getName()), item);
-        getLives().forEach(live -> live.sync(items.get(Trans.s2t(false, live.getName()))));
-        // 同理，Config.home 也可能是旧版本写入的译文名，两种写法都认。
-        setHome(config, getLives().isEmpty() ? new Live() : getLives().stream().filter(item -> matchesHome(item, config.getHome())).findFirst().orElse(getLives().get(0)), false);
-    }
-
-    /**
-     * 上次频道是否就是这一条直播源。
-     * <p>
-     * 旧版本把简繁转换后的名字写进 {@code Config.home}，所以除了当前语言的显示名，
-     * 还要把候选名与配置值都做一次双向简繁归一后再比，避免升级后静默退回第一个频道。
-     */
-    private boolean matchesHome(Live item, String home) {
-        if (TextUtils.isEmpty(home)) return false;
-        if (item.getName().equals(home) || item.getDisplayName().equals(home)) return true;
-        // 归一必须与当前界面语言无关，因此显式传 pass=false 强制转换，而不是用受语言状态影响的 s2t(String)。
-        return Trans.s2t(false, item.getName()).equals(Trans.s2t(false, home));
+        staged.forEach(live -> live.sync(items.get(Trans.s2t(false, live.getName()))));
+        String homeName = config.getHome();
+        Live selectedHome = staged.isEmpty()
+                ? new Live()
+                : staged.stream().filter(item -> {
+                    if (TextUtils.isEmpty(homeName)) return false;
+                    if (item.getName().equals(homeName) || item.getDisplayName().equals(homeName)) return true;
+                    return Trans.s2t(false, item.getName()).equals(Trans.s2t(false, homeName));
+                }).findFirst().orElse(staged.get(0));
+        synchronized (stateLock) {
+            if (enforceGeneration && !isActiveTask(id, config)) return;
+            setLives(staged);
+            setHome(config, selectedHome, false);
+        }
+        if (!TextUtils.isEmpty(spider) && (!enforceGeneration || isActiveTask(id, config))) {
+            int clearEpoch = BaseLoader.get().currentClearEpoch();
+            Task.execute(() -> BaseLoader.get().prewarmSharedJar(clearEpoch, spider));
+        }
     }
 
     public void setKeep(Channel channel) {

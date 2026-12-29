@@ -255,6 +255,8 @@
 
     <style name="Widget.WebHTV.Dialog" parent="MaterialAlertDialog.Material3">
         <item name="backgroundTint">?attr/colorSurfaceContainerHigh</item>
+        <item name="backgroundInsetTop">16dp</item>
+        <item name="backgroundInsetBottom">16dp</item>
         <item name="shapeAppearance">@style/ShapeAppearance.WebHTV.ExtraLarge</item>
         <item name="shapeAppearanceOverlay">@style/ShapeAppearance.WebHTV.ExtraLarge</item>
     </style>

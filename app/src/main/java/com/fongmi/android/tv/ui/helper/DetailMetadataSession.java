@@ -55,9 +55,11 @@ public final class DetailMetadataSession implements DefaultLifecycleObserver {
     private Query query;
     private boolean closed;
     private boolean observingComments;
+    private long stoppedPolicyRevision;
+    private String stoppedTmdbConfig;
     private final Handler commentsUi = new Handler(Looper.getMainLooper());
     private final SharedPreferences.OnSharedPreferenceChangeListener commentsPreferences = (prefs, key) ->
-            commentsUi.post(this::checkCommentsScope);
+            commentsUi.post(() -> onMetadataPreferenceChanged(key));
     private MetadataCommentsController comments;
     private Consumer<MetadataCommentsState> renderComments;
 
@@ -126,6 +128,16 @@ public final class DetailMetadataSession implements DefaultLifecycleObserver {
         if (observingComments && isBound()) engine.refresh();
     }
 
+    private void onMetadataPreferenceChanged(String key) {
+        if (MetadataPreferences.affectsDetailPolicy(key) && observingComments && isBound()) {
+            dismissComments();
+            resetComments();
+            engine.refreshPolicy();
+        } else {
+            checkCommentsScope();
+        }
+    }
+
     private void resetComments() {
         MetadataCommentsController previous = comments;
         comments = null;
@@ -182,7 +194,7 @@ public final class DetailMetadataSession implements DefaultLifecycleObserver {
                 dismissComments();
                 resetComments();
             }
-            engine.refresh();
+            engine.refreshPolicy();
         }, applyNativeMatch == null ? null : candidate -> {
             TmdbItem item = nativeTmdbMatch(candidate);
             return item != null && applyNativeMatch.test(item);
@@ -256,6 +268,8 @@ public final class DetailMetadataSession implements DefaultLifecycleObserver {
 
     @Override public void onDestroy(LifecycleOwner owner) { close(); }
     @Override public void onStop(LifecycleOwner owner) {
+        stoppedPolicyRevision = MetadataPreferences.policyRevision();
+        stoppedTmdbConfig = com.fongmi.android.tv.setting.Setting.getTmdbConfig();
         stopObservingComments();
         dismissDialog();
         resetComments();
@@ -268,7 +282,13 @@ public final class DetailMetadataSession implements DefaultLifecycleObserver {
             Prefers.getPrefers().registerOnSharedPreferenceChangeListener(commentsPreferences);
             EventBus.getDefault().register(this);
         }
-        engine.refresh();
+        if (stoppedTmdbConfig != null && (stoppedPolicyRevision != MetadataPreferences.policyRevision()
+                || !Objects.equals(stoppedTmdbConfig, com.fongmi.android.tv.setting.Setting.getTmdbConfig()))) {
+            engine.refreshPolicy();
+        } else {
+            engine.refresh();
+        }
+        stoppedTmdbConfig = null;
     }
 
     private void stopObservingComments() {
@@ -366,11 +386,13 @@ public final class DetailMetadataSession implements DefaultLifecycleObserver {
 
         synchronized void updateTmdb(DetailMetadata value, Identity identity, String imdbId) {
             if (closed || resource == null) return;
+            boolean changedIdentity = tmdbIdentity != null && !Objects.equals(tmdbIdentity, identity);
             tmdb = value;
             tmdbIdentity = identity;
             trustedImdbId = imdbId == null ? "" : imdbId;
             invalidate();
-            clearPhotos(token);
+            if (changedIdentity) deliver(token, null);
+            else clearPhotos(token);
             resolve(token);
         }
 
@@ -378,6 +400,13 @@ public final class DetailMetadataSession implements DefaultLifecycleObserver {
             if (closed || resource == null) return;
             invalidate();
             clearPhotos(token);
+            resolve(token);
+        }
+
+        synchronized void refreshPolicy() {
+            if (closed || resource == null) return;
+            invalidate();
+            deliver(token, null);
             resolve(token);
         }
         synchronized void suspendPeopleContent() {
@@ -450,7 +479,8 @@ public final class DetailMetadataSession implements DefaultLifecycleObserver {
             Map<Source, Availability> available = availability(requested);
             Identity pin = repository.pinned(requested);
             long policyRevision = revision.getAsLong();
-            if (pin == null || (pin.source() == Source.DOUBAN && pin.type() != DetailMetadata.MediaType.UNKNOWN)) {
+            if (onResolved != null && (pin == null || (pin.source() == Source.DOUBAN
+                    && pin.type() != DetailMetadata.MediaType.UNKNOWN))) {
                 ui.execute(() -> {
                     synchronized (Engine.this) {
                         if (closed || token != expected || !requested.equals(resource) || !isBound()
