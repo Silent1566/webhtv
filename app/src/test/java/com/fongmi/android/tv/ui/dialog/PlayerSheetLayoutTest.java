@@ -56,6 +56,22 @@ public class PlayerSheetLayoutTest {
     }
 
     @Test
+    public void remeasuringAnExpandedSheetNeverSlidesItUpToTheWindowOrigin() {
+        withDialog((dialog, sheet, behavior) -> {
+            PlayerSheetLayout.expandWithinParent(sheet, behavior, 260);
+            layoutParent(sheet, 400, 850);
+            assertBottomBounds(sheet, 850, 0, 0, 260);
+
+            // ControlDialog measures again once the window supplies its actual width.
+            PlayerSheetLayout.expandWithinParent(sheet, behavior, 260);
+            for (int frame = 0; frame < 40; frame++) {
+                ShadowLooper.shadowMainLooper().idleFor(Duration.ofMillis(16));
+                assertBottomBounds(sheet, 850, 0, 0, 260);
+            }
+        });
+    }
+
+    @Test
     public void controlSheetStaysAtBottomAcrossPortraitLandscapeAndShrink() {
         withDialog((dialog, sheet, behavior) -> {
             PlayerSheetLayout.expandWithinParent(sheet, behavior, 320);

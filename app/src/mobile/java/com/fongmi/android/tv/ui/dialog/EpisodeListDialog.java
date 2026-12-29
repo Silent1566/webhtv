@@ -44,6 +44,8 @@ import java.util.Map;
 
 public class EpisodeListDialog extends AppCompatDialogFragment implements FlagAdapter.OnClickListener, EpisodeGroupAdapter.OnClickListener, EpisodeAdapter.OnClickListener {
 
+    private static final int SHORT_DRAMA_GROUP_SIZE = 30;
+
     private DialogEpisodeListBinding binding;
     private EpisodeGroupAdapter groupAdapter;
     private EpisodeGroupAdapter seasonAdapter;
@@ -54,6 +56,8 @@ public class EpisodeListDialog extends AppCompatDialogFragment implements FlagAd
     private int episodeSpanCount = 4;
     private boolean reverse;
     private boolean tmdbCard;
+    private boolean shortDrama;
+    private List<Episode> shortDramaEpisodes = List.of();
     private String fallbackStillUrl = "";
     private List<Integer> tmdbSeasons = List.of();
     private Map<Integer, Integer> tmdbSeasonCounts = Map.of();
@@ -76,6 +80,11 @@ public class EpisodeListDialog extends AppCompatDialogFragment implements FlagAd
 
     public EpisodeListDialog tmdbCard(boolean tmdbCard) {
         this.tmdbCard = tmdbCard;
+        return this;
+    }
+
+    public EpisodeListDialog shortDrama(boolean shortDrama) {
+        this.shortDrama = shortDrama;
         return this;
     }
 
@@ -114,11 +123,12 @@ public class EpisodeListDialog extends AppCompatDialogFragment implements FlagAd
     @Override
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle savedInstanceState) {
         binding = DialogEpisodeListBinding.inflate(inflater, container, false);
-        FrameLayout overlay = new FrameLayout(requireContext());
+        FrameLayout overlay = shortDrama ? createShortDramaOverlay() : new FrameLayout(requireContext());
         overlay.setBackgroundColor(Color.TRANSPARENT);
         overlay.setOnClickListener(view -> dismiss());
         binding.getRoot().setClickable(true);
-        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(getWidth(), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END);
+        int width = shortDrama ? ViewGroup.LayoutParams.MATCH_PARENT : sideWidth(ResUtil.getScreenWidth(requireContext()));
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(width, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END);
         overlay.addView(binding.getRoot(), params);
         return overlay;
     }
@@ -129,9 +139,36 @@ public class EpisodeListDialog extends AppCompatDialogFragment implements FlagAd
         initView();
     }
 
-    private int getWidth() {
-        int screen = ResUtil.getScreenWidth(requireContext());
+    private int sideWidth(int screen) {
         return Math.max(ResUtil.dp2px(360), Math.min(ResUtil.dp2px(560), Math.round(screen * 0.44f)));
+    }
+
+    // 在子视图第一次测量前定位，避免先画出满高侧栏再跳到底部。旋转时以窗口为准。
+    private FrameLayout createShortDramaOverlay() {
+        return new FrameLayout(requireContext()) {
+            @Override
+            protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+                int width = Math.max(0, MeasureSpec.getSize(widthMeasureSpec) - getPaddingLeft() - getPaddingRight());
+                int height = Math.max(0, MeasureSpec.getSize(heightMeasureSpec) - getPaddingTop() - getPaddingBottom());
+                boolean portrait = height >= width;
+                LayoutParams params = (LayoutParams) binding.getRoot().getLayoutParams();
+                int panelWidth = portrait ? width : Math.min(width, sideWidth(width));
+                params.gravity = portrait ? Gravity.BOTTOM : Gravity.END;
+                params.height = portrait ? Math.round(height * 0.64f) : height;
+                if (params.width != panelWidth) {
+                    params.width = panelWidth;
+                    updateEpisodeSpan(episodeAdapter.getItems());
+                    binding.episode.scrollToPosition(episodeAdapter.getPosition());
+                }
+                super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+                // Keep the sources and ranges fixed, but do not let them consume the episode grid.
+                int minGridHeight = ResUtil.dp2px(40) + binding.episode.getPaddingBottom();
+                if (portrait && params.height < height && binding.episode.getMeasuredHeight() < minGridHeight) {
+                    params.height = height;
+                    super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+                }
+            }
+        };
     }
 
     private void configureWindow(Dialog dialog) {
@@ -173,6 +210,8 @@ public class EpisodeListDialog extends AppCompatDialogFragment implements FlagAd
         episodeAdapter.setUseTmdbCard(tmdbCard);
         // 弹层自建 adapter，不共享播放页那个实例；不设兜底图的话无 TMDB 数据的集永远是无图卡片
         episodeAdapter.setFallbackStillUrl(fallbackStillUrl);
+        // 短剧只装载一个分段，段内的局部下标不能拿来更新全剧的分段选择。
+        if (shortDrama) return;
         binding.episode.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override
             public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy) {
@@ -198,7 +237,9 @@ public class EpisodeListDialog extends AppCompatDialogFragment implements FlagAd
     /** 默认落在当前播放集所属的季，让弹层一打开就停在用户正在看的地方。 */
     private int defaultSeason(List<Episode> sourceEpisodes) {
         if (seasonSegments.isEmpty()) return Integer.MIN_VALUE;
-        int index = EpisodeSeasonSegments.indexOf(seasonSegments, getSelectedEpisodePosition(sourceEpisodes));
+        int position = getSelectedEpisodePosition(sourceEpisodes);
+        if (shortDrama && reverse) position = sourceEpisodes.size() - 1 - position;
+        int index = EpisodeSeasonSegments.indexOf(seasonSegments, position);
         return seasonSegments.get(index < 0 ? 0 : index).season();
     }
 
@@ -247,15 +288,32 @@ public class EpisodeListDialog extends AppCompatDialogFragment implements FlagAd
     private void bindEpisodesForSeason(List<Episode> sourceEpisodes) {
         List<Episode> episodes = visibleEpisodes(sourceEpisodes);
         int maxGroupSize = tmdbCard ? EpisodeRangePolicy.CARD_PAGE_MAX_SIZE : 0;
-        List<EpisodeGroupAdapter.Group> groups =
-                EpisodeGroupAdapter.build(episodes.size(), getSelectedEpisodePosition(episodes), reverse, maxGroupSize);
+        int selected = getSelectedEpisodePosition(episodes);
+        List<EpisodeGroupAdapter.Group> groups = shortDrama
+                ? EpisodeGroupAdapter.buildFixed(episodes.size(), selected, reverse, SHORT_DRAMA_GROUP_SIZE)
+                : EpisodeGroupAdapter.build(episodes.size(), selected, reverse, maxGroupSize);
         groupAdapter.addAll(withGlobalEpisodeLabels(groups, seasonOffset(), episodes.size()));
-        setEpisodes(episodes);
+        if (shortDrama) {
+            shortDramaEpisodes = new ArrayList<>(episodes);
+            showShortDramaGroup();
+        } else {
+            setEpisodes(episodes);
+            binding.episode.scrollToPosition(episodeAdapter.getPosition());
+        }
         binding.group.scrollToPosition(groupAdapter.getPosition());
-        binding.episode.scrollToPosition(episodeAdapter.getPosition());
     }
 
-    /** 当前季在源列表里的起始下标；用于把分组标签还原成全局集号。 */
+    private void showShortDramaGroup() {
+        if (groupAdapter.isEmpty()) {
+            setEpisodeItems(List.of());
+            return;
+        }
+        EpisodeGroupAdapter.Group group = groupAdapter.getItems().get(groupAdapter.getPosition());
+        setEpisodeItems(shortDramaEpisodes.subList(group.start, group.end));
+        scrollEpisodeToPosition(episodeAdapter.getPosition());
+    }
+
+    /** 当前季正序的起点；用于把分组标签还原成全局集号。 */
     private int seasonOffset() {
         if (seasonSegments.isEmpty()) return 0;
         for (EpisodeSeasonSegments.Segment segment : seasonSegments) {
@@ -286,13 +344,25 @@ public class EpisodeListDialog extends AppCompatDialogFragment implements FlagAd
 
     private List<Episode> visibleEpisodes(List<Episode> sourceEpisodes) {
         if (seasonSegments.isEmpty()) return sourceEpisodes;
-        List<Episode> sliced = EpisodeSeasonSegments.slice(sourceEpisodes, seasonSegments, selectedSeason);
+        List<Episode> sliced = shortDrama && reverse ? sliceReversedSeason(sourceEpisodes)
+                : EpisodeSeasonSegments.slice(sourceEpisodes, seasonSegments, selectedSeason);
         if (!sliced.isEmpty()) return sliced;
         // 源列表在 segments 快照之后被改短（如弹层打开期间倒序/合并集数），切不出内容时回退成
-        // 完整列表。此时必须同步清掉选中季，否则 seasonOffset() 仍返回该季起点，会在已是全局
+        // 完整列表。此时必须同步清掉选中季，否则季偏移仍返回该季起点，会在已是全局
         // 编号的列表上再叠一次偏移，标签与内容错位。
         selectedSeason = Integer.MIN_VALUE;
         return sourceEpisodes;
+    }
+
+    private List<Episode> sliceReversedSeason(List<Episode> sourceEpisodes) {
+        // Keep season offsets in episode-number order. Only mirror indices into the reversed source.
+        int size = sourceEpisodes.size();
+        for (EpisodeSeasonSegments.Segment segment : seasonSegments) {
+            if (segment.season() == selectedSeason && segment.end() <= size) {
+                return sourceEpisodes.subList(size - segment.end(), size - segment.start());
+            }
+        }
+        return List.of();
     }
 
     private void setEpisodes(List<Episode> episodes) {
@@ -307,6 +377,7 @@ public class EpisodeListDialog extends AppCompatDialogFragment implements FlagAd
     }
 
     private void updateEpisodeSpan(List<Episode> episodes) {
+        if (binding.getRoot().getLayoutParams().width <= 0) return;
         int span = getEpisodeSpan(episodes);
         if (span == episodeSpanCount) return;
         episodeSpanCount = span;
@@ -322,7 +393,7 @@ public class EpisodeListDialog extends AppCompatDialogFragment implements FlagAd
         for (Episode item : episodes) maxLen = Math.max(maxLen, item.getDisplayName().length());
         if (maxLen >= 12) return PlayerSetting.getEpisodeColumn();
         int ideal = maxLen >= 10 ? 130 : maxLen >= 7 ? 104 : 80;
-        int available = Math.max(ResUtil.dp2px(240), getWidth() - ResUtil.dp2px(28));
+        int available = Math.max(ResUtil.dp2px(240), binding.getRoot().getLayoutParams().width - ResUtil.dp2px(28));
         int span = available / ResUtil.dp2px(ideal);
         return Math.max(2, Math.min(4, span));
     }
@@ -342,7 +413,8 @@ public class EpisodeListDialog extends AppCompatDialogFragment implements FlagAd
     @Override
     public void onItemClick(EpisodeGroupAdapter.Group item) {
         groupAdapter.setSelected(item);
-        scrollEpisodeToPosition(item.start);
+        if (shortDrama) showShortDramaGroup();
+        else scrollEpisodeToPosition(item.start);
         binding.group.scrollToPosition(groupAdapter.getPosition());
     }
 

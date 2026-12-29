@@ -75,8 +75,16 @@ public class EpisodeGroupAdapter extends RecyclerView.Adapter<EpisodeGroupAdapte
     }
 
     public static List<Group> build(int size, int selectedIndex, boolean reverse, int maxGroupSize) {
+        return fromRanges(EpisodeRangePolicy.build(size, selectedIndex, reverse, maxGroupSize));
+    }
+
+    public static List<Group> buildFixed(int size, int selectedIndex, boolean reverse, int groupSize) {
+        return fromRanges(EpisodeRangePolicy.buildFixed(size, selectedIndex, reverse, groupSize));
+    }
+
+    private static List<Group> fromRanges(List<EpisodeRangePolicy.Range> ranges) {
         List<Group> groups = new ArrayList<>();
-        for (EpisodeRangePolicy.Range range : EpisodeRangePolicy.build(size, selectedIndex, reverse, maxGroupSize)) {
+        for (EpisodeRangePolicy.Range range : ranges) {
             Group group = new Group(range.label(), range.start(), range.end());
             group.selected = range.selected();
             groups.add(group);

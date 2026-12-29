@@ -10,6 +10,27 @@ import static org.junit.Assert.assertTrue;
 public class EpisodeRangePolicyTest {
 
     @Test
+    public void fixedGroupsKeepThirtyEpisodesEvenForShortLists() {
+        assertEquals(List.of(
+                new EpisodeRangePolicy.Range("1-30", 0, 30, false),
+                new EpisodeRangePolicy.Range("31-38", 30, 38, true)),
+                EpisodeRangePolicy.buildFixed(38, 30, false, 30));
+        assertEquals("1-20", EpisodeRangePolicy.build(38, 30, false, 30).get(0).label());
+    }
+
+    @Test
+    public void fixedGroupsInReverseKeepThePartialTailFirstAndSelectTheBoundary() {
+        assertEquals(List.of(
+                new EpisodeRangePolicy.Range("61", 0, 1, false),
+                new EpisodeRangePolicy.Range("60-31", 1, 31, true),
+                new EpisodeRangePolicy.Range("30-1", 31, 61, false)),
+                EpisodeRangePolicy.buildFixed(61, 30, true, 30));
+        assertEquals(2, EpisodeRangePolicy.selectedPosition(EpisodeRangePolicy.buildFixed(61, 31, true, 30)));
+        assertEquals(2, EpisodeRangePolicy.buildFixed(60, 0, true, 30).size());
+        assertTrue(EpisodeRangePolicy.buildFixed(0, 0, false, 30).isEmpty());
+    }
+
+    @Test
     public void build_usesNativeGroupSizeBreakpoints() {
         List<EpisodeRangePolicy.Range> ranges = EpisodeRangePolicy.build(501, 0, false);
 
