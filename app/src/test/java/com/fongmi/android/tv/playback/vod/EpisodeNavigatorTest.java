@@ -1,6 +1,7 @@
 package com.fongmi.android.tv.playback.vod;
 
 import com.fongmi.android.tv.bean.Episode;
+import com.fongmi.android.tv.bean.TmdbEpisode;
 
 import org.junit.Test;
 
@@ -164,6 +165,74 @@ public class EpisodeNavigatorTest {
     }
 
     @Test
+    public void shouldPreferTheScrapedEpisodeOverTheRawNeighbour() {
+        List<Episode> episodes = list("Show.S01E05.2160p.H265.mp4", "Show.S01E06.2160p.H265.mp4",
+                "Show.S01E07.2160p.H264.mp4");
+        episodes.get(0).setMappedTmdbEpisode(tmdb(5));
+        episodes.get(2).setMappedTmdbEpisode(tmdb(6));
+        assertSame(episodes.get(2), EpisodeNavigator.relative(episodes, 0, 1));
+        assertSame(episodes.get(2), EpisodeNavigator.relative(episodes, 2, 1));
+        Collections.reverse(episodes);
+        assertSame(episodes.get(0), EpisodeNavigator.relative(episodes, 2, -1));
+    }
+
+    @Test
+    public void shouldPreferScrapedCoordinatesEvenWhenTheSourceHasOnlyOneRelease() {
+        List<Episode> episodes = list("01", "02", "03", "04");
+        episodes.get(0).setTmdbEpisode(tmdb(1));
+        episodes.get(1).setMappedTmdbEpisode(new TmdbEpisode(2, "", "", "", "", 0, 0, 0, 2));
+        episodes.get(2).setMappedTmdbEpisode(tmdb(2));
+        assertSame(episodes.get(2), EpisodeNavigator.relative(episodes, 0, 1));
+        assertSame(episodes.get(3), EpisodeNavigator.relative(episodes, 0, 2));
+        assertSame(episodes.get(0), EpisodeNavigator.relative(episodes, 2, -1));
+    }
+
+    @Test
+    public void shouldKeepAnExactReleaseWhenTheScrapedEpisodeHasTwoVersions() {
+        List<Episode> episodes = list("Show.S01E05.2160p.H265.mp4", "Show.S01E06.2160p.H264.mp4",
+                "Show.S01E06.2160p.H265.mp4");
+        episodes.get(0).setTmdbEpisode(tmdb(5));
+        episodes.get(1).setTmdbEpisode(tmdb(6));
+        episodes.get(2).setTmdbEpisode(tmdb(6));
+        assertSame(episodes.get(2), EpisodeNavigator.relative(episodes, 0, 1));
+    }
+
+    @Test
+    public void shouldUseTheRawLineIfTheCurrentScrapedEpisodeHasNoMatch() {
+        List<Episode> episodes = list("Show.S01E05.2160p.H265.mp4", "Show.S01E06.2160p.H264.mp4");
+        episodes.get(0).setTmdbEpisode(tmdb(5));
+        assertSame(episodes.get(1), EpisodeNavigator.relative(episodes, 0, 1));
+    }
+
+    @Test
+    public void shouldFollowTheOriginalLineWhenTheNextFileChangesCodec() {
+        List<Episode> episodes = list(
+                "5 [7.85GB]  Whispers.of.Time.2026.S01E05.2160p.WEB-DL.50fps.H.265.AAC.mp4",
+                "6 [5.21GB]  Whispers.of.Time.2026.S01E06.2160p.WEB-DL.H.264.AAC.mp4");
+        assertSame(episodes.get(1), EpisodeNavigator.relative(episodes, 0, 1));
+        assertSame(episodes.get(1), EpisodeNavigator.relative(episodes, 1, 1));
+        Collections.reverse(episodes);
+        assertSame(episodes.get(0), EpisodeNavigator.relative(episodes, 1, -1));
+    }
+
+    @Test
+    public void shouldNotUseTheOriginalNeighbourIfTheCodecTracksOverlap() {
+        List<Episode> episodes = list("Show.S01E04.2160p.H264.mp4", "Show.S01E04.2160p.H265.mp4",
+                "Show.S01E05.2160p.H265.mp4", "Show.S01E06.2160p.H264.mp4");
+        assertSame(episodes.get(2), EpisodeNavigator.relative(episodes, 2, 1));
+    }
+
+    @Test
+    public void shouldNotUseTheOriginalNeighbourAcrossASeasonOrEpisodeGap() {
+        List<Episode> seasons = list("Show.S01E05.2160p.H265.mp4", "Show.S02E06.2160p.H264.mp4");
+        assertSame(seasons.get(0), EpisodeNavigator.relative(seasons, 0, 1));
+        List<Episode> gap = list("Show.S01E05.2160p.H265.mp4", "Show.S01E07.2160p.H264.mp4");
+        assertSame(gap.get(0), EpisodeNavigator.relative(gap, 0, 1));
+        List<Episode> quality = list("Show.S01E05.2160p.H265.mp4", "Show.S01E06.1080p.H264.mp4");
+        assertSame(quality.get(0), EpisodeNavigator.relative(quality, 0, 1));
+    }
+
+    @Test
     public void shouldIgnoreFileSizeAndChecksumChangesWithinOneRelease() {
         List<Episode> episodes = list("[494.7MB][ANi] Show - 01 [1080p][12ABCDEF].mkv", toaru(1),
                 "[501.2MB][ANi] Show - 02 [1080p][DEADBEEF].mkv");
@@ -248,6 +317,10 @@ public class EpisodeNavigatorTest {
     public void shouldStopOnConflictingReleaseOrderRatherThanGuessing() {
         List<Episode> episodes = list(ani(2), ani(1), toaru(1), ani(3));
         assertSame(episodes.get(0), EpisodeNavigator.relative(episodes, 0, 1));
+    }
+
+    private TmdbEpisode tmdb(int number) {
+        return new TmdbEpisode(number, "", "", "", "", 0, 0);
     }
 
     private List<Episode> list(String... names) {

@@ -1,6 +1,7 @@
 package com.fongmi.android.tv.playback.vod;
 
 import com.fongmi.android.tv.bean.Episode;
+import com.fongmi.android.tv.bean.TmdbEpisode;
 
 import java.util.HashMap;
 import java.util.HashSet;
@@ -16,6 +17,7 @@ public final class EpisodeNavigator {
 
     private static final Integer CONFLICTING_SEASONS = Integer.MIN_VALUE;
     private static final Pattern REVISION_TAG = Pattern.compile("(?:^|\\|)revision[0-9]+(?=\\||$)");
+    private static final Pattern VIDEO_CODEC_TAG = Pattern.compile("(?:^|\\|)(?:h26[45]|av1)(?=\\||$)");
 
     private EpisodeNavigator() {
     }
@@ -35,20 +37,52 @@ public final class EpisodeNavigator {
             }
             return episodes.get(position);
         }
-        if (selected == null || selected.isGeneratedLabel() || !isMixed(episodes)) {
-            int target = (int) Math.max(0L, Math.min((long) position + offset, episodes.size() - 1L));
-            return episodes.get(target);
-        }
-        if (!isNumbered(selected)) return selected;
-
+        boolean mixed = selected != null && !selected.isGeneratedLabel() && isMixed(episodes);
         int direction = Integer.signum(offset);
         long steps = Math.abs((long) offset);
         for (long step = 0; step < steps; step++) {
-            int next = nextPosition(episodes, position, direction);
+            if (position + direction < 0 || position + direction >= episodes.size()) break;
+            int next = scrapedPosition(episodes, position, direction);
+            if (next == position && !mixed) next = position + direction;
+            if (next == position && isNumbered(episodes.get(position))) {
+                next = nextPosition(episodes, position, direction);
+                if (next == position) next = adjacentCodecChange(episodes, position, direction);
+            }
             if (next == position) break;
             position = next;
         }
         return episodes.get(position);
+    }
+
+    // Use only playback metadata already bound to this line. Duplicate matches need source-version selection.
+    private static int scrapedPosition(List<Episode> episodes, int current, int direction) {
+        TmdbEpisode selected = scrapedEpisode(episodes.get(current));
+        if (selected == null) return current;
+        int match = current;
+        int order = 0;
+        for (int index = 0; index < episodes.size(); index++) {
+            TmdbEpisode candidate = scrapedEpisode(episodes.get(index));
+            if (candidate == null || candidate.getSeasonNumber() != selected.getSeasonNumber()
+                    || candidate.getNumber() == selected.getNumber()) continue;
+            // Forward in the list can mean descending episode numbers after a sort reversal.
+            int side = Integer.compare(index, current);
+            int delta = candidate.getNumber() - selected.getNumber();
+            int candidateOrder = Integer.signum(delta) * side;
+            if (order != 0 && order != candidateOrder) return current;
+            order = candidateOrder;
+            if (side != direction || Math.abs(delta) != 1) continue;
+            if (match != current) return current;
+            match = index;
+        }
+        return match;
+    }
+
+    private static TmdbEpisode scrapedEpisode(Episode episode) {
+        if (episode == null || episode.isGeneratedLabel()) return null;
+        TmdbEpisode mapped = episode.getAutomaticTmdbEpisode();
+        if (mapped == null || mapped.getSeasonNumber() <= 0 || mapped.getNumber() <= 0) return null;
+        EpisodeLabel label = episode.getLabel();
+        return label.isPreview() || label.isAmbiguous() || label.isSpecial() || !label.part().isEmpty() ? null : mapped;
     }
 
     private static boolean isVarietyPlaylist(List<Episode> episodes) {
@@ -276,6 +310,41 @@ public final class EpisodeNavigator {
             if (fallback == current) fallback = index;
         }
         return fallback;
+    }
+
+    /** A cloud line can change codecs between files without offering different release tracks. */
+    private static int adjacentCodecChange(List<Episode> episodes, int current, int direction) {
+        int adjacent = current + direction;
+        if (adjacent < 0 || adjacent >= episodes.size() || !isNumbered(episodes.get(adjacent))) return current;
+        EpisodeLabel selected = episodes.get(current).getLabel();
+        EpisodeLabel candidate = episodes.get(adjacent).getLabel();
+        if (selected.season() == null || !selected.season().equals(candidate.season())
+                || selected.isSpecial() || candidate.isSpecial() || !selected.part().isEmpty() || !candidate.part().isEmpty()
+                || Math.abs(selected.number() - candidate.number()) != 1) return current;
+
+        String selectedGroup = releaseGroup(selected);
+        String candidateGroup = releaseGroup(candidate);
+        String base = withoutVideoCodec(selectedGroup);
+        if (selectedGroup.equals(candidateGroup) || base.isEmpty() || base.equals(selectedGroup)
+                || candidateGroup.equals(base) || !base.equals(withoutVideoCodec(candidateGroup))) return current;
+
+        // Require one ordered track after ignoring the codec, not overlapping versions of a season.
+        int order = Integer.compare(candidate.number(), selected.number()) * direction;
+        Integer previous = null;
+        for (Episode episode : episodes) {
+            if (!isNumbered(episode)) continue;
+            EpisodeLabel label = episode.getLabel();
+            if (label.isSpecial() || label.season() != null && !selected.season().equals(label.season())
+                    || !base.equals(withoutVideoCodec(releaseGroup(label)))) continue;
+            if (previous != null && Integer.compare(label.number(), previous) != order) return current;
+            previous = label.number();
+        }
+        return adjacent;
+    }
+
+    private static String withoutVideoCodec(String group) {
+        String result = VIDEO_CODEC_TAG.matcher(group).replaceAll("");
+        return result.startsWith("|") ? result.substring(1) : result;
     }
 
     private static boolean isNumbered(Episode episode) {
