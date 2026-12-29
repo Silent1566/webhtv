@@ -2,6 +2,7 @@ package com.fongmi.android.tv.bean;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.room.ColumnInfo;
 import androidx.room.Entity;
 import androidx.room.PrimaryKey;
 
@@ -38,6 +39,41 @@ public class Keep implements Diffable<Keep> {
     @SerializedName("cid")
     private int cid;
 
+    // Only the most recent playable episode is retained independently of History.
+    @SerializedName("episodeRemarks")
+    @ColumnInfo(defaultValue = "")
+    private String episodeRemarks;
+    @SerializedName("episodeUrl")
+    @ColumnInfo(defaultValue = "")
+    private String episodeUrl;
+    @SerializedName("episodeNumber")
+    @ColumnInfo(defaultValue = "0")
+    private int episodeNumber;
+    @SerializedName("position")
+    @ColumnInfo(defaultValue = "0")
+    private long position;
+    @SerializedName("duration")
+    @ColumnInfo(defaultValue = "0")
+    private long duration;
+    @SerializedName("vodFlag")
+    @ColumnInfo(defaultValue = "")
+    private String vodFlag;
+    @SerializedName("mediaType")
+    @ColumnInfo(defaultValue = "")
+    private String mediaType;
+    @SerializedName("tmdbId")
+    @ColumnInfo(defaultValue = "0")
+    private int tmdbId;
+    @SerializedName("tmdbSeasonNumber")
+    @ColumnInfo(defaultValue = "0")
+    private int tmdbSeasonNumber;
+    @SerializedName("tmdbEpisodeNumber")
+    @ColumnInfo(defaultValue = "0")
+    private int tmdbEpisodeNumber;
+    @SerializedName("progressTime")
+    @ColumnInfo(defaultValue = "0")
+    private long progressTime;
+
     public static List<Keep> arrayFrom(String str) {
         Type listType = TypeToken.getParameterized(List.class, Keep.class).getType();
         List<Keep> items = App.gson().fromJson(str, listType);
@@ -50,6 +86,15 @@ public class Keep implements Diffable<Keep> {
 
     public static Keep find(int cid, String key) {
         return AppDatabase.get().getKeepDao().find(cid, key);
+    }
+
+    // Only site@@@vod and site@@@vod@@@<this cid> are interchangeable.
+    public static String alternateKey(int cid, String key) {
+        String[] parts = key.split(AppDatabase.SYMBOL, -1);
+        if (parts.length < 2 || parts[0].isEmpty() || parts[1].isEmpty()) return key;
+        if (parts.length == 2) return key + AppDatabase.SYMBOL + cid;
+        if (parts.length == 3 && parts[2].equals(Integer.toString(cid))) return parts[0] + AppDatabase.SYMBOL + parts[1];
+        return key;
     }
 
     public static boolean exist(String key) {
@@ -138,6 +183,94 @@ public class Keep implements Diffable<Keep> {
 
     public void setCid(int cid) {
         this.cid = cid;
+    }
+
+    public String getEpisodeRemarks() {
+        return episodeRemarks == null ? "" : episodeRemarks;
+    }
+
+    public void setEpisodeRemarks(String episodeRemarks) {
+        this.episodeRemarks = episodeRemarks;
+    }
+
+    public String getEpisodeUrl() {
+        return episodeUrl == null ? "" : episodeUrl;
+    }
+
+    public void setEpisodeUrl(String episodeUrl) {
+        this.episodeUrl = episodeUrl;
+    }
+
+    public int getEpisodeNumber() {
+        return episodeNumber;
+    }
+
+    public void setEpisodeNumber(int episodeNumber) {
+        this.episodeNumber = episodeNumber;
+    }
+
+    public long getPosition() {
+        return position;
+    }
+
+    public void setPosition(long position) {
+        this.position = position;
+    }
+
+    public long getDuration() {
+        return duration;
+    }
+
+    public void setDuration(long duration) {
+        this.duration = duration;
+    }
+
+    public String getVodFlag() {
+        return vodFlag == null ? "" : vodFlag;
+    }
+
+    public void setVodFlag(String vodFlag) {
+        this.vodFlag = vodFlag;
+    }
+
+    public String getMediaType() {
+        return mediaType == null ? "" : mediaType;
+    }
+
+    public void setMediaType(String mediaType) {
+        this.mediaType = mediaType;
+    }
+
+    public int getTmdbId() {
+        return tmdbId;
+    }
+
+    public void setTmdbId(int tmdbId) {
+        this.tmdbId = tmdbId;
+    }
+
+    public int getTmdbSeasonNumber() {
+        return tmdbSeasonNumber;
+    }
+
+    public void setTmdbSeasonNumber(int tmdbSeasonNumber) {
+        this.tmdbSeasonNumber = tmdbSeasonNumber;
+    }
+
+    public int getTmdbEpisodeNumber() {
+        return tmdbEpisodeNumber;
+    }
+
+    public void setTmdbEpisodeNumber(int tmdbEpisodeNumber) {
+        this.tmdbEpisodeNumber = tmdbEpisodeNumber;
+    }
+
+    public long getProgressTime() {
+        return progressTime;
+    }
+
+    public void setProgressTime(long progressTime) {
+        this.progressTime = progressTime;
     }
 
     public String getSiteKey() {

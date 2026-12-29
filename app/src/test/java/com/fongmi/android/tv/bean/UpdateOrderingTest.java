@@ -1,6 +1,7 @@
 package com.fongmi.android.tv.bean;
 
 import com.fongmi.android.tv.BuildConfig;
+import com.fongmi.android.tv.db.AppDatabase;
 import com.fongmi.android.tv.utils.AppVersion;
 
 import org.junit.Test;
@@ -59,6 +60,7 @@ public class UpdateOrderingTest {
         update.name = name;
         update.versionName = "5.6.0";
         update.code = code;
+        update.databaseVersion = AppDatabase.VERSION;
         update.githubUrl = "https://example.invalid/" + name + ".apk";
         return update;
     }
