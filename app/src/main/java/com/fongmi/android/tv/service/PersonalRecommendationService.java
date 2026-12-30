@@ -1464,7 +1464,7 @@ public class PersonalRecommendationService {
                     return staleDoubanCache(file, cacheType, subjectId);
                 }
                 if ("photos".equals(cacheType) && Photos.isChallenge(body)) blockDoubanRequests();
-                if (!strict && (!isCacheableDoubanResponse(body) || "photos".equals(cacheType) && Photos.parse(body, subjectId).isEmpty())) {
+                if (!strict && !isUsableDoubanResponse(body, cacheType, subjectId)) {
                     SpiderDebug.log("personal-rec", "Douban response ignored url=%s", url);
                     return staleDoubanCache(file, cacheType, subjectId);
                 }
@@ -1526,7 +1526,21 @@ public class PersonalRecommendationService {
             try { Comments.parse(body, subjectId, "interests".equals(cacheType) ? Kind.SHORT : Kind.REVIEW, 0); return body; }
             catch (RuntimeException e) { return null; }
         }
-        return isCacheableDoubanResponse(body) && (!"photos".equals(cacheType) || !Photos.parse(body, subjectId).isEmpty()) ? body : null;
+        return isUsableDoubanResponse(body, cacheType, subjectId) ? body : null;
+    }
+
+    // Apply the same rule to fresh responses, legacy disk entries and stale fallback.
+    private static boolean isUsableDoubanResponse(String body, String cacheType, String subjectId) {
+        if (!isCacheableDoubanResponse(body)) return false;
+        if ("photos".equals(cacheType)) return !Photos.parse(body, subjectId).isEmpty();
+        if ("suggest".equals(cacheType) || "search_page".equals(cacheType)) {
+            List<DoubanSubject> subjects = "suggest".equals(cacheType) ? parseDoubanSubjects(body) : parseDoubanSearchPage(body);
+            for (DoubanSubject subject : subjects) {
+                if (subject.id.matches("[1-9][0-9]{0,17}")) return true;
+            }
+            return false;
+        }
+        return true;
     }
 
     private boolean isDoubanRequestBlocked() {
@@ -1725,7 +1739,7 @@ public class PersonalRecommendationService {
         if (isBlank(body)) return false;
         try {
             JsonElement element = JsonParser.parseString(body);
-            if (element != null && element.isJsonArray()) return true;
+            if (element != null && element.isJsonArray()) return !element.getAsJsonArray().isEmpty();
             if (element != null && element.isJsonObject()) {
                 return !hasDoubanApiError(element.getAsJsonObject());
             }
