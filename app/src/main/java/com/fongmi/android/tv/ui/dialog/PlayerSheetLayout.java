@@ -43,7 +43,11 @@ public final class PlayerSheetLayout {
         behavior.setMaxHeight(Math.max(1, preferredHeight));
         behavior.setPeekHeight(Math.max(1, preferredHeight));
         behavior.setSkipCollapsed(true);
-        behavior.setState(BottomSheetBehavior.STATE_EXPANDED);
+        // With BOTTOM gravity, zero is a layout offset, but Material treats it as an
+        // absolute top when settling. A second measurement must not restart expansion.
+        if (behavior.getState() != BottomSheetBehavior.STATE_EXPANDED) {
+            behavior.setState(BottomSheetBehavior.STATE_EXPANDED);
+        }
     }
 
     private static final class Placement implements View.OnLayoutChangeListener {

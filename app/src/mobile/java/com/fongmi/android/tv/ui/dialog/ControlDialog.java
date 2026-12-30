@@ -56,6 +56,7 @@ public class ControlDialog extends BaseBottomSheetDialog implements ParseAdapter
     private PlayerManager player;
     private History history;
     private boolean parse;
+    private boolean shortDrama;
     private boolean ready;
     private int scrollBasePaddingBottom;
 
@@ -65,6 +66,11 @@ public class ControlDialog extends BaseBottomSheetDialog implements ParseAdapter
 
     public static ControlDialog create() {
         return new ControlDialog();
+    }
+
+    public ControlDialog shortDrama(boolean shortDrama) {
+        this.shortDrama = shortDrama;
+        return this;
     }
 
     public ControlDialog parent(ActivityVideoBinding parent) {
@@ -255,8 +261,10 @@ public class ControlDialog extends BaseBottomSheetDialog implements ParseAdapter
 
     @Override
     public void onStart() {
+        Dialog dialog = getDialog();
+        if (dialog instanceof BottomSheetDialog sheetDialog) setBehavior(sheetDialog);
         super.onStart();
-        configureWindow(getDialog());
+        configureWindow(dialog);
     }
 
     private void configureWindow(Dialog dialog) {
@@ -271,6 +279,11 @@ public class ControlDialog extends BaseBottomSheetDialog implements ParseAdapter
     @Override
     protected ViewBinding getBinding(@NonNull LayoutInflater inflater, @Nullable ViewGroup container) {
         binding = DialogControlBinding.inflate(inflater, container, false);
+        if (shortDrama) {
+            ViewGroup content = (ViewGroup) binding.speedPresets.getParent();
+            content.removeView(binding.speedPresets);
+            content.addView(binding.speedPresets, content.indexOfChild(binding.speed) + 1);
+        }
         speeds = Arrays.asList(binding.speed05, binding.speed075, binding.speed10, binding.speed125, binding.speed15, binding.speed175, binding.speed20, binding.speed25, binding.speed30, binding.speed50);
         displays = Arrays.asList(binding.displayTime, binding.displayTraffic, binding.displaySize, binding.displayProgress, binding.displayMini, binding.displayTitle, binding.displayParams, binding.displayMediaBadges);
         return binding;
