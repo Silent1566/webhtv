@@ -73,8 +73,14 @@ public final class DoubanMetadataProvider implements MetadataProvider {
     }
 
     @Override public List<Candidate> search(Resource resource, Query query) {
-        if (query == null || query.title().isEmpty()) return List.of();
-        List<Candidate> candidates = parseCandidates(service.loadDoubanMetadataSuggestions(query.title()));
+        if (query == null || query.title().isEmpty() || Thread.currentThread().isInterrupted()) return List.of();
+        String title = query.title().replace("\u200e", "").replace("\u200f", "").trim();
+        String body = service.loadDoubanMetadataSuggestions(title);
+        if (Thread.currentThread().isInterrupted()) return List.of();
+        List<Candidate> candidates = "[]".equals(body)
+                ? parseCandidates(service.loadDoubanMetadataSearchPage(title))
+                : parseCandidates(body);
+        if (Thread.currentThread().isInterrupted()) return List.of();
         rememberCandidates(candidates);
         return candidates;
     }
@@ -321,12 +327,18 @@ public final class DoubanMetadataProvider implements MetadataProvider {
     }
 
     public static List<Candidate> parseCandidates(String body) {
-        List<Candidate> candidates = new ArrayList<>();
-        if (body == null || body.isBlank()) return candidates;
+        if (body == null || body.isBlank()) return List.of();
         try {
-            JsonElement root = JsonParser.parseString(body);
-            JsonArray items = candidateItems(root);
-            if (items == null) return candidates;
+            return parseCandidates(candidateItems(JsonParser.parseString(body)));
+        } catch (RuntimeException ignored) {
+            return List.of();
+        }
+    }
+
+    private static List<Candidate> parseCandidates(JsonArray items) {
+        List<Candidate> candidates = new ArrayList<>();
+        if (items == null) return candidates;
+        try {
             for (JsonElement item : items) {
                 JsonObject object = candidateObject(item);
                 if (object == null) continue;

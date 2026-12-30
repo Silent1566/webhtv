@@ -58,6 +58,19 @@ public class PersonalRecommendationServiceTest {
         field.setAccessible(true); field.setBoolean(null, true);
     }
 
+    @Test public void metadataSuggestionsReturnExplicitEmptyOnlyForSuccessfulEmptyArrays() throws Exception {
+        resetDoubanRequestState();
+        try {
+            CommentsGateway gateway = new CommentsGateway();
+            gateway.body = "[ ]";
+            assertEquals("[]", gateway.loadDoubanMetadataSuggestions("牧神记"));
+            assertTrue(gateway.cache.isEmpty());
+            gateway.status = 500;
+            assertEquals("", gateway.loadDoubanMetadataSuggestions("牧神记"));
+            assertTrue(gateway.cache.isEmpty());
+        } finally { resetDoubanRequestState(); }
+    }
+
     @Test public void metadataSuggestionsRetryEmptyResultsAndReuseOnlyHits() throws Exception {
         resetDoubanRequestState();
         try {
