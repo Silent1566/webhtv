@@ -26,9 +26,13 @@ public final class EpisodeRangePolicy {
     }
 
     public static List<Range> build(int size, int selectedIndex, boolean reverse, int maxGroupSize) {
+        return buildFixed(size, selectedIndex, reverse, groupSize(size, maxGroupSize));
+    }
+
+    public static List<Range> buildFixed(int size, int selectedIndex, boolean reverse, int groupSize) {
         List<Range> ranges = new ArrayList<>();
         if (size <= 0) return ranges;
-        int groupSize = groupSize(size, maxGroupSize);
+        groupSize = Math.max(1, groupSize);
         int count = (int) Math.ceil(size / (float) groupSize);
         int remainder = size % groupSize;
         for (int i = 0; i < count; i++) {
