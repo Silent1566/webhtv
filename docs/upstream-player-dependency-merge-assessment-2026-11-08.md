@@ -1,5 +1,9 @@
 # FongMi/TV 新提交合入评估（2026-11-08）
 
+- [P-HEVC-20261230-dev1：合入 ARM64 Main10 边缘滤波优化，保留 dev1 的 P5 适配](P-HEVC-20261230-dev1-merge.md)。
+
+- [P-HEVC-20261230：MPV ARM64 HEVC Main10 边缘滤波优化](P-HEVC-20261230-arm64-sao.md)。
+
 - [C-SYNC-SILENT1566-20261229：Silent1566 合入 dev1，保留本地适配并修正手机 WebHome 全屏安全区](C-SYNC-SILENT1566-20261229-dev1-merge.md)。
 
 - [C-WAIT-20261228：网络点播起播等待](C-WAIT-20261228-vod-startup.md)。
