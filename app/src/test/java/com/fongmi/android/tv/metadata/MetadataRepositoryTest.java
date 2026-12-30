@@ -129,6 +129,56 @@ public class MetadataRepositoryTest {
         }
     }
 
+    @Test public void metadataFallbackMatchesOnlyCompleteDoubanMovieAliases() {
+        enabled.retainAll(EnumSet.of(Source.DOUBAN));
+        String name = "克里夫·布斯的惊险再冒险";
+        String english = "The Further Mis-Adventures of Cliff Booth";
+        Identity id = new Identity(Source.DOUBAN, MediaType.MOVIE, "37296243");
+        for (Candidate film : List.of(new Candidate(id, name, 2026, "", english, "", null),
+                new Candidate(id, name + " " + english, 2026, ""))) {
+            douban.candidates = List.of(film);
+            for (String title : List.of(name, english, name + " " + english)) {
+                repository.clearCache();
+                Query query = new Query(title, 2026, MediaType.MOVIE, "zh-CN");
+                assertEquals(title, "DOUBAN summary", repository.resolve(ONE, query, RAW, null).overview());
+            }
+        }
+    }
+
+    @Test public void metadataFallbackRejectsAliasAmbiguityPartialNamesConflictingYearsAndSeasons() {
+        enabled.retainAll(EnumSet.of(Source.DOUBAN));
+        Candidate a = douban.candidate("11", "同名电影 Shared Film", 2026, MediaType.MOVIE);
+        Candidate b = douban.candidate("12", "另一部 Shared Film", 2026, MediaType.MOVIE);
+        douban.candidates = List.of(a, b, douban.candidate("13", "牧神记 年番3", 2026, MediaType.TV),
+                douban.candidate("14", "同名电视剧 Season 2", 2026, MediaType.TV));
+        for (String bad : List.of("Shared Film", "同名电影 Other Film", "Shared", "牧神记", "同名电视剧"))
+            assertEquals(RAW, repository.resolve(ONE, new Query(bad, 2026, MediaType.UNKNOWN, "zh-CN"), RAW, null));
+        assertEquals(RAW, repository.resolve(ONE, new Query("同名电影", 2025, MediaType.MOVIE, "zh-CN"), RAW, null));
+        assertEquals(RAW, repository.resolve(ONE, new Query("同名电影", 2026, MediaType.TV, "zh-CN"), RAW, null));
+        assertEquals(0, douban.details);
+    }
+
+    @Test public void metadataFallbackUnderstandsCopiedDoubanYearWithoutTreatingTheDirectionMarkAsPartOfTheName() {
+        enabled.retainAll(EnumSet.of(Source.DOUBAN));
+        String combined = "克里夫·布斯的惊险再冒险 The Further Mis-Adventures of Cliff Booth";
+        Query pasted = new Query(combined + "\u200e (2026)", 0, MediaType.MOVIE, "zh-CN");
+        douban.candidates = List.of(douban.candidate("37296243", combined, 2026, MediaType.MOVIE));
+        DetailMetadata result = repository.resolve(ONE, pasted, RAW, null);
+        assertEquals("DOUBAN summary", result.overview());
+        assertEquals(1, douban.searches);
+    }
+
+    @Test public void metadataFallbackNeverTreatsCardDescriptionsOrEditionMarkersAsMovieAliases() {
+        enabled.retainAll(EnumSet.of(Source.DOUBAN));
+        Identity id = new Identity(Source.DOUBAN, MediaType.MOVIE, "123");
+        douban.candidates = List.of(new Candidate(id, "示例", 2026, "", "USA / Drama", "", null),
+                douban.candidate("456", "示例电影 Season 2", 2026, MediaType.MOVIE));
+        for (String title : List.of("USA / Drama", "示例电影", "Season 2")) {
+            assertEquals(title, RAW, repository.resolve(ONE, new Query(title, 2026, MediaType.MOVIE, "zh-CN"), RAW, null));
+        }
+        assertEquals(0, douban.details);
+    }
+
     @Test public void automaticMatchDoesNotSearchWithoutYear() {
         assertEquals(RAW, repository.resolve(ONE, new Query("Shared title", 0, MediaType.TV, "zh-CN"), RAW, null));
         assertEquals(0, douban.searches + bangumi.searches);

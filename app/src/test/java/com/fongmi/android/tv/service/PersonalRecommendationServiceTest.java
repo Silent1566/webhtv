@@ -58,6 +58,66 @@ public class PersonalRecommendationServiceTest {
         field.setAccessible(true); field.setBoolean(null, true);
     }
 
+    @Test public void metadataSuggestionsReturnExplicitEmptyOnlyForSuccessfulEmptyArrays() throws Exception {
+        resetDoubanRequestState();
+        try {
+            CommentsGateway gateway = new CommentsGateway();
+            gateway.body = "[ ]";
+            assertEquals("[]", gateway.loadDoubanMetadataSuggestions("牧神记"));
+            assertTrue(gateway.cache.isEmpty());
+            gateway.status = 500;
+            assertEquals("", gateway.loadDoubanMetadataSuggestions("牧神记"));
+            assertTrue(gateway.cache.isEmpty());
+        } finally { resetDoubanRequestState(); }
+    }
+
+    @Test public void metadataSuggestionsRetryEmptyResultsAndReuseOnlyHits() throws Exception {
+        resetDoubanRequestState();
+        try {
+            CommentsGateway gateway = new CommentsGateway();
+            gateway.body = "[ ]";
+            gateway.loadDoubanMetadataSuggestions("牧神记");
+            assertTrue(gateway.cache.isEmpty());
+
+            String hit = "[{\"id\":\"36576581\",\"title\":\"牧神记 年番1\",\"year\":\"2024\",\"episode\":\"52\"}]";
+            gateway.body = hit;
+            assertEquals(hit, gateway.loadDoubanMetadataSuggestions("牧神记"));
+            gateway.body = "[]";
+            assertEquals(hit, gateway.loadDoubanMetadataSuggestions("牧神记"));
+            assertEquals(2, gateway.calls);
+        } finally { resetDoubanRequestState(); }
+    }
+
+    @Test public void metadataSuggestionsIgnoreLegacyEmptyCacheEvenOnNetworkFailure() throws Exception {
+        resetDoubanRequestState();
+        try {
+            CommentsGateway gateway = new CommentsGateway();
+            gateway.body = "[{\"id\":\"36576581\",\"title\":\"牧神记 年番1\"}]";
+            gateway.loadDoubanMetadataSuggestions("牧神记");
+            assertEquals(1, gateway.cache.size());
+            gateway.cache.replaceAll((file, old) -> "[]");
+            gateway.status = 500;
+            assertEquals("", gateway.loadDoubanMetadataSuggestions("牧神记"));
+            assertEquals(2, gateway.calls);
+            gateway.status = 200;
+            assertEquals(gateway.body, gateway.loadDoubanMetadataSuggestions("牧神记"));
+            assertEquals(3, gateway.calls);
+        } finally { resetDoubanRequestState(); }
+    }
+
+    @Test public void metadataSuggestionsDoNotCachePayloadsWithoutAUsableSubject() throws Exception {
+        resetDoubanRequestState();
+        try {
+            CommentsGateway gateway = new CommentsGateway();
+            for (String body : List.of("{\"subjects\":{\"items\":[]}}", "[null,{},{\"title\":\"无编号\"}]")) {
+                gateway.body = body;
+                gateway.loadDoubanMetadataSuggestions("牧神记");
+                assertTrue(gateway.cache.isEmpty());
+            }
+            assertEquals(2, gateway.calls);
+        } finally { resetDoubanRequestState(); }
+    }
+
     @Test public void commentsSuggestionsAreStrictUncachedAndCancellable() throws Exception {
         resetDoubanRequestState();
         try {

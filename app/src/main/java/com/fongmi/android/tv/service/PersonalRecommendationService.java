@@ -90,6 +90,7 @@ public class PersonalRecommendationService {
     private static final double SCORE_DUPLICATE_SIGNAL_BONUS = 12.0;
     private static final double SCORE_RATING_WEIGHT = 0.8;
     private static final Pattern YEAR = Pattern.compile("(19\\d{2}|20\\d{2})");
+    private static final Pattern PAGE_YEAR = Pattern.compile("[\\s\\p{Z}\\u200e\\u200f]*\\(([0-9]{4})\\)$");
 
     private final TmdbService tmdbService;
     private final TmdbConfig tmdbConfig;
@@ -162,7 +163,7 @@ public class PersonalRecommendationService {
         return loadFromDouban(currentVod, 0, DEFAULT_PAGE_SIZE).getItems();
     }
 
-    /** Raw Douban suggestion payload for display metadata; deliberately excludes search-page fallback. */
+    /** A successful empty suggestion list is "[]"; a transport or payload failure is blank. */
     public String loadDoubanMetadataSuggestions(@Nullable String title) {
         if (isBlank(title)) return "";
         HttpUrl base = HttpUrl.parse(DOUBAN_SUGGEST_URL);
@@ -1314,15 +1315,50 @@ public class PersonalRecommendationService {
             if (!subjects.isEmpty()) return subjects;
         }
         if (!allowSearchPageFallback) return new ArrayList<>();
+        return parseDoubanSearchPage(requestDoubanSearchPage(keyword));
+    }
 
+    private String requestDoubanSearchPage(String keyword) {
+        if (isBlank(keyword) || Thread.currentThread().isInterrupted()) return "";
         HttpUrl pageBase = HttpUrl.parse(DOUBAN_SEARCH_PAGE_URL);
-        if (pageBase == null) return new ArrayList<>();
+        if (pageBase == null) return "";
         HttpUrl pageUrl = pageBase.newBuilder()
                 .addQueryParameter("search_text", keyword)
                 .addQueryParameter("cat", "1002")
                 .build();
-        return parseDoubanSearchPage(
-                requestDouban(pageUrl, DOUBAN_SEARCH_PAGE_REFERER, "search_page"));
+        return requestDouban(pageUrl, DOUBAN_SEARCH_PAGE_REFERER, "search_page");
+    }
+
+    /** Return only movie/TV cards, never HTML, people or the user data following window.__DATA__. */
+    public JsonArray loadDoubanMetadataSearchPage(String title) {
+        return doubanSearchCards(requestDoubanSearchPage(title));
+    }
+
+    // The cache and display parser must agree on which page items are usable.
+    private static JsonArray doubanSearchCards(String body) {
+        JsonObject page = doubanSearchPageData(body);
+        JsonArray cards = new JsonArray();
+        JsonArray items = jsonArray(page, "items");
+        if (items == null || hasDoubanSearchPageError(page)) return cards;
+        for (JsonElement element : items) {
+            if (!element.isJsonObject()) continue;
+            JsonObject card = element.getAsJsonObject();
+            if (!"search_subject".equals(DoubanSubject.string(card, "tpl_name"))
+                    || !DoubanSubject.string(card, "layout").isEmpty()
+                    || !DoubanSubject.string(card, "id").matches("[1-9][0-9]{0,17}")) continue;
+            String name = DoubanSubject.string(card, "title", "name");
+            Matcher suffix = PAGE_YEAR.matcher(name);
+            if (suffix.find()) {
+                name = name.substring(0, suffix.start()).trim();
+                card.addProperty("title", name);
+                card.addProperty("year", suffix.group(1));
+            }
+            if (name.isEmpty()) continue;
+            if (DoubanSubject.isTvLike(card)) card.addProperty("type", "tv");
+            else if (DoubanSubject.string(card, "more_url").contains("is_tv:'0'")) card.addProperty("type", "movie");
+            cards.add(card);
+        }
+        return cards;
     }
 
     private DoubanRating fetchDoubanAbstractRating(DoubanSubject subject) {
@@ -1464,7 +1500,9 @@ public class PersonalRecommendationService {
                     return staleDoubanCache(file, cacheType, subjectId);
                 }
                 if ("photos".equals(cacheType) && Photos.isChallenge(body)) blockDoubanRequests();
-                if (!strict && (!isCacheableDoubanResponse(body) || "photos".equals(cacheType) && Photos.parse(body, subjectId).isEmpty())) {
+                if (!strict && !isUsableDoubanResponse(body, cacheType, subjectId)) {
+                    // A fresh, explicit miss supersedes stale hits, but is never written to disk.
+                    if ("suggest".equals(cacheType) && body.trim().matches("\\[\\s*\\]")) return "[]";
                     SpiderDebug.log("personal-rec", "Douban response ignored url=%s", url);
                     return staleDoubanCache(file, cacheType, subjectId);
                 }
@@ -1526,7 +1564,21 @@ public class PersonalRecommendationService {
             try { Comments.parse(body, subjectId, "interests".equals(cacheType) ? Kind.SHORT : Kind.REVIEW, 0); return body; }
             catch (RuntimeException e) { return null; }
         }
-        return isCacheableDoubanResponse(body) && (!"photos".equals(cacheType) || !Photos.parse(body, subjectId).isEmpty()) ? body : null;
+        return isUsableDoubanResponse(body, cacheType, subjectId) ? body : null;
+    }
+
+    // Apply the same rule to fresh responses, legacy disk entries and stale fallback.
+    private static boolean isUsableDoubanResponse(String body, String cacheType, String subjectId) {
+        if (!isCacheableDoubanResponse(body)) return false;
+        if ("photos".equals(cacheType)) return !Photos.parse(body, subjectId).isEmpty();
+        if ("search_page".equals(cacheType)) return !doubanSearchCards(body).isEmpty();
+        if ("suggest".equals(cacheType)) {
+            for (DoubanSubject subject : parseDoubanSubjects(body)) {
+                if (subject.id.matches("[1-9][0-9]{0,17}")) return true;
+            }
+            return false;
+        }
+        return true;
     }
 
     private boolean isDoubanRequestBlocked() {
@@ -1725,7 +1777,7 @@ public class PersonalRecommendationService {
         if (isBlank(body)) return false;
         try {
             JsonElement element = JsonParser.parseString(body);
-            if (element != null && element.isJsonArray()) return true;
+            if (element != null && element.isJsonArray()) return !element.getAsJsonArray().isEmpty();
             if (element != null && element.isJsonObject()) {
                 return !hasDoubanApiError(element.getAsJsonObject());
             }
