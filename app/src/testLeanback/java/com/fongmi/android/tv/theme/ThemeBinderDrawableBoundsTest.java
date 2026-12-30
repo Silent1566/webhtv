@@ -2,6 +2,7 @@ package com.fongmi.android.tv.theme;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
 import android.graphics.Bitmap;
@@ -73,7 +74,7 @@ public class ThemeBinderDrawableBoundsTest {
                 rightFillPixel(initial, (TextView) flags.getChildAt(0)));
         ThemeBinder.bind(root, ThemeTokens.light(), ThemeTokens.dark());
         Bitmap bound = draw(root);
-        capture(bound);
+        capture(bound, "playback-chips.png");
 
         for (int r = 0; r < root.getChildCount(); r++) {
             LinearLayout row = (LinearLayout) root.getChildAt(r);
@@ -106,6 +107,45 @@ public class ThemeBinderDrawableBoundsTest {
         draw(root);
         assertEquals("overlay classification must not resize the live background",
                 expected, item.getBackground().getBounds());
+    }
+
+    @Test
+    public void enabledDanmakuDrawsBorderOnlyWhileItHasRemoteFocus() throws Exception {
+        FrameLayout root = new FrameLayout(themedContext());
+        root.setBackgroundColor(WALLPAPER);
+        LayoutInflater.from(root.getContext()).inflate(R.layout.view_control_vod_action, root);
+        LinearLayout buttons = root.findViewById(R.id.container);
+        TextView next = buttons.findViewById(R.id.next);
+        TextView previous = buttons.findViewById(R.id.prev);
+        TextView danmaku = buttons.findViewById(R.id.danmaku);
+        for (int i = 0; i < buttons.getChildCount(); i++) {
+            View button = buttons.getChildAt(i);
+            button.setVisibility(button == next || button == previous || button == danmaku ? View.VISIBLE : View.GONE);
+        }
+        render(root);
+        int offColor = danmaku.getCurrentTextColor();
+        danmaku.setSelected(true);
+        assertTrue(next.requestFocus());
+        Bitmap initial = draw(root);
+        capture(initial, "danmaku-unfocused.png");
+        int nextRing = topCenterPixel(initial, next);
+        assertNotEquals("the actual focused button must draw its ring", WALLPAPER, nextRing);
+        assertNotEquals("enabled danmaku keeps its text color cue", offColor, danmaku.getCurrentTextColor());
+        assertEquals("enabled danmaku without focus must not draw a second ring", WALLPAPER, topCenterPixel(initial, danmaku));
+
+        assertTrue(danmaku.requestFocus());
+        Bitmap focused = draw(root);
+        capture(focused, "danmaku-focused.png");
+        assertEquals("danmaku draws the same ring as the other controls", nextRing, topCenterPixel(focused, danmaku));
+        assertEquals("the previous focus ring disappears", WALLPAPER, topCenterPixel(focused, next));
+
+        assertTrue(next.requestFocus());
+        assertEquals("the danmaku ring disappears again even though it is still enabled",
+                WALLPAPER, topCenterPixel(draw(root), danmaku));
+    }
+
+    private static int topCenterPixel(Bitmap bitmap, View button) {
+        return bitmap.getPixel(button.getLeft() + button.getWidth() / 2, button.getTop() + 1);
     }
 
     private static Context themedContext() {
@@ -158,14 +198,14 @@ public class ThemeBinderDrawableBoundsTest {
         return bitmap.getPixel(x, y);
     }
 
-    private static void capture(Bitmap bitmap) throws Exception {
+    private static void capture(Bitmap bitmap, String filename) throws Exception {
         String directory = System.getenv("WEBHTV_BOUNDS_CAPTURE_DIR");
         if (directory == null || directory.isEmpty()) return;
         File target = new File(directory);
         if (!target.isDirectory() && !target.mkdirs()) {
             throw new java.io.IOException("Cannot create capture directory: " + target);
         }
-        try (FileOutputStream stream = new FileOutputStream(new File(target, "playback-chips.png"))) {
+        try (FileOutputStream stream = new FileOutputStream(new File(target, filename))) {
             if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)) {
                 throw new java.io.IOException("Cannot encode chip capture");
             }

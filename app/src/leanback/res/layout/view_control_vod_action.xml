@@ -183,6 +183,7 @@
             android:id="@+id/danmaku"
             style="@style/Control"
             android:layout_marginEnd="8dp"
+            android:background="@drawable/selector_control_danmaku"
             android:text="@string/danmaku"
             android:visibility="gone"
             tools:visibility="visible" />
