@@ -226,7 +226,7 @@
     "patches": [
       {
         "path": "third_party/patches/nextlib-rc02-webhtv.patch",
-        "sha256": "14678fb1539fc809ba8507b1dffc59ab31492ff031ded06bd2142d10ad3d35cb"
+        "sha256": "aeb80feccaf257cc5b97bfcc3080a69d27d765f4bcb7441dc28e5313e2c09b76"
       }
     ],
     "ffmpeg_repo": "https://github.com/FongMi/FFmpeg.git",
@@ -238,10 +238,10 @@
       "armeabi-v7a"
     ],
     "avs3_artifact": {
-      "aar_sha256": "256fe10f7f90b837fbcb353fa58a80ef56b13a18cf612043f6cb22753024be92",
-      "sources_sha256": "72690ec132a23b994d5c8b8fe626c88657081a2adc4f9f3a226cb5d006ae0b39",
+      "aar_sha256": "ae8d003fa2285395e5155356d6a3e71589de40636fdb5633c97855ee45547d17",
+      "sources_sha256": "32cec17519c22151675766bd26ea06ebe77a2cf3bb38e476b77cca0002dc5a4f",
       "pom_sha256": "67bfc55261337260213000e9b4c0077231283482d12b2dc457cb894ee3189e5f",
-      "module_sha256": "b0405dbfd298b20b3dac6bfa77264adc888aff69c0852d3af7d6c7e8ba1e361e"
+      "module_sha256": "fc7c4a1b6b4101df8592190577e8117da2575bf62aacf412882387c0f39f2c5c"
     },
     "ffmpeg_branch": "release-9.1-fongmi",
     "port_base": {

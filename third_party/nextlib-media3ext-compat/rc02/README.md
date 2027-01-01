@@ -9,7 +9,7 @@
 
 `scripts/build_media_deps.sh` 负责按 `third_party/media-lock.json` 检出 nextlib
 `d274bea48e3e5f62bde778397084e03d4de1891d`，仅应用 `third_party/patches/nextlib-rc02-webhtv.patch`
-（SHA-256 `14678fb1539fc809ba8507b1dffc59ab31492ff031ded06bd2142d10ad3d35cb`），再传入三个绝对路径：
+（SHA-256 `aeb80feccaf257cc5b97bfcc3080a69d27d765f4bcb7441dc28e5313e2c09b76`），再传入三个绝对路径：
 
 ```sh
 bash "$ROOT_DIR/third_party/nextlib-media3ext-compat/rc02/build.sh" "$ROOT_DIR" "$NEXTLIB_DIR" "$publish_repo"

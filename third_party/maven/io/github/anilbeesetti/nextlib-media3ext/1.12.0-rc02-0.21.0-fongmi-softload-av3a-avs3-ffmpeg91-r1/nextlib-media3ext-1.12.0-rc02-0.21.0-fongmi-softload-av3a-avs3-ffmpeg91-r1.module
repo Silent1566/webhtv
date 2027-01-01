@@ -21,11 +21,11 @@
         {
           "name": "nextlib-media3ext-1.12.0-rc02-0.21.0-fongmi-softload-av3a-avs3-ffmpeg91-r1.aar",
           "url": "nextlib-media3ext-1.12.0-rc02-0.21.0-fongmi-softload-av3a-avs3-ffmpeg91-r1.aar",
-          "size": 15554215,
-          "sha512": "cb6c2a31eacc5bb257a0841ddf9aa293172c94d4bf25d78f1c77596ff37fa5901a355dd9866f17b2663dcc00c2c8730572aff9829a069134d48ad9bc9c435303",
-          "sha256": "256fe10f7f90b837fbcb353fa58a80ef56b13a18cf612043f6cb22753024be92",
-          "sha1": "da0f8dbbf74ad25f175ba94a1c9080ce7f95fba1",
-          "md5": "87b508f3d6de36c4b02c967a41316ece"
+          "size": 15568089,
+          "sha512": "dade5241cba3f82460b17fd634c0302a6ae880a9450a57a6fe2b2295441c73691ec1078e94119f588f621dd0547b4b0c9b589d3b2e263f3d785c9dbc67c1c2c5",
+          "sha256": "ae8d003fa2285395e5155356d6a3e71589de40636fdb5633c97855ee45547d17",
+          "sha1": "e962a6921d2a14f649f7098a5e255345cc25c11f",
+          "md5": "52c996947a5c2b0d66223b10e504d41e"
         }
       ],
       "dependencies": [
@@ -50,11 +50,11 @@
         {
           "name": "nextlib-media3ext-1.12.0-rc02-0.21.0-fongmi-softload-av3a-avs3-ffmpeg91-r1.aar",
           "url": "nextlib-media3ext-1.12.0-rc02-0.21.0-fongmi-softload-av3a-avs3-ffmpeg91-r1.aar",
-          "size": 15554215,
-          "sha512": "cb6c2a31eacc5bb257a0841ddf9aa293172c94d4bf25d78f1c77596ff37fa5901a355dd9866f17b2663dcc00c2c8730572aff9829a069134d48ad9bc9c435303",
-          "sha256": "256fe10f7f90b837fbcb353fa58a80ef56b13a18cf612043f6cb22753024be92",
-          "sha1": "da0f8dbbf74ad25f175ba94a1c9080ce7f95fba1",
-          "md5": "87b508f3d6de36c4b02c967a41316ece"
+          "size": 15568089,
+          "sha512": "dade5241cba3f82460b17fd634c0302a6ae880a9450a57a6fe2b2295441c73691ec1078e94119f588f621dd0547b4b0c9b589d3b2e263f3d785c9dbc67c1c2c5",
+          "sha256": "ae8d003fa2285395e5155356d6a3e71589de40636fdb5633c97855ee45547d17",
+          "sha1": "e962a6921d2a14f649f7098a5e255345cc25c11f",
+          "md5": "52c996947a5c2b0d66223b10e504d41e"
         }
       ],
       "dependencies": [
@@ -107,11 +107,11 @@
         {
           "name": "nextlib-media3ext-1.12.0-rc02-0.21.0-fongmi-softload-av3a-avs3-ffmpeg91-r1-sources.jar",
           "url": "nextlib-media3ext-1.12.0-rc02-0.21.0-fongmi-softload-av3a-avs3-ffmpeg91-r1-sources.jar",
-          "size": 100978,
-          "sha512": "ac8495914a8318baecf4854aafdf74238b2b026225a1ae19d692f6f04a21187148fccfb38e8518914074ffe75524081123a739b0eddea4d34c3e9dd9b7a3e642",
-          "sha256": "72690ec132a23b994d5c8b8fe626c88657081a2adc4f9f3a226cb5d006ae0b39",
-          "sha1": "21830e8a6abdb07307cdf38b4afb29574e9a1c93",
-          "md5": "219ac7984de13bb15b0d0049779707fd"
+          "size": 104766,
+          "sha512": "d5a786f62d5529cfbe4ad03529b75d5a72cabbf53025ded44c6ac0dc5a3e79ec6bd5d9f3f1ba075cfeeaf086f00cb878a30333648abd4c0e891192cfdfe5c74c",
+          "sha256": "32cec17519c22151675766bd26ea06ebe77a2cf3bb38e476b77cca0002dc5a4f",
+          "sha1": "8d8f4b2aaee112e26fdb431b8a4c586c59874d87",
+          "md5": "d5d07bfa9080b59cc4f44ded479f55e9"
         }
       ]
     }

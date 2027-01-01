@@ -514,10 +514,389 @@ index 97764c5..baad67c 100644
 \ No newline at end of file
 +}
 diff --git a/media3ext/src/main/cpp/ffvideo.cpp b/media3ext/src/main/cpp/ffvideo.cpp
-index 680829a..1052f9e 100644
+index 680829a..ed03364 100644
 --- a/media3ext/src/main/cpp/ffvideo.cpp
 +++ b/media3ext/src/main/cpp/ffvideo.cpp
-@@ -361,7 +361,8 @@ struct JniContext {
+@@ -1,6 +1,10 @@
+
+ #include <android/log.h>
+ #include <jni.h>
++#include <sys/system_properties.h>
++#include <dlfcn.h>
++#include <EGL/egl.h>
++#include <GLES2/gl2.h>
+ #include <cstdlib>
+ #include <android/native_window_jni.h>
+ #include <algorithm>
+@@ -9,6 +13,7 @@
+ #include <cstring>
+ #include <deque>
+ #include <memory>
++#include <mutex>
+ #include "ffcommon.h"
+
+ extern "C" {
+@@ -257,7 +262,324 @@ static int DiscardLockedBuffer(ANativeWindow *window) {
+     return result;
+ }
+
++namespace {
++// Only an ARM binary mapped by the runtime to an x86 ISA needs this path.
++// Do not rely on emulator identity or on an installed (but inactive) bridge.
++static bool UsesTranslatedArmWindow() {
++#if defined(__aarch64__) || defined(__arm__)
++    char isa[PROP_VALUE_MAX] = {};
++#if defined(__aarch64__)
++    __system_property_get("ro.dalvik.vm.isa.arm64", isa);
++    return !strcmp(isa, "x86_64");
++#else
++    __system_property_get("ro.dalvik.vm.isa.arm", isa);
++    return !strcmp(isa, "x86");
++#endif
++#else
++    return false;
++#endif
++}
++
++// A parcel round trip creates a distinct Surface producer for the same queue.
++// Keep just its NDK reference: releasing the last owner releases the producer without
++// calling the host window's private perform pointer from translated code.
++static ANativeWindow *AcquireIsolatedWindow(JNIEnv *env, jobject source) {
++    jclass cls = env->FindClass("android/os/Parcel");
++    if (!cls) return nullptr;
++    jmethodID obtain = env->GetStaticMethodID(cls, "obtain", "()Landroid/os/Parcel;");
++    if (!obtain) return nullptr;
++    jmethodID recycle = env->GetMethodID(cls, "recycle", "()V");
++    if (!recycle) return nullptr;
++    jmethodID write = env->GetMethodID(cls, "writeParcelable", "(Landroid/os/Parcelable;I)V");
++    if (!write) return nullptr;
++    jmethodID rewind = env->GetMethodID(cls, "setDataPosition", "(I)V");
++    if (!rewind) return nullptr;
++    jmethodID read = env->GetMethodID(cls, "readParcelable",
++            "(Ljava/lang/ClassLoader;)Landroid/os/Parcelable;");
++    if (!read) return nullptr;
++    jclass surfaceClass = env->FindClass("android/view/Surface");
++    if (!surfaceClass) return nullptr;
++    jmethodID release = env->GetMethodID(surfaceClass, "release", "()V");
++    if (!release) return nullptr;
++    jobject parcel = env->CallStaticObjectMethod(cls, obtain);
++    if (env->ExceptionCheck() || !parcel) return nullptr;
++    env->CallVoidMethod(parcel, write, source, 0); // flags=0: source is borrowed
++    if (!env->ExceptionCheck()) env->CallVoidMethod(parcel, rewind, 0);
++    jobject copy = env->ExceptionCheck() ? nullptr : env->CallObjectMethod(parcel, read, nullptr);
++    if (env->ExceptionCheck()) {
++        env->ExceptionClear(); // fail rendering rather than falling back to the borrowed window
++        copy = nullptr;
++    }
++    env->CallVoidMethod(parcel, recycle);
++    if (env->ExceptionCheck() || !copy || env->IsSameObject(copy, source)) return nullptr;
++    ANativeWindow *window = ANativeWindow_fromSurface(env, copy);
++    if (env->ExceptionCheck()) env->ExceptionClear();
++    env->CallVoidMethod(copy, release);
++    if (env->ExceptionCheck()) {
++        if (window) ANativeWindow_release(window);
++        return nullptr;
++    }
++    return window;
++}
++
++// Resolve only on the first translated frame: ordinary ARM has no graphics
++// preload or new ELF dependencies. The libraries outlive all their handles.
++struct GraphicsApi {
++    void *egl = nullptr;
++    void *gles = nullptr;
++#define SLOT(name) decltype(&::name) name = nullptr;
++    SLOT(eglGetDisplay)
++    SLOT(eglInitialize)
++    SLOT(eglChooseConfig)
++    SLOT(eglGetConfigAttrib)
++    SLOT(eglQuerySurface)
++    SLOT(eglGetCurrentContext)
++    SLOT(eglMakeCurrent)
++    SLOT(eglCreateContext)
++    SLOT(eglCreateWindowSurface)
++    SLOT(eglDestroyContext)
++    SLOT(eglDestroySurface)
++    SLOT(eglSwapBuffers)
++    SLOT(eglTerminate)
++    SLOT(glGetError)
++    SLOT(glCreateShader)
++    SLOT(glShaderSource)
++    SLOT(glCompileShader)
++    SLOT(glGetShaderiv)
++    SLOT(glDeleteShader)
++    SLOT(glCreateProgram)
++    SLOT(glAttachShader)
++    SLOT(glBindAttribLocation)
++    SLOT(glLinkProgram)
++    SLOT(glGetProgramiv)
++    SLOT(glUseProgram)
++    SLOT(glGenTextures)
++    SLOT(glBindTexture)
++    SLOT(glTexParameteri)
++    SLOT(glTexImage2D)
++    SLOT(glTexSubImage2D)
++    SLOT(glEnableVertexAttribArray)
++    SLOT(glVertexAttribPointer)
++    SLOT(glDrawArrays)
++    SLOT(glViewport)
++    SLOT(glGetIntegerv)
++#undef SLOT
++
++    bool Open() {
++        egl = dlopen("libEGL.so", RTLD_NOW | RTLD_LOCAL);
++        if (!egl) return false;
++        gles = dlopen("libGLESv2.so", RTLD_NOW | RTLD_LOCAL);
++        if (!gles) return false;
++#define BIND(lib, name) if (!(name = reinterpret_cast<decltype(name)>(dlsym(lib, #name)))) return false;
++        BIND(egl, eglGetDisplay)
++        BIND(egl, eglInitialize)
++        BIND(egl, eglChooseConfig)
++        BIND(egl, eglGetConfigAttrib)
++        BIND(egl, eglQuerySurface)
++        BIND(egl, eglGetCurrentContext)
++        BIND(egl, eglMakeCurrent)
++        BIND(egl, eglCreateContext)
++        BIND(egl, eglCreateWindowSurface)
++        BIND(egl, eglDestroyContext)
++        BIND(egl, eglDestroySurface)
++        BIND(egl, eglSwapBuffers)
++        BIND(egl, eglTerminate)
++        BIND(gles, glGetError)
++        BIND(gles, glCreateShader)
++        BIND(gles, glShaderSource)
++        BIND(gles, glCompileShader)
++        BIND(gles, glGetShaderiv)
++        BIND(gles, glDeleteShader)
++        BIND(gles, glCreateProgram)
++        BIND(gles, glAttachShader)
++        BIND(gles, glBindAttribLocation)
++        BIND(gles, glLinkProgram)
++        BIND(gles, glGetProgramiv)
++        BIND(gles, glUseProgram)
++        BIND(gles, glGenTextures)
++        BIND(gles, glBindTexture)
++        BIND(gles, glTexParameteri)
++        BIND(gles, glTexImage2D)
++        BIND(gles, glTexSubImage2D)
++        BIND(gles, glEnableVertexAttribArray)
++        BIND(gles, glVertexAttribPointer)
++        BIND(gles, glDrawArrays)
++        BIND(gles, glViewport)
++        BIND(gles, glGetIntegerv)
++#undef BIND
++        return true;
++    }
++
++    void Close() {
++        if (gles) dlclose(gles);
++        if (egl) dlclose(egl);
++        gles = egl = nullptr;
++    }
++};
++
++struct TranslatedOutput {
++    GraphicsApi api;
++    EGLDisplay display = EGL_NO_DISPLAY;
++    EGLSurface surface = EGL_NO_SURFACE;
++    EGLContext context = EGL_NO_CONTEXT;
++    int width = 0, height = 0;
++    uint8_t *pixels = nullptr;
++
++    // Clear ownership only on success. A retry must not destroy a handle twice.
++    bool Close() {
++        av_freep(&pixels);
++        width = height = 0;
++        if (context != EGL_NO_CONTEXT && api.eglGetCurrentContext() == context &&
++            !api.eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT)) {
++            LOGE("EGL output: unbind failed");
++            return false;
++        }
++        if (surface != EGL_NO_SURFACE) {
++            if (!api.eglDestroySurface(display, surface)) {
++                LOGE("EGL output: surface cleanup failed");
++                return false;
++            }
++            surface = EGL_NO_SURFACE;
++        }
++        // The unshared context owns the program, texture, and vertex state.
++        if (context != EGL_NO_CONTEXT) {
++            if (!api.eglDestroyContext(display, context)) {
++                LOGE("EGL output: context cleanup failed");
++                return false;
++            }
++            context = EGL_NO_CONTEXT;
++        }
++        if (display != EGL_NO_DISPLAY) {
++            if (!api.eglTerminate(display)) {
++                LOGE("EGL output: display cleanup failed");
++                return false;
++            }
++            display = EGL_NO_DISPLAY;
++        }
++        api.Close();
++        return true;
++    }
++
++    bool Attach(GLuint program, GLenum type, const char *source) {
++        GLuint shader = api.glCreateShader(type);
++        if (!shader) return false;
++        api.glShaderSource(shader, 1, &source, nullptr);
++        api.glCompileShader(shader);
++        GLint compiled = 0;
++        api.glGetShaderiv(shader, GL_COMPILE_STATUS, &compiled);
++        if (compiled) api.glAttachShader(program, shader);
++        api.glDeleteShader(shader);
++        return compiled != 0;
++    }
++
++    bool Configure() {
++        GLint limit = 0;
++        api.glGetIntegerv(GL_MAX_TEXTURE_SIZE, &limit);
++        if (width > limit || height > limit) return false;
++        // FFmpeg writes the top row first. Rotation already happened in Convert.
++        static const GLfloat vertices[] = {-1,-1, 1,-1, -1,1, 1,1};
++        const GLuint program = api.glCreateProgram();
++        if (!program || !Attach(program, GL_VERTEX_SHADER,
++                "attribute vec2 p; varying highp vec2 uv; void main(){"
++                "gl_Position=vec4(p,0.,1.);uv=vec2(.5)+p*vec2(.5,-.5);}") ||
++            !Attach(program, GL_FRAGMENT_SHADER,
++                "precision highp float; varying highp vec2 uv; uniform sampler2D tex;"
++                "void main(){gl_FragColor=vec4(texture2D(tex,uv).rgb,1.);}")) return false;
++        api.glBindAttribLocation(program, 0, "p");
++        api.glLinkProgram(program);
++        GLint linked = 0;
++        api.glGetProgramiv(program, GL_LINK_STATUS, &linked);
++        if (!linked) return false;
++        api.glUseProgram(program);
++        api.glViewport(0, 0, width, height);
++        api.glEnableVertexAttribArray(0);
++        api.glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, vertices);
++        GLuint texture = 0;
++        api.glGenTextures(1, &texture);
++        if (!texture) return false;
++        api.glBindTexture(GL_TEXTURE_2D, texture);
++        api.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
++        api.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
++        api.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
++        api.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
++        api.glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
++        return api.glGetError() == GL_NO_ERROR;
++    }
++
++    // A decoder may be deleted even if the driver failed a teardown call. Keep
++    // its EGL handles and dlopen references, never a Java Surface or video frame.
++    // Retry before opening another producer; do not accumulate failed sessions.
++    static bool PendingCleanup(TranslatedOutput *failed = nullptr) {
++        static std::mutex lock;
++        static std::deque<TranslatedOutput> pending;
++        std::lock_guard<std::mutex> guard(lock);
++        if (failed) {
++            pending.emplace_back();
++            std::swap(pending.back(), *failed);
++            return false;
++        }
++        while (!pending.empty()) {
++            if (!pending.front().Close()) return false;
++            pending.pop_front();
++        }
++        return true;
++    }
++
++    bool Init(ANativeWindow *window, int w, int h) {
++        if (!PendingCleanup()) return false;
++        if (!api.Open() || api.eglGetCurrentContext() != EGL_NO_CONTEXT) return false;
++        EGLDisplay d = api.eglGetDisplay(EGL_DEFAULT_DISPLAY);
++        if (d == EGL_NO_DISPLAY || !api.eglInitialize(d, nullptr, nullptr)) return false;
++        display = d;
++        const EGLint attrs[] = {EGL_SURFACE_TYPE, EGL_WINDOW_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
++                EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8, EGL_NONE};
++        EGLConfig config = nullptr;
++        EGLint count = 0, format = 0;
++        if (!api.eglChooseConfig(d, attrs, &config, 1, &count) || count != 1 ||
++            !api.eglGetConfigAttrib(d, config, EGL_NATIVE_VISUAL_ID, &format) ||
++            ANativeWindow_setBuffersGeometry(window, w, h, format)) return false;
++        const EGLint version[] = {EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE};
++        context = api.eglCreateContext(d, config, EGL_NO_CONTEXT, version);
++        if (context == EGL_NO_CONTEXT) return false;
++        surface = api.eglCreateWindowSurface(d, config, window, nullptr);
++        if (surface == EGL_NO_SURFACE) return false;
++        width = w;
++        height = h;
++        pixels = static_cast<uint8_t *>(av_malloc(static_cast<size_t>(w) * h * 4 + AV_INPUT_BUFFER_PADDING_SIZE));
++        return pixels != nullptr;
++    }
++
++    bool Render(ANativeWindow *window, ScaleContext &scale, const AVFrame *frame,
++                int w, int h, int rotation) {
++        const bool swap = rotation == 90 || rotation == 270;
++        if (rotation != 0 && rotation != 90 && rotation != 180 && rotation != 270) return false;
++        if (w != (swap ? frame->height : frame->width) || h != (swap ? frame->width : frame->height) ||
++            w <= 0 || h <= 0 || w > (INT_MAX - AV_INPUT_BUFFER_PADDING_SIZE) / 4 / h) return false;
++        const bool first = width != w || height != h;
++        if (first && (!Close() || !Init(window, w, h))) return false;
++        uint8_t *dest[] = {pixels, nullptr, nullptr, nullptr};
++        int strides[] = {w * 4, 0, 0, 0};
++        if (!scale.Convert(frame, AV_PIX_FMT_RGBA, dest, strides, rotation)) return false;
++        // Never replace a context owned by another renderer on the playback thread.
++        if (api.eglGetCurrentContext() != EGL_NO_CONTEXT ||
++            !api.eglMakeCurrent(display, surface, surface, context)) return false;
++        EGLint actualWidth = 0, actualHeight = 0;
++        if (!api.eglQuerySurface(display, surface, EGL_WIDTH, &actualWidth) || actualWidth != w ||
++            !api.eglQuerySurface(display, surface, EGL_HEIGHT, &actualHeight) || actualHeight != h ||
++            (first && !Configure())) return false;
++        api.glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
++        if (api.glGetError() != GL_NO_ERROR) return false;
++        api.glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
++        // On failure the caller tears down the private queue producer without posting.
++        if (api.glGetError() != GL_NO_ERROR || !api.eglSwapBuffers(display, surface)) return false;
++        return api.eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
++    }
++};
++} // namespace
++
+ struct JniContext {
++    const bool isolated_window = UsesTranslatedArmWindow();
++    TranslatedOutput translated;
+     bool hdr10{};
+     ~JniContext() {
+         ClearPendingFrames();
+@@ -311,9 +633,10 @@ struct JniContext {
+         return *frame ? avcodec_receive_frame(codecContext, *frame) : AVERROR(ENOMEM);
+     }
+
+-    void ReleaseSurface(JNIEnv *env) {
++    __attribute__((visibility("hidden"))) bool ReleaseSurface(JNIEnv *env) {
++        const bool released = !isolated_window || translated.Close();
+         if (native_window) {
+-            if (connected_as_cpu) {
++            if (!isolated_window && connected_as_cpu) {
+                 native_window_api_disconnect(native_window, NATIVE_WINDOW_API_CPU);
+             }
+             ANativeWindow_release(native_window);
+@@ -324,12 +647,19 @@ struct JniContext {
+         connected_as_cpu = false;
+         native_window_width = 0;
+         native_window_height = 0;
++        return released;
+     }
+
+     bool MaybeAcquireNativeWindow(JNIEnv *env, jobject new_surface) {
+         if (surface && env->IsSameObject(surface, new_surface)) return true;
+-        ReleaseSurface(env);
+-        native_window = ANativeWindow_fromSurface(env, new_surface);
++        if (!ReleaseSurface(env)) return false;
++        native_window = isolated_window ? AcquireIsolatedWindow(env, new_surface)
++                                        : ANativeWindow_fromSurface(env, new_surface);
++        if (isolated_window && env->ExceptionCheck()) {
++            env->ExceptionClear();
++            ReleaseSurface(env);
++            return false;
++        }
+         if (!native_window) return false;
+         surface = env->NewGlobalRef(new_surface);
+         if (!surface) {
+@@ -361,7 +691,8 @@ struct JniContext {
  JniContext *createVideoContext(JNIEnv *env,
                                 AVCodec *codec,
                                 jbyteArray extraData,
@@ -525,9 +904,9 @@ index 680829a..1052f9e 100644
 +                               jint threads, jint width, jint height,
 +                               jint skipFrame, jint skipLoopFilter, jint lowres) {
      auto jniContext = std::make_unique<JniContext>();
- 
+
      AVCodecContext *codecContext = avcodec_alloc_context3(codec);
-@@ -388,6 +389,14 @@ JniContext *createVideoContext(JNIEnv *env,
+@@ -388,6 +719,14 @@ JniContext *createVideoContext(JNIEnv *env,
          codecContext->height = height;
      }
      codecContext->thread_count = threads;
@@ -542,7 +921,7 @@ index 680829a..1052f9e 100644
      // Keep dav1d's frame threading enabled. DrainingDecoder handles delayed output
      // and drains every frame at EOS instead of forcing one frame per input.
      codecContext->err_recognition = AV_EF_IGNORE_ERR;
-@@ -419,14 +428,16 @@ Java_io_github_anilbeesetti_nextlib_media3ext_ffdecoder_FfmpegVideoDecoder_ffmpe
+@@ -419,14 +758,16 @@ Java_io_github_anilbeesetti_nextlib_media3ext_ffdecoder_FfmpegVideoDecoder_ffmpe
                                                                                   jstring codec_name,
                                                                                   jbyteArray extra_data,
                                                                                   jint threads, jint width, jint height,
@@ -554,13 +933,38 @@ index 680829a..1052f9e 100644
          LOGE("Codec not found.");
          return 0L;
      }
- 
+
 -    auto *context = createVideoContext(env, codec, extra_data, threads, width, height);
 +    auto *context = createVideoContext(env, codec, extra_data, threads, width, height,
 +                                       skip_frame, skip_loop_filter, lowres);
      if (context) context->hdr10 = hdr10;
      return reinterpret_cast<jlong>(context);
  }
+@@ -453,7 +794,9 @@ Java_io_github_anilbeesetti_nextlib_media3ext_ffdecoder_FfmpegVideoDecoder_ffmpe
+                                                                               jlong jContext) {
+     auto *const jniContext = reinterpret_cast<JniContext *>(jContext);
+     if (jniContext) {
+-        jniContext->ReleaseSurface(env);
++        if (!jniContext->ReleaseSurface(env) && !jniContext->translated.Close()) {
++            TranslatedOutput::PendingCleanup(&jniContext->translated);
++        }
+         delete jniContext;
+     }
+ }
+@@ -491,6 +834,13 @@ Java_io_github_anilbeesetti_nextlib_media3ext_ffdecoder_FfmpegVideoDecoder_ffmpe
+         displayed_height = quarter_turn ? reduced.width : reduced.height;
+     }
+
++    if (jniContext->isolated_window) {
++        if (jniContext->translated.Render(jniContext->native_window, jniContext->renderContext,
++                frame, displayed_width, displayed_height, rotation_degrees)) return VIDEO_DECODER_SUCCESS;
++        jniContext->ReleaseSurface(env);
++        return VIDEO_DECODER_ERROR_OTHER;
++    }
++
+     if (jniContext->native_window_width != displayed_width ||
+         jniContext->native_window_height != displayed_height) {
+         // RGBA is a public NDK window format; YV12 CPU buffers are not portable
 diff --git a/media3ext/src/main/java/io/github/anilbeesetti/nextlib/media3ext/ffdecoder/FfmpegAudioDecoder.java b/media3ext/src/main/java/io/github/anilbeesetti/nextlib/media3ext/ffdecoder/FfmpegAudioDecoder.java
 index 1b8e051..f96282b 100644
 --- a/media3ext/src/main/java/io/github/anilbeesetti/nextlib/media3ext/ffdecoder/FfmpegAudioDecoder.java
