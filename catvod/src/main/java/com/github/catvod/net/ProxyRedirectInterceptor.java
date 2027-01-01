@@ -66,7 +66,7 @@ final class ProxyRedirectInterceptor implements Interceptor {
             }
             response = withPriorResponse(response, previousResponse);
             checkFollowUps(response, followUpCount);
-            if (keepShareRedirect && response.code() == 302) {
+            if (keepShareRedirect && previousResponse == null && response.code() == 302) {
                 if (SpiderDebug.isEnabled()) SpiderDebug.log("http-bd", "stage=share redirect=preserved status=%d", response.code());
                 return response;
             }

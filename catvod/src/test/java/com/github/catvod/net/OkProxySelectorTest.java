@@ -493,6 +493,22 @@ public class OkProxySelectorTest {
     }
 
     @Test
+    public void baiduShareOptOutDoesNotInterceptLaterRedirects() throws Exception {
+        try (ProxyServer server = new ProxyServer(
+                "HTTP/1.1 301 Moved Permanently\r\nLocation: /share/init\r\n",
+                "HTTP/1.1 302 Found\r\nLocation: /target\r\n", "HTTP/1.1 200 OK\r\n")) {
+            OkHttpClient spider = OkHttp.client().newBuilder().proxy(server.proxy())
+                    .followRedirects(false).followSslRedirects(false).build();
+            Request request = new Request.Builder().url("http://pan.baidu.com/s/example").build();
+            try (Response response = spider.newCall(request).execute()) {
+                assertEquals(200, response.code());
+                assertEquals("/target", response.request().url().encodedPath());
+            }
+            assertEquals(3, server.requests().size());
+        }
+    }
+
+    @Test
     public void nativeRedirectOverrideDoesNotDoubleFollow() throws Exception {
         try (ProxyServer server = new ProxyServer(
                 "HTTP/1.1 302 Found\r\nLocation: /stream\r\n", "HTTP/1.1 200 OK\r\n")) {
