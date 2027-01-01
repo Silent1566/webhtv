@@ -102,6 +102,164 @@ public class DoubanMetadataProviderTest {
         assertEquals(List.of("演员 Actress (饰 郑雨)", "导演", "编剧"), credits.stream().map(c -> c.role()).toList());
     }
 
+    private static final class SearchGateway extends PersonalRecommendationService {
+        final List<okhttp3.HttpUrl> requests = new java.util.ArrayList<>();
+        final Map<java.io.File, String> cache = new HashMap<>();
+        String primary = "[]", page = "";
+        int status = 200;
+        boolean cancel, expired;
+
+        @Override protected java.io.File doubanCacheDirectory() { return new java.io.File("search-fixture"); }
+        @Override protected String readDoubanCache(java.io.File file, long ttl) {
+            return expired && ttl != Long.MAX_VALUE ? null : cache.get(file);
+        }
+        @Override protected void writeDoubanCache(java.io.File file, String body) { cache.put(file, body); }
+        @Override protected okhttp3.Response executeDoubanRequest(okhttp3.Request request) {
+            requests.add(request.url());
+            boolean suggest = request.url().encodedPath().equals("/j/subject_suggest");
+            if (cancel) Thread.currentThread().interrupt();
+            return new okhttp3.Response.Builder().request(request).protocol(okhttp3.Protocol.HTTP_1_1)
+                    .code(status).message("fixture").body(okhttp3.ResponseBody.create(suggest ? primary : page,
+                            okhttp3.MediaType.get(suggest ? "application/json" : "text/html"))).build();
+        }
+    }
+
+    private static void resetSearchState() throws Exception {
+        for (String key : List.of("doubanRequestBlockedUntil", "doubanLastRequestAt", "doubanCooldownLoaded")) {
+            var field = PersonalRecommendationService.class.getDeclaredField(key);
+            field.setAccessible(true);
+            if (field.getType() == boolean.class) field.setBoolean(null, false);
+            else field.setLong(null, 0);
+        }
+    }
+
+    @Test public void metadataFallbackFindsBilingualFilmAndReusesOnlyTheSuccessfulPage() throws Exception {
+        resetSearchState();
+        try {
+            SearchGateway gateway = new SearchGateway();
+            gateway.page = """
+                    <script>window.__DATA__ = {"items":[
+                      {"tpl_name":"search_subject","id":37296243,"title":"克里夫·布斯的惊险再冒险 The Further Mis-Adventures of Cliff Booth\u200e (2026)","cover_url":"https://img.example/cover.jpg","rating":{"value":7.9},"labels":[],"more_url":"is_tv:'0'"},
+                      {"tpl_name":"search_celebrity","title":"导演","id":901}
+                    ]}; window.__USER__ = {};</script>
+                    """;
+            Query query = new Query("克里夫·布斯的惊险再冒险 The Further Mis-Adventures of Cliff Booth", 2026, MediaType.MOVIE, "zh-CN");
+            DoubanMetadataProvider provider = new DoubanMetadataProvider(gateway);
+            List<Candidate> result = provider.search(RESOURCE, query);
+            assertEquals(1, result.size());
+            Candidate film = result.get(0);
+            assertEquals(new Identity(Source.DOUBAN, MediaType.MOVIE, "37296243"), film.identity());
+            assertEquals(2026, film.year());
+            assertEquals("克里夫·布斯的惊险再冒险 The Further Mis-Adventures of Cliff Booth", film.title());
+            assertEquals("https://img.example/cover.jpg", film.poster());
+            assertEquals(new DetailMetadata.Rating(Source.DOUBAN, 7.9, 10), film.rating());
+            assertEquals(2, gateway.requests.size());
+            assertEquals(query.title(), gateway.requests.get(0).queryParameter("q"));
+            okhttp3.HttpUrl page = gateway.requests.get(1);
+            assertEquals("search.douban.com", page.host());
+            assertEquals("/movie/subject_search", page.encodedPath());
+            assertEquals(query.title(), page.queryParameter("search_text"));
+            assertEquals("1002", page.queryParameter("cat"));
+            gateway.page = "";
+            assertEquals(result, provider.search(RESOURCE, query));
+            assertEquals(3, gateway.requests.size());
+            assertEquals("/j/subject_suggest", gateway.requests.get(2).encodedPath());
+        } finally { resetSearchState(); }
+    }
+
+    @Test public void metadataFallbackRetriesAnEmptyPageAndPreservesAnnualSeasons() throws Exception {
+        resetSearchState();
+        try {
+            SearchGateway gateway = new SearchGateway();
+            Query query = new Query("牧神记", 2024, MediaType.TV, "zh-CN");
+            DoubanMetadataProvider provider = new DoubanMetadataProvider(gateway);
+            gateway.page = "<script>window.__DATA__ = {items:[]};</script>";
+            assertTrue(provider.search(RESOURCE, query).isEmpty());
+            assertTrue(gateway.cache.isEmpty());
+            gateway.page = """
+                    <script>window.__DATA__ = {"items":[
+                      {"tpl_name":"search_subject","id":36576581,"title":"牧神记 年番1\u200e (2024)","labels":[{"text":"剧集"}],"more_url":"is_tv:'1'"},
+                      {"tpl_name":"search_subject","id":37463721,"title":"牧神记 年番3\u200e (2026)","labels":[{"text":"剧集"}],"more_url":"is_tv:'1'"}
+                    ]}; window.__USER__ = {};</script>
+                    """;
+            List<Candidate> result = provider.search(RESOURCE, query);
+            assertEquals(4, gateway.requests.size());
+            assertEquals(2, result.size());
+            assertEquals("牧神记 年番1", result.get(0).title());
+            assertEquals(2024, result.get(0).year());
+            assertEquals(MediaType.TV, result.get(0).identity().type());
+            assertEquals("牧神记 年番3", result.get(1).title());
+            assertEquals(2026, result.get(1).year());
+        } finally { resetSearchState(); }
+    }
+
+    @Test public void metadataFallbackNeverFollowsErrorsBlocksOrCancellation() throws Exception {
+        Query query = new Query("牧神记", 2024, MediaType.TV, "zh-CN");
+        for (int status : List.of(500, 429, 403, 200)) {
+            resetSearchState();
+            try {
+                SearchGateway gateway = new SearchGateway();
+                gateway.status = status;
+                gateway.cancel = status == 200;
+                assertTrue(new DoubanMetadataProvider(gateway).search(RESOURCE, query).isEmpty());
+                assertEquals(1, gateway.requests.size());
+                if (gateway.cancel) assertTrue(Thread.currentThread().isInterrupted());
+            } finally { Thread.interrupted(); resetSearchState(); }
+        }
+    }
+
+    @Test public void metadataFallbackSkipsNonSubjectsAndDoesNotRememberARejectedPage() throws Exception {
+        resetSearchState();
+        try {
+            SearchGateway gateway = new SearchGateway();
+            DoubanMetadataProvider provider = new DoubanMetadataProvider(gateway);
+            Query query = new Query("示例电影", 2026, MediaType.MOVIE, "zh-CN");
+            gateway.page = "<script>window.__DATA__ = {items:[{id:123,title:'名字',tpl_name:'search_celebrity'}]};</script>";
+            assertTrue(provider.search(RESOURCE, query).isEmpty());
+            assertTrue(gateway.cache.isEmpty());
+            gateway.page = "<script>window.__DATA__ = {error_info:'搜索访问太频繁。',items:[]};</script>";
+            assertTrue(provider.search(RESOURCE, query).isEmpty());
+            assertEquals(4, gateway.requests.size());
+            assertTrue(provider.search(RESOURCE, query).isEmpty());
+            assertEquals(4, gateway.requests.size());
+        } finally { resetSearchState(); }
+    }
+
+    @Test public void metadataFallbackFreshMissBeatsExpiredSuggestionsButErrorsStillUseStaleHits() throws Exception {
+        resetSearchState();
+        try {
+            SearchGateway gateway = new SearchGateway();
+            DoubanMetadataProvider provider = new DoubanMetadataProvider(gateway);
+            Query query = new Query("影片", 2026, MediaType.MOVIE, "zh-CN");
+            gateway.primary = "[{id:123,type:'movie',title:'过期候选',year:2020}]";
+            assertEquals("123", provider.search(RESOURCE, query).get(0).identity().id());
+            gateway.expired = true;
+            gateway.status = 500;
+            assertEquals("123", provider.search(RESOURCE, query).get(0).identity().id());
+            assertEquals(2, gateway.requests.size());
+            gateway.status = 200;
+            gateway.primary = "[]";
+            gateway.page = "<script>window.__DATA__ = {items:[{id:456,tpl_name:'search_subject',title:'影片 (2026)'}]};</script>";
+            assertEquals("456", provider.search(RESOURCE, query).get(0).identity().id());
+            assertEquals(4, gateway.requests.size());
+        } finally { resetSearchState(); }
+    }
+
+    @Test public void metadataFallbackUnrecognizedCardsCannotPopulateThePageCache() throws Exception {
+        resetSearchState();
+        try {
+            SearchGateway gateway = new SearchGateway();
+            DoubanMetadataProvider provider = new DoubanMetadataProvider(gateway);
+            Query query = new Query("影片", 2026, MediaType.MOVIE, "zh-CN");
+            gateway.page = "<script>window.__DATA__ = {items:[{id:123,title:'未知条目'}]};</script>";
+            assertTrue(provider.search(RESOURCE, query).isEmpty());
+            assertTrue(gateway.cache.isEmpty());
+            gateway.page = "<script>window.__DATA__ = {items:[{id:456,tpl_name:'search_subject',title:'影片 (2026)'}]};</script>";
+            assertEquals("456", provider.search(RESOURCE, query).get(0).identity().id());
+            assertEquals(4, gateway.requests.size());
+        } finally { resetSearchState(); }
+    }
+
     @Test public void searchPreservesResponseCardFieldsWithoutDetailRequests() {
         FakeService service = new FakeService() {
             @Override public String loadDoubanMetadataAbstract(String id) {
