@@ -66,7 +66,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--jvm", action="store_true")
     parser.add_argument("--baseline", help="Full pre-AVS3 commit for unrelated-byte preservation checks")
-    parser.add_argument("--apk", type=Path, help="Check ARM64 APK native entries against the committed candidates")
+    parser.add_argument("--apk", type=Path, action="append", default=[], help="Check ARM APK native entries against the committed candidates")
     args = parser.parse_args()
     media = json.loads((ROOT / "third_party/media-lock.json").read_text())
     mpv = json.loads((ROOT / "third_party/mpv-native-lock.json").read_text())
@@ -207,13 +207,22 @@ def main():
                             str(ROOT / "app/src/test/java/androidx/media3/extractor/Avs3ExtractionTest.java")], check=True)
             subprocess.run([java, "-Davs3.fixtures=" + str(FIXTURES), "-classpath", os.pathsep.join([str(classes)] + cp),
                             "org.junit.runner.JUnitCore", "androidx.media3.extractor.Avs3ExtractionTest"], check=True, cwd=ROOT)
-        if args.apk:
-            apk = archive(args.apk.read_bytes())
-            for name, data in next_entries.items():
-                if name.startswith("jni/arm64-v8a/"):
-                    require(apk.get(name.replace("jni/", "lib/", 1)) == data, f"APK nextlib mismatch: {name}")
-            for path in (ROOT / "app/src/arm64_v8a/assets/mpv-libs/arm64-v8a").glob("*.so"):
-                require(apk.get("assets/mpv-libs/arm64-v8a/" + path.name) == path.read_bytes(), f"APK MPV mismatch: {path.name}")
+        for apk_path in args.apk:
+            apk = archive(apk_path.read_bytes())
+            abis = {n.split("/")[1] for n in apk if n.startswith("lib/") and n.endswith(".so")}
+            require(len(abis) == 1, f"Expected exactly one ABI in {apk_path}: {abis}")
+            abi = abis.pop()
+            require(abi in ("arm64-v8a", "armeabi-v7a"), f"Unexpected ABI: {abi}")
+            entries = {n: d for n, d in next_entries.items() if n.startswith(f"jni/{abi}/")}
+            require(len(entries) == 7, f"Expected seven nextlib libraries for {abi}")
+            for name, data in entries.items():
+                require(apk.get(name.replace("jni/", "lib/", 1)) == data, f"APK nextlib mismatch: {name}")
+            folder = ROOT / "app/src" / abi.replace("-", "_") / "assets/mpv-libs" / abi
+            assets = {f"assets/mpv-libs/{abi}/{p.name}": p for p in folder.glob("*.so")}
+            require(assets and set(assets) == {n for n in apk if n.startswith("assets/mpv-libs/") and n.endswith(".so")},
+                    f"Unexpected MPV file list for {abi}")
+            for name, path in assets.items():
+                require(apk[name] == path.read_bytes(), f"APK MPV mismatch: {path.name}")
             require(apk.get("assets/licenses/uavs3d.txt") == license_data, "APK license missing")
             for name in ("hpm-avs3.txt", "sse2neon.txt"):
                 entry = "assets/licenses/" + name

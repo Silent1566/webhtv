@@ -109,6 +109,8 @@ def main():
     parser.add_argument("--install", action="store_true", help="Update local Maven and media-lock")
     parser.add_argument("--android-jar", type=Path)
     args = parser.parse_args()
+    if json.loads((ROOT / "third_party/media-lock.json").read_text())["fongmi_media"]["version"] != VERSION:
+        parser.error(f"Historical {VERSION} builder; use scripts/build_media_deps.sh for the locked release")
     cache = Path(os.environ.get("GRADLE_USER_HOME", Path.home() / ".gradle")) / "caches/modules-2/files-2.1"
     sdk = args.android_jar or Path(os.environ["ANDROID_HOME"]) / "platforms/android-37.0/android.jar"
     # Apply and hash the same LF bytes as the committed patch, also on autocrlf checkouts.

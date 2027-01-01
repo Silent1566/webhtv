@@ -1,0 +1,103 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "androidx.media3",
+    "module": "media3-exoplayer-smoothstreaming",
+    "version": "1.12.0-rc02-fongmi",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "9.5.1"
+    }
+  },
+  "variants": [
+    {
+      "name": "releaseVariantReleaseApiPublication",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-api"
+      },
+      "dependencies": [
+        {
+          "group": "androidx.media3",
+          "module": "media3-exoplayer",
+          "version": {
+            "requires": "1.12.0-rc02-fongmi"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "media3-exoplayer-smoothstreaming-1.12.0-rc02-fongmi.aar",
+          "url": "media3-exoplayer-smoothstreaming-1.12.0-rc02-fongmi.aar",
+          "size": 53949,
+          "sha512": "5e96e6ea9a185fd82e1bf45f9caab446cc8e8e2b180e6ba4acb2c691342873355085b2c432b741cb1404efd582923a0d794a6b62e290496d5293813936f2758e",
+          "sha256": "5893895aa3e8a7537270876fd05d2dcb4fdaf818b0469acd235ddaba98e3086b",
+          "sha1": "bde800d103837606ebc80cd543791965933022cb",
+          "md5": "45c87d8585737985ff1eac98f6a2208a"
+        }
+      ]
+    },
+    {
+      "name": "releaseVariantReleaseRuntimePublication",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-runtime"
+      },
+      "dependencies": [
+        {
+          "group": "androidx.annotation",
+          "module": "annotation",
+          "version": {
+            "requires": "1.6.0"
+          }
+        },
+        {
+          "group": "androidx.media3",
+          "module": "media3-exoplayer",
+          "version": {
+            "requires": "1.12.0-rc02-fongmi"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "media3-exoplayer-smoothstreaming-1.12.0-rc02-fongmi.aar",
+          "url": "media3-exoplayer-smoothstreaming-1.12.0-rc02-fongmi.aar",
+          "size": 53949,
+          "sha512": "5e96e6ea9a185fd82e1bf45f9caab446cc8e8e2b180e6ba4acb2c691342873355085b2c432b741cb1404efd582923a0d794a6b62e290496d5293813936f2758e",
+          "sha256": "5893895aa3e8a7537270876fd05d2dcb4fdaf818b0469acd235ddaba98e3086b",
+          "sha1": "bde800d103837606ebc80cd543791965933022cb",
+          "md5": "45c87d8585737985ff1eac98f6a2208a"
+        }
+      ]
+    },
+    {
+      "name": "releaseVariantReleaseSourcePublication",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "media3-exoplayer-smoothstreaming-1.12.0-rc02-fongmi-sources.jar",
+          "url": "media3-exoplayer-smoothstreaming-1.12.0-rc02-fongmi-sources.jar",
+          "size": 32022,
+          "sha512": "073eb26d8ad21fea6df1ee0facb09a251fbd09baf646b915e2e48d9aead3df010eabde07f03fcf4f4e37f66a3e2baa56e9aff1cb4f9d3f820477c284e7c5099f",
+          "sha256": "ad6f88ab65d4ff9f3a9d3ea4395b9a5c986f988a536e818559f1d30d7b13b636",
+          "sha1": "c85db6739f87ca90a7e739fb527ee4ce42d96703",
+          "md5": "1bd6cef954b46565d08a71b2309f92a1"
+        }
+      ]
+    }
+  ]
+}

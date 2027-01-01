@@ -377,9 +377,7 @@ public class ExoUtil {
                 .setLoadControl(loadControl)
                 .setBandwidthMeter(bandwidthMeter)
                 .setVideoChangeFrameRateStrategy(ExoPerformanceSetting.getFrameRateStrategy());
-        if (schedulingSettings.dynamicSchedulingEnabled()) {
-            builder.experimentalSetDynamicSchedulingEnabled(true);
-        }
+        builder.experimentalSetDynamicSchedulingEnabled(schedulingSettings.dynamicSchedulingEnabled());
         ExoPlayer player = builder.build();
         player.addListener(shortTailListener);
         diagnostics.attach(player);

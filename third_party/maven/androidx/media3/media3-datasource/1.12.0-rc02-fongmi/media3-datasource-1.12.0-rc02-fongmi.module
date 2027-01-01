@@ -1,0 +1,131 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "androidx.media3",
+    "module": "media3-datasource",
+    "version": "1.12.0-rc02-fongmi",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "9.5.1"
+    }
+  },
+  "variants": [
+    {
+      "name": "releaseVariantReleaseApiPublication",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-api"
+      },
+      "dependencies": [
+        {
+          "group": "androidx.media3",
+          "module": "media3-common",
+          "version": {
+            "requires": "1.12.0-rc02-fongmi"
+          }
+        },
+        {
+          "group": "androidx.media3",
+          "module": "media3-database",
+          "version": {
+            "requires": "1.12.0-rc02-fongmi"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "media3-datasource-1.12.0-rc02-fongmi.aar",
+          "url": "media3-datasource-1.12.0-rc02-fongmi.aar",
+          "size": 183895,
+          "sha512": "9b4460add8dfe88dc40382faf36685d42261965e5fb37509cdbe8c57b9c30e0ba3c88bff57cd22e8c440323bec98d9e1eefca348b2f46dbe2ab3055c6e83d225",
+          "sha256": "3b3d620c76fea258f3edae975abbd313206d2721b6c23ed19eaef5756e3397de",
+          "sha1": "c86ea74c1fdeec2005df03372700bdbf13b87dbc",
+          "md5": "2e69992992396458f9b3a146eb329a91"
+        }
+      ]
+    },
+    {
+      "name": "releaseVariantReleaseRuntimePublication",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-runtime"
+      },
+      "dependencies": [
+        {
+          "group": "androidx.annotation",
+          "module": "annotation",
+          "version": {
+            "requires": "1.6.0"
+          }
+        },
+        {
+          "group": "androidx.exifinterface",
+          "module": "exifinterface",
+          "version": {
+            "requires": "1.3.6"
+          }
+        },
+        {
+          "group": "com.hierynomus",
+          "module": "smbj",
+          "version": {
+            "requires": "0.14.0"
+          }
+        },
+        {
+          "group": "androidx.media3",
+          "module": "media3-common",
+          "version": {
+            "requires": "1.12.0-rc02-fongmi"
+          }
+        },
+        {
+          "group": "androidx.media3",
+          "module": "media3-database",
+          "version": {
+            "requires": "1.12.0-rc02-fongmi"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "media3-datasource-1.12.0-rc02-fongmi.aar",
+          "url": "media3-datasource-1.12.0-rc02-fongmi.aar",
+          "size": 183895,
+          "sha512": "9b4460add8dfe88dc40382faf36685d42261965e5fb37509cdbe8c57b9c30e0ba3c88bff57cd22e8c440323bec98d9e1eefca348b2f46dbe2ab3055c6e83d225",
+          "sha256": "3b3d620c76fea258f3edae975abbd313206d2721b6c23ed19eaef5756e3397de",
+          "sha1": "c86ea74c1fdeec2005df03372700bdbf13b87dbc",
+          "md5": "2e69992992396458f9b3a146eb329a91"
+        }
+      ]
+    },
+    {
+      "name": "releaseVariantReleaseSourcePublication",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "media3-datasource-1.12.0-rc02-fongmi-sources.jar",
+          "url": "media3-datasource-1.12.0-rc02-fongmi-sources.jar",
+          "size": 147011,
+          "sha512": "4278cb0a5ac9b0d88811ec771e74298c29f1b2409e5d10d3d441f093515d93c68d6217c6bc25962af04ec6d31857e27e95e363d044d7faab7b8f580127ae19d5",
+          "sha256": "f24937ae684fb123968fd06c736a8fb08a38b247961ae384ce8cb0d262e70b93",
+          "sha1": "5a597843d15577a3debd1f28ccddbe60a9c71655",
+          "md5": "d934f7429eb426aaae75f7bc4a8d0443"
+        }
+      ]
+    }
+  ]
+}

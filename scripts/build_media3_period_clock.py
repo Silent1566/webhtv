@@ -42,6 +42,8 @@ def main():
     parser.add_argument("--work-dir", type=Path, default=ROOT / "build/media3-period-clock")
     parser.add_argument("--gradle-cache", type=Path, default=Path(os.environ.get("GRADLE_USER_HOME", str(Path.home() / ".gradle"))) / "caches/modules-2/files-2.1")
     args = parser.parse_args()
+    if json.loads((ROOT / "third_party/media-lock.json").read_text())["fongmi_media"]["version"] != VERSION:
+        parser.error(f"Historical {VERSION} builder; use scripts/build_media_deps.sh for the locked release")
     work = args.work_dir.resolve()
     work.mkdir(parents=True, exist_ok=True)
     original_aar = baseline(REL / (NAME + ".aar"))

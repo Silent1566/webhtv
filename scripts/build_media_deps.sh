@@ -6,11 +6,11 @@ usage() {
 Usage:
   scripts/build_media_deps.sh [--clean] [--with-nextlib|--nextlib-only] [--use-aliyun-mirrors]
 
-Builds the locked FongMi Media3 artifacts into third_party/maven so the app can
+Builds the locked WebHTV Media3 artifacts into third_party/maven so the app can
 depend on normal Maven coordinates instead of embedding external source trees.
 
 Options:
-  --clean          Remove generated third_party/maven before publishing.
+  --clean          Replace only the selected versions after validation.
   --with-nextlib   Also build and publish the locked nextlib FFmpeg extension.
                   This rebuilds FFmpeg/libarcdav3a for both Android ARM ABIs.
   --nextlib-only   Build and publish only nextlib-media3ext.
@@ -26,8 +26,6 @@ LOCK_FILE="$ROOT_DIR/third_party/media-lock.json"
 THIRD_PARTY_DIR="$ROOT_DIR/third_party"
 SOURCE_DIR="$THIRD_PARTY_DIR/sources"
 LOCAL_MAVEN="$THIRD_PARTY_DIR/maven"
-MEDIA_DIR="$SOURCE_DIR/media"
-NEXTLIB_DIR="$SOURCE_DIR/nextlib"
 
 CLEAN=0
 WITH_NEXTLIB=0
@@ -63,19 +61,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 json_get() {
-  local object="$1"
-  local field="$2"
-  awk -v object="\"$object\"" -v field="\"$field\"" '
-    $0 ~ object { in_object = 1; next }
-    in_object && $0 ~ /^ *}/ { in_object = 0 }
-    in_object && $0 ~ field {
-      line = $0
-      sub(/^.*: *"/, "", line)
-      sub(/".*$/, "", line)
-      print line
-      exit
-    }
-  ' "$LOCK_FILE"
+  python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))[sys.argv[2]][sys.argv[3]])' "$LOCK_FILE" "$1" "$2"
 }
 
 require_value() {
@@ -111,206 +97,6 @@ version_catalog_value() {
   awk -F'"' -v key="$key" '$1 ~ "^" key " *= *" { print $2; exit }' "$ROOT_DIR/gradle/libs.versions.toml"
 }
 
-platform_api_exists() {
-  local sdk="$1"
-  local api="$2"
-  [[ -d "$sdk/platforms/android-$api" ]] && return 0
-  local platform
-  for platform in "$sdk"/platforms/android-*; do
-    [[ -f "$platform/source.properties" ]] || continue
-    if grep -Eq "^AndroidVersion.ApiLevel=${api}(\\.0)?$" "$platform/source.properties"; then
-      return 0
-    fi
-  done
-  return 1
-}
-
-patch_gradle_number_property() {
-  local file="$1"
-  local key="$2"
-  local value="$3"
-  perl -0pi -e "s/${key} = [0-9]+/${key} = ${value}/" "$file"
-}
-
-patch_gradle_string_property() {
-  local file="$1"
-  local key="$2"
-  local value="$3"
-  perl -0pi -e "s/${key} = '[^']+'/${key} = '${value}'/" "$file"
-}
-
-patch_toml_string_value() {
-  local file="$1"
-  local key="$2"
-  local value="$3"
-  perl -0pi -e "s/${key} = \"[^\"]+\"/${key} = \"${value}\"/" "$file"
-}
-
-clone_or_update() {
-  local repo="$1"
-  local branch="$2"
-  local commit="$3"
-  local dir="$4"
-  mkdir -p "$(dirname "$dir")"
-  if [[ -d "$dir/.git" ]]; then
-    if git -C "$dir" cat-file -e "$commit^{commit}" 2>/dev/null; then
-      git -C "$dir" checkout --force --detach "$commit"
-      git -C "$dir" clean -fdx
-      return 0
-    fi
-    echo "Fetching $repo"
-    git -C "$dir" fetch --tags --prune origin "$branch"
-  else
-    echo "Cloning $repo"
-    git clone "$repo" "$dir"
-  fi
-  git -C "$dir" fetch --tags origin "$branch"
-  git -C "$dir" checkout --force --detach "$commit"
-  git -C "$dir" clean -fdx
-}
-
-latest_installed_build_tools() {
-  local sdk="$1"
-  local build_tools_dir="$sdk/build-tools"
-  [[ -d "$build_tools_dir" ]] || return 0
-  find "$build_tools_dir" -maxdepth 1 -mindepth 1 -type d -exec basename {} \; | sort -V | tail -n 1
-}
-
-insert_line_after_android_block() {
-  local file="$1"
-  local line="$2"
-  local tmp="$file.tmp"
-  awk -v insert_line="$line" '{ print; if ($0 == "android {") print insert_line }' "$file" > "$tmp"
-  mv "$tmp" "$file"
-}
-
-add_media_jar_dependency() {
-  local dependency="$1"
-  local file="$MEDIA_DIR/missing_aar_type_workaround.gradle"
-  local tmp="$file.tmp"
-  if grep -q "\"$dependency\"" "$file"; then
-    return 0
-  fi
-  awk -v dep="$dependency" '{ print; if ($0 ~ /"com.google.guava:guava",/) print "        \"" dep "\"," }' "$file" > "$tmp"
-  mv "$tmp" "$file"
-}
-
-patch_media_release_version() {
-  local version="$1"
-  if [[ -f "$MEDIA_DIR/gradle/libs.versions.toml" ]]; then
-    patch_toml_string_value "$MEDIA_DIR/gradle/libs.versions.toml" "releaseVersion" "$version"
-  else
-    patch_gradle_string_property "$MEDIA_DIR/constants.gradle" "releaseVersion" "$version"
-  fi
-}
-
-patch_media_build_tools() {
-  if [[ ! -f "$MEDIA_DIR/common_config.gradle" ]]; then
-    return 0
-  fi
-  local build_tools
-  build_tools="$(latest_installed_build_tools "$ANDROID_HOME")"
-  if [[ -z "$build_tools" ]]; then
-    echo "No Android SDK Build Tools found under $ANDROID_HOME/build-tools." >&2
-    exit 1
-  fi
-  insert_line_after_android_block "$MEDIA_DIR/common_config.gradle" "    buildToolsVersion \"$build_tools\""
-  echo "Building locked Media3 with installed Build Tools $build_tools."
-}
-
-patch_media_pom_workaround() {
-  if [[ ! -f "$MEDIA_DIR/missing_aar_type_workaround.gradle" ]]; then
-    return 0
-  fi
-  add_media_jar_dependency "com.googlecode.juniversalchardet:juniversalchardet"
-  add_media_jar_dependency "com.hierynomus:smbj"
-  add_media_jar_dependency "org.brotli:dec"
-}
-
-apply_media_patches() {
-  local patch_dir="$THIRD_PARTY_DIR/patches"
-  local patch_file
-  [[ -d "$patch_dir" ]] || return 0
-  # Keep dependency and release order explicit instead of relying on filesystem glob order.
-  local patches=(
-    "$patch_dir/media3-danmaku-live.patch"
-    "$patch_dir/media3-danmaku-layer-type.patch"
-    "$patch_dir/media3-danmaku-rich-styles.patch"
-    "$patch_dir/media3-dolby-vision-matroska.patch"
-    "$patch_dir/media3-upstream-playback-fixes-2026-08.patch"
-    "$patch_dir/media3-exo-hdr-parser-safety.patch"
-    "$patch_dir/media3-deferred-cues.patch"
-    "$patch_dir/media3-exo-pixel-eac3-joc-guard.patch"
-    "$patch_dir/media3-exo-dts-14bit-frame-size.patch"
-    "$patch_dir/media3-exo-subtitle-byte-safety.patch"
-    "$patch_dir/media3-exo-cue-data-contract.patch"
-    "$patch_dir/media3-exo-bounded-cache-writer.patch"
-    "$patch_dir/media3-exo-iso-reader-safety.patch"
-    "$patch_dir/media3-exo-iso-multi-extent.patch"
-    "$patch_dir/media3-precache-hls-safety.patch"
-    "$patch_dir/media3-exo-av3a-mp4.patch"
-    "$patch_dir/media3-exo-av3a-dash-channel-config.patch"
-    "$patch_dir/media3-exo-alac-wave.patch"
-    "$patch_dir/media3-exo-ass-observer.patch"
-    "$patch_dir/media3-exo-period-clock-boundary.patch"
-    "$patch_dir/media3-exo-predecessor-eos-progress.patch"
-    "$patch_dir/media3-playback-diagnostics.patch"
-    "$patch_dir/media3-exo-avs3.patch"
-  )
-  for patch_file in "${patches[@]}"; do
-    [[ -f "$patch_file" ]] || continue
-    echo "Applying Media3 patch $(basename "$patch_file")"
-    apply_media_patch_lf "$patch_file" "$MEDIA_DIR" --unidiff-zero
-  done
-}
-
-apply_media_patch_lf() {
-  local patch_file="$1"
-  local target_dir="$2"
-  shift 2
-  local apply_args=("$@")
-  # git apply on Windows cannot parse CRLF-formatted patches whose context
-  # lines contain a bare CR; GNU patch strips trailing CRs automatically.
-  if git -C "$target_dir" apply --check "${apply_args[@]}" "$patch_file" 2>/dev/null; then
-    git -C "$target_dir" apply "${apply_args[@]}" "$patch_file"
-  else
-    patch -p1 --dry-run -d "$target_dir" < "$patch_file" >/dev/null 2>&1 \
-      && patch -p1 -d "$target_dir" < "$patch_file"
-  fi
-}
-
-apply_nextlib_patches() {
-  local patch_file
-  local patches=(
-    "$THIRD_PARTY_DIR/patches/nextlib-ffmpeg-soft-load-shedding.patch"
-    "$THIRD_PARTY_DIR/patches/nextlib-av3a.patch"
-    "$THIRD_PARTY_DIR/patches/nextlib-ape-support.patch"
-    "$THIRD_PARTY_DIR/patches/nextlib-avs3.patch"
-    "$THIRD_PARTY_DIR/patches/nextlib-av3a-diag.patch"
-  )
-  for patch_file in "${patches[@]}"; do
-    if [[ ! -f "$patch_file" ]]; then
-      echo "Missing nextlib patch: $patch_file" >&2
-      exit 1
-    fi
-    echo "Applying nextlib patch $(basename "$patch_file")"
-    apply_media_patch_lf "$patch_file" "$NEXTLIB_DIR"
-  done
-}
-
-apply_media_build_mirrors() {
-  if [[ "$USE_ALIYUN_MIRRORS" != "1" ]]; then
-    return 0
-  fi
-  local patch_file="$THIRD_PARTY_DIR/patches/gradle-media3-aliyun-mirrors.patch"
-  if [[ ! -f "$patch_file" ]]; then
-    echo "Missing Media3 Gradle mirror patch: $patch_file" >&2
-    exit 1
-  fi
-  echo "Applying temporary Media3 Gradle Aliyun mirrors"
-  apply_media_patch_lf "$patch_file" "$MEDIA_DIR"
-}
-
 prepare_android_env() {
   ANDROID_HOME="$(resolve_android_sdk)"
   export ANDROID_HOME
@@ -319,44 +105,6 @@ prepare_android_env() {
   unset ANDROID_SDK_HOME
   export GRADLE_USER_HOME="${GRADLE_USER_HOME:-$ROOT_DIR/.gradle/media-deps}"
   mkdir -p "$ANDROID_USER_HOME" "$GRADLE_USER_HOME"
-}
-
-prepare_media_compile_sdk() {
-  local media_compile
-  local app_compile
-  app_compile="$(version_catalog_value compileSdk)"
-  if [[ -f "$MEDIA_DIR/gradle/libs.versions.toml" ]]; then
-    media_compile="$(awk -F'"' '$1 ~ /^compileSdkVersion *= */ { print $2; exit }' "$MEDIA_DIR/gradle/libs.versions.toml")"
-  else
-    media_compile="$(awk -F'= *' '/compileSdkVersion/ { print $2; exit }' "$MEDIA_DIR/constants.gradle" | tr -dc '0-9')"
-  fi
-  if [[ -z "$media_compile" ]]; then
-    echo "Unable to read Media3 compileSdkVersion." >&2
-    exit 1
-  fi
-  if platform_api_exists "$ANDROID_HOME" "$media_compile"; then
-    return 0
-  fi
-  if [[ -n "$app_compile" && "$app_compile" =~ ^[0-9]+$ ]] && platform_api_exists "$ANDROID_HOME" "$app_compile"; then
-    echo "Android SDK platform $media_compile is not installed; building locked Media3 with project compileSdk $app_compile."
-    if [[ -f "$MEDIA_DIR/gradle/libs.versions.toml" ]]; then
-      patch_toml_string_value "$MEDIA_DIR/gradle/libs.versions.toml" "compileSdkVersion" "$app_compile"
-    else
-      patch_gradle_number_property "$MEDIA_DIR/constants.gradle" "compileSdkVersion" "$app_compile"
-    fi
-    return 0
-  fi
-  echo "Android SDK platform $media_compile is required to build FongMi/media." >&2
-  echo "Install platforms;android-$media_compile or install the project compileSdk platform $app_compile." >&2
-  exit 1
-}
-
-prepare_nextlib_compile_sdk() {
-  local app_compile
-  app_compile="$(version_catalog_value compileSdk)"
-  if [[ -n "$app_compile" && "$app_compile" =~ ^[0-9]+$ ]] && platform_api_exists "$ANDROID_HOME" "$app_compile"; then
-    patch_toml_string_value "$NEXTLIB_DIR/gradle/libs.versions.toml" "androidCompileSdk" "$app_compile"
-  fi
 }
 
 publish_media() {
@@ -370,13 +118,13 @@ publish_media() {
   require_value fongmi_media.commit "$media_commit"
   require_value fongmi_media.version "$media_version"
 
-  clone_or_update "$media_repo" "$media_branch" "$media_commit" "$MEDIA_DIR"
-  apply_media_patches
-  apply_media_build_mirrors
-  patch_media_release_version "$media_version"
-  patch_media_pom_workaround
-  prepare_media_compile_sdk
-  patch_media_build_tools
+  [[ "$media_version" == "$(version_catalog_value media3)" ]] || { echo "Media3 version mismatch" >&2; return 1; }
+  mkdir -p "$SOURCE_DIR"
+  local MEDIA_DIR
+  MEDIA_DIR="$(mktemp -d "$SOURCE_DIR/media.XXXXXX")"
+  git clone --depth 1 --single-branch --branch "$media_branch" "$media_repo" "$MEDIA_DIR"
+  [[ "$(git -C "$MEDIA_DIR" rev-parse HEAD)" == "$media_commit" ]] || { echo "Media3 commit mismatch" >&2; return 1; }
+  python3 "$ROOT_DIR/scripts/verify_stable_media.py" --apply "$MEDIA_DIR"
 
   local modules=(
     lib-common
@@ -405,19 +153,43 @@ publish_media() {
 
   local publish_repo
   publish_repo="$(mktemp -d "$ROOT_DIR/.gradle/media-maven-publish.XXXXXX")"
-  echo "Publishing FongMi/media $media_version to staging repository $publish_repo"
-  if ! (cd "$MEDIA_DIR" && ./gradlew --no-daemon --console=plain \
-      -Pkotlin.compiler.execution.strategy=in-process \
-      -PmavenRepo="$publish_repo" \
-      -PreleaseVersion="$media_version" \
-      "${tasks[@]}"); then
-    echo "Media3 publishing failed; staged output retained at $publish_repo" >&2
-    return 1
+  local args=(--max-workers=1 --no-daemon --no-parallel --console=plain
+      -Pkotlin.compiler.execution.strategy=in-process -Pandroid.builder.sdkDownload=false
+      "-PmavenRepo=$publish_repo" "-PreleaseVersion=$media_version")
+  if [[ "$USE_ALIYUN_MIRRORS" == 1 ]]; then
+    cat > "$publish_repo/mirrors.gradle" <<'MIRRORS'
+def mirrors = { r ->
+    for (name in ["gradle-plugin", "google", "public"]) {
+        r.maven { url = uri("https://maven.aliyun.com/repository/" + name) }
+    }
+}
+beforeSettings { s ->
+    mirrors(s.pluginManagement.repositories)
+    s.pluginManagement.repositories.gradlePluginPortal()
+}
+beforeProject { p ->
+    mirrors(p.buildscript.repositories)
+    mirrors(p.repositories)
+}
+MIRRORS
+    args+=(-I "$publish_repo/mirrors.gradle")
   fi
-  mkdir -p "$LOCAL_MAVEN"
-  cp -R "$publish_repo"/. "$LOCAL_MAVEN"/
-  rm -rf "$publish_repo"
-  echo "Installed complete Media3 publication into $LOCAL_MAVEN"
+  echo "Publishing Media3 $media_version from $MEDIA_DIR to $publish_repo"
+  (cd "$MEDIA_DIR" && CMAKE_BUILD_PARALLEL_LEVEL=1 bash ./gradlew "${args[@]}" "${tasks[@]}")
+  python3 "$ROOT_DIR/scripts/verify_stable_media.py" --maven "$publish_repo"
+  for module in "${modules[@]}"; do
+    clean_version "$LOCAL_MAVEN/androidx/media3/media3-${module#lib-}" "$media_version"
+  done
+  mkdir -p "$LOCAL_MAVEN/androidx"
+  cp -R "$publish_repo/androidx/media3" "$LOCAL_MAVEN/androidx/"
+  echo "Installed verified Media3 $media_version into $LOCAL_MAVEN"
+}
+
+clean_version() {
+  [[ "$CLEAN" == 1 ]] || return 0
+  local target="$1/$2"
+  [[ "$2" =~ ^[0-9][a-zA-Z0-9._-]+$ && "$(realpath -m "$target")" == "$target" && "$target" == "$LOCAL_MAVEN/"* ]] || return 1
+  rm -rf -- "$target"
 }
 
 verify_nextlib_aar() {
@@ -468,55 +240,53 @@ verify_nextlib_aar() {
 }
 
 publish_nextlib() {
-  local repo branch commit version
+  local version repo branch commit source publish_repo aar
+  local recipe="$THIRD_PARTY_DIR/nextlib-media3ext-compat/rc02"
+  version="$(json_get nextlib version)"
   repo="$(json_get nextlib repo)"
   branch="$(json_get nextlib branch)"
   commit="$(json_get nextlib commit)"
-  version="$(json_get nextlib version)"
-  require_value nextlib.repo "$repo"
-  require_value nextlib.branch "$branch"
-  require_value nextlib.commit "$commit"
-  require_value nextlib.version "$version"
-
-  clone_or_update "$repo" "$branch" "$commit" "$NEXTLIB_DIR"
-  apply_nextlib_patches
-  prepare_nextlib_compile_sdk
-  if ! grep -Fq "version = \"$version\"" "$NEXTLIB_DIR/build.gradle.kts"; then
-    echo "nextlib patch version does not match lock version $version" >&2
-    exit 1
-  fi
-
-  local publish_repo
-  local artifact_dir
-  local aar
+  [[ "$version" == "$(version_catalog_value nextlib)" ]] || { echo "nextlib version mismatch" >&2; return 1; }
+  mkdir -p "$SOURCE_DIR" "$ROOT_DIR/.gradle"
+  source="$(mktemp -d "$SOURCE_DIR/nextlib.XXXXXX")"
   publish_repo="$(mktemp -d "$ROOT_DIR/.gradle/nextlib-maven-publish.XXXXXX")"
-  echo "Building nextlib-media3ext $version with FFmpeg/libarcdav3a"
-  if ! (cd "$NEXTLIB_DIR" && ./gradlew --no-daemon --console=plain \
-      -Dmaven.repo.local="$publish_repo" \
-      :media3ext:publishMavenPublicationToMavenLocal); then
-    echo "nextlib publishing failed; staged output retained at $publish_repo" >&2
-    return 1
-  fi
-  artifact_dir="$publish_repo/io/github/anilbeesetti/nextlib-media3ext/$version"
-  aar="$artifact_dir/nextlib-media3ext-$version.aar"
+  git clone --depth 1 --single-branch --branch "$branch" "$repo" "$source"
+  [[ "$(git -C "$source" rev-parse HEAD)" == "$commit" ]] || { echo "nextlib commit mismatch" >&2; return 1; }
+  python3 - "$ROOT_DIR" "$source" <<'PYTHON'
+import hashlib, json, subprocess, sys
+from pathlib import Path
+root, source = map(Path, sys.argv[1:])
+lock = json.loads((root / "third_party/media-lock.json").read_text())["nextlib"]
+for item in lock["patches"]:
+    path = root / item["path"]
+    if path.resolve().parent != (root / "third_party/patches").resolve():
+        raise SystemExit("Invalid nextlib patch path: " + str(path))
+    data = path.read_bytes()
+    if hashlib.sha256(data).hexdigest() != item["sha256"]:
+        raise SystemExit("Invalid nextlib patch digest: " + str(path))
+    subprocess.run(["git", "apply", "--index", "-"], cwd=source, input=data, check=True)
+PYTHON
+  bash "$recipe/build.sh" "$ROOT_DIR" "$source" "$publish_repo"
+  aar="$publish_repo/io/github/anilbeesetti/nextlib-media3ext/$version/nextlib-media3ext-$version.aar"
   verify_nextlib_aar "$aar"
+  python3 - "$LOCK_FILE" "$aar" <<'PYTHON'
+import hashlib, json, sys
+from pathlib import Path
+aar = Path(sys.argv[2])
+entries = json.loads(Path(sys.argv[1]).read_text())["nextlib"]["avs3_artifact"]
+for name, file in {"aar": aar, "sources": aar.with_name(aar.stem + "-sources.jar"),
+                   "pom": aar.with_suffix(".pom"), "module": aar.with_suffix(".module")}.items():
+    if hashlib.sha256(file.read_bytes()).hexdigest() != entries[name + "_sha256"]:
+        raise SystemExit("nextlib publication lock mismatch: " + str(file))
+PYTHON
+  clean_version "$LOCAL_MAVEN/io/github/anilbeesetti/nextlib-media3ext" "$version"
   mkdir -p "$LOCAL_MAVEN/io/github/anilbeesetti"
-  cp -R "$publish_repo"/io/github/anilbeesetti/nextlib-media3ext "$LOCAL_MAVEN/io/github/anilbeesetti/"
-  rm -rf "$publish_repo"
+  cp -R "$publish_repo/io/github/anilbeesetti/nextlib-media3ext" "$LOCAL_MAVEN/io/github/anilbeesetti/"
   echo "Installed verified nextlib-media3ext $version into $LOCAL_MAVEN"
 }
 
 prepare_android_env
 mkdir -p "$THIRD_PARTY_DIR"
-if [[ "$CLEAN" == "1" ]]; then
-  if [[ "$BUILD_MEDIA" == "1" ]]; then
-    echo "Cleaning $LOCAL_MAVEN"
-    rm -rf "$LOCAL_MAVEN"
-  else
-    echo "Cleaning local nextlib publication"
-    rm -rf "$LOCAL_MAVEN/io/github/anilbeesetti/nextlib-media3ext"
-  fi
-fi
 mkdir -p "$LOCAL_MAVEN"
 
 if [[ "$BUILD_MEDIA" == "1" ]]; then

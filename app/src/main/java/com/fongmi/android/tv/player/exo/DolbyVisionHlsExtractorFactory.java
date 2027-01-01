@@ -111,14 +111,6 @@ final class DolbyVisionHlsExtractorFactory implements HlsExtractorFactory {
     }
 
     @Override
-    public HlsExtractorFactory experimentalSetCodecsToParseWithinGopSampleDependencies(
-            @C.VideoCodecFlags int codecsToParseWithinGopSampleDependencies) {
-        delegate.experimentalSetCodecsToParseWithinGopSampleDependencies(
-                codecsToParseWithinGopSampleDependencies);
-        return this;
-    }
-
-    @Override
     public Format getOutputTextFormat(Format sourceFormat) {
         return delegate.getOutputTextFormat(sourceFormat);
     }
