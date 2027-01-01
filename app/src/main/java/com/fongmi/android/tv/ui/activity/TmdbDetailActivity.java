@@ -938,7 +938,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         updateNavigationKey();
         binding.loading.setVisibility(View.VISIBLE);
         setLoadingOnlyBeforeDefaultPlayback(shouldUseLoadingOnlyBeforeDefaultPlayback());
-        binding.playerError.setVisibility(View.GONE);
+        hideInlineError();
         binding.playerControls.setVisibility(View.GONE);
         binding.detailControlHost.setVisibility(View.GONE);
         hideMobileFusionPlayerActionDock();
@@ -8522,6 +8522,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
     private void playInline(long resumePosition, String failedUrl, String failureMessage) {
         if (selectedFlag == null || selectedEpisode == null) return;
         onSpeedEnd();
+        hideInlineError();
         inlinePlaybackPending = true;
         updateInlineLoading();
         int generation = ++inlinePlaybackGeneration;
@@ -8606,6 +8607,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
     }
 
     private void startInlinePlayer(Result result, long resumePosition) {
+        hideInlineError();
         inlinePlaybackPending = false;
         // 切集窗口在此关闭：本次解析结果就属于当前选中集，此后实时进度重新允许写回 history。
         // 放在 NovelRouter 拦截之前——阅读器接管后播放器会被清空，进度写入自然早退；
@@ -8718,6 +8720,12 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
     private void refreshInlineDanmakuButtons() {
         if (!isInlinePlayerMode() || service() == null || player() == null || player().isEmpty()) return;
         updateInlineButtons(player().isPlaying());
+    }
+
+    private void hideInlineError() {
+        if (binding.playerError.getVisibility() == View.GONE) return;
+        binding.playerError.setVisibility(View.GONE);
+        binding.playerError.setText("");
     }
 
     private void showInlineError(String text) {
@@ -9965,6 +9973,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         String flag = selectedFlag.getFlag();
         String episodeUrl = selectedEpisode.getUrl();
         if (TextUtils.isEmpty(flag) || TextUtils.isEmpty(episodeUrl)) return false;
+        hideInlineError();
         int generation = ++inlinePlaybackGeneration;
         // 只自增代际、不接替请求：在途的取址回调会因“不再是最新请求”直接返回，
         // 它留下的加载标记必须在这里释放，否则圈永久留在屏上，且同一集会因
@@ -11499,7 +11508,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
             player().stop();
             player().clear();
         }
-        binding.playerError.setVisibility(View.GONE);
+        hideInlineError();
         updateInlineDisplayPanel();
         binding.playerPanel.setVisibility(View.GONE);
         binding.playerPanelSpacer.setVisibility(View.GONE); // 同步隐藏 spacer
@@ -12016,6 +12025,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
     @Override
     protected void onPrepare() {
         if (!isInlinePlayerMode() || !inlineStarted || !isOwner()) return;
+        hideInlineError();
         setInlineScale(getInlineScale());
         prepareInlineStartPosition();
         if (history != null && service() != null && !player().isEmpty()) setInlineSpeed(getInlinePlaybackSpeed());
@@ -12123,6 +12133,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
     @Override
     protected void onPlayingChanged(boolean isPlaying) {
         if (!isInlinePlayerMode() || !inlineStarted || !isOwner()) return;
+        if (isPlaying) hideInlineError();
         syncInlinePauseInfo(isPlaying);
         updateInlinePiPActions(isPlaying);
         updateInlineButtons(isPlaying);
@@ -12150,6 +12161,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
     protected void onStateChanged(int state) {
         if (!isInlinePlayerMode()) return;
         if (state == Player.STATE_READY) {
+            hideInlineError();
             // 新集媒体真正就绪：此后播放器读数才属于本集，进度写入重新放行。
             inlinePlayerMediaReady = true;
             hideInlineControls();
