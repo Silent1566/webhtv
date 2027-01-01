@@ -107,7 +107,9 @@ public class OkHttp {
 
     public static synchronized OkHttpClient client() {
         if (get().client != null) return get().client;
-        return get().client = getBuilder().addInterceptor(new ProxyRedirectInterceptor(selector())).build();
+        return get().client = getBuilder()
+                .eventListenerFactory(BaiduShareDiagnostics::forCall)
+                .addInterceptor(new ProxyRedirectInterceptor(selector(), true)).build();
     }
 
     public static synchronized OkHttpClient player() {
