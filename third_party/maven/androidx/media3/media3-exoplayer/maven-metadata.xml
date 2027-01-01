@@ -3,11 +3,11 @@
   <groupId>androidx.media3</groupId>
   <artifactId>media3-exoplayer</artifactId>
   <versioning>
-    <latest>1.11.0-alpha01-fongmi</latest>
-    <release>1.11.0-alpha01-fongmi</release>
+    <latest>1.12.0-rc02-fongmi</latest>
+    <release>1.12.0-rc02-fongmi</release>
     <versions>
-      <version>1.11.0-alpha01-fongmi</version>
+      <version>1.12.0-rc02-fongmi</version>
     </versions>
-    <lastUpdated>20260809152658</lastUpdated>
+    <lastUpdated>20261230192309</lastUpdated>
   </versioning>
 </metadata>

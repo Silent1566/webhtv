@@ -1,188 +1,179 @@
 {
   "fongmi_media": {
-    "repo": "https://github.com/fish2018/webhtv",
-    "branch": "media/release-1.11.0-alpha01-fongmi",
-    "commit": "e3e922d5c01bc0b564849940fe589daf37360d15",
-    "version": "1.11.0-alpha01-fongmi",
     "patches": [
       {
-        "path": "third_party/patches/media3-danmaku-live.patch",
-        "sha256": "bee18a1557a67d342a9af9873ef8f317b4201727801127995fcef7dff7186798"
+        "path": "third_party/patches/media3-rc02-webhtv.patch",
+        "sha256": "a1e9ccb14de5fc8d62a903506cc478386e6a99bb5313ddb7e653777e57dfe844"
       },
       {
-        "path": "third_party/patches/media3-danmaku-layer-type.patch",
-        "sha256": "df77aa174467128d7e512bba7d536398c9ac56332e850564b8a56af417854c40"
+        "path": "third_party/patches/media3-rc02-scheduling.patch",
+        "sha256": "6d10bc3f3033e27abd0de701e51dc34f5bb6f1f0d1cc2154e5605a264d9a4e17"
       },
       {
-        "path": "third_party/patches/media3-danmaku-rich-styles.patch",
-        "sha256": "fbdbba8398f4936c6e4ba9e8957f04b8a13f6372d2e174340ef02013af37a58e"
-      },
-      {
-        "path": "third_party/patches/media3-danmaku-special-effects.patch",
-        "sha256": "53286b1b7b26bd453b039a7fa1585f7a5615de56890c842e0f67dd6294c5a350"
-      },
-      {
-        "path": "third_party/patches/media3-danmaku-prism.patch",
-        "sha256": "cb0e0cf7706eba74c3c4398ee398008c1750fc9bd6db64d375010d95998be46c"
-      },
-      {
-        "path": "third_party/patches/media3-danmaku-mix.patch",
-        "sha256": "fafb42fe59a893c1e1337c8b1598584955761f316d9679c93650db5b3f23cbec"
-      },
-      {
-        "path": "third_party/patches/media3-dolby-vision-matroska.patch",
-        "sha256": "dda4ab64ac9982377545d23fbcf864d9e9d9308d5be09f86d94efde43a994cce"
-      },
-      {
-        "path": "third_party/patches/media3-upstream-playback-fixes-2026-08.patch",
-        "sha256": "1e09ef63b481af8b69b78c44fc6beea50fd0ae340d149ccf2028dc7804f684b5"
-      },
-      {
-        "path": "third_party/patches/media3-deferred-cues.patch",
-        "sha256": "ebbfbe0bcd1f002780b2db300bdcf42d9c3309c0738b43212ffa224eedcba8dd"
-      },
-      {
-        "path": "third_party/patches/media3-exo-hdr-parser-safety.patch",
-        "sha256": "a6a8bbf95630e70938dacde7e36c97ed330c5c426644893090cfc3280dc6ed20"
-      },
-      {
-        "path": "third_party/patches/media3-exo-pixel-eac3-joc-guard.patch",
-        "sha256": "3c5b6ca8294603a1dfa12404a236513497afd0a78cef938360304c8484f28791"
-      },
-      {
-        "path": "third_party/patches/media3-exo-dts-14bit-frame-size.patch",
-        "sha256": "328fe823b824fd36e359ea16eea4c77334ea707676e9a2803258f29b661e3d77"
-      },
-      {
-        "path": "third_party/patches/media3-exo-subtitle-byte-safety.patch",
-        "sha256": "8ed566a26b70609262d6c49ada2e8912997f36d75a166825e368182b5b7f35bf"
-      },
-      {
-        "path": "third_party/patches/media3-exo-cue-data-contract.patch",
-        "sha256": "a6389e0c34a9a3e895072f84c9ffd13d0c883c5909d8887873717c337066eb61"
-      },
-      {
-        "path": "third_party/patches/media3-exo-bounded-cache-writer.patch",
-        "sha256": "1b591c618fdbba91b0880284126ac8bd5c55f6fe6532187d891b4225a87cc200"
-      },
-      {
-        "path": "third_party/patches/media3-exo-iso-reader-safety.patch",
-        "sha256": "d042b6c177910604f7f251571909d018d0227abc4af7846b15a0b5d499be5893"
-      },
-      {
-        "path": "third_party/patches/media3-exo-iso-multi-extent.patch",
-        "sha256": "b4954d32f5c98dc5caf2a3cbc8cd72f72d24f4fdeec9425e5061a252d1ccaf68"
-      },
-      {
-        "path": "third_party/patches/media3-precache-hls-safety.patch",
-        "sha256": "9b48e895bd3923159f880152a54160e7c937b2b0369d717da559a7ad98fd14f7"
-      },
-      {
-        "path": "third_party/patches/media3-exo-av3a-mp4.patch",
-        "sha256": "b12123fe9dd09c83fc36e106bf7ebe64ab67404b165ceb6b0acbf45706d36874"
-      },
-      {
-        "path": "third_party/patches/media3-exo-av3a-dash-channel-config.patch",
-        "sha256": "76a1a876c8d8493a54826ad54a789ed487e9d11fe324c701af58821b4539b987"
-      },
-      {
-        "path": "third_party/patches/media3-exo-alac-wave.patch",
-        "sha256": "2b6de52af60d16f705c03963c3e40b872f899f1c1b17b21c48851f7ecfe571f3"
-      },
-      {
-        "path": "third_party/patches/media3-exo-ass-observer.patch",
-        "sha256": "5ceff44d31b67157b84ef2868ed1957279056eca4f0e7aee0ae2809fb53ba3ec"
-      },
-      {
-        "path": "third_party/patches/media3-playback-diagnostics.patch",
-        "sha256": "338ee1df1719d67eb7f679a4ff4f2070a7003ef9cc037ddae57e732e52a52b97"
-      },
-      {
-        "path": "third_party/patches/media3-exo-avs3.patch",
-        "sha256": "d3e867c2e41cb917a1876aef333167a48e369b2174b087e233185fe5bd37dcf3"
-      },
-      {
-        "path": "third_party/patches/media3-exo-period-clock-boundary.patch",
-        "sha256": "0cf34f02493864385586deed17fd8f1510c358007cf93cd9e24a74cac1f4f065"
-      },
-      {
-        "path": "third_party/patches/media3-exo-predecessor-eos-progress.patch",
-        "sha256": "614c6f4a85b2e057c311faa0bf4a062a2f26d6b501d32dd34dd44fb1d785f3f3"
+        "path": "third_party/patches/media3-rc02-dev1-danmaku.patch",
+        "sha256": "3ef74dc3f2df444c9004d421ff53d75a2a2e2fe193add3044a80f927001e0ccb"
       }
     ],
     "artifact_overrides": [
       {
-        "coordinate": "androidx.media3:media3-common:1.11.0-alpha01-fongmi",
-        "aar_sha256": "80d76dcab605220b7a89b3fd47181cc480922cb3724c21df41e8e8c4d46936e2",
-        "sources_sha256": "627dd21fb2328eae8e12f29567ec9f931cfd9abf6af22fbe9a9b37caba1555b1",
-        "reason": "C-AVS3 MIME/MP4/TS/Matroska support; all other committed class bytes preserved, including ASS and diagnostics; E-SP8 video tail advancement preserves 60s watchdog and waits for real sample progress"
+        "coordinate": "androidx.media3:media3-common:1.12.0-rc02-fongmi",
+        "aar_sha256": "821535ce1acd187df0c6e2c2fcfd8ceb1354c04a906574290a78ace1e4a850a5",
+        "sources_sha256": "7cc75b5b727420bb4882900f0188c6fc2933ab7f974e2fa1c2593d97082ecbbb",
+        "pom_sha256": "93bedd7e660a5279746a9d66db45c65c719efd5f709b7b60856701c32b273bf1",
+        "module_sha256": "ae7b49e86c5c4db341957e1779b73c677fcde58d19fdb91a8318ccb71f9cb067"
       },
       {
-        "coordinate": "androidx.media3:media3-container:1.11.0-alpha01-fongmi",
-        "aar_sha256": "db23c133556a03df178090eef482ce427ae33f8e2d639ee82bdb6911b79b01e3",
-        "sources_sha256": "c681e7071d709b4826099388ae18d7d2713c2f55b768e4440d9c965734674da0",
-        "reason": "C-AVS3 MIME/MP4/TS/Matroska support; all other committed class bytes preserved, including ASS and diagnostics"
+        "coordinate": "androidx.media3:media3-container:1.12.0-rc02-fongmi",
+        "aar_sha256": "4a5a13ad28305349ef1c3b42dc99e1be830ba3af6f4c34f23819ceb382869a80",
+        "sources_sha256": "f0dc3e64f6a7b6bb289cf77febfd8efeb2c3075d44f400dcb6aab5f9e4a16472",
+        "pom_sha256": "e3ba077dee7e8a2981d5e208a3caf48aa075be77a22882647114cee5991954cd",
+        "module_sha256": "2b2f4fbc1637144907d7f8e1f2dd308d47316de5137b56ec4035125a0df37821"
       },
       {
-        "coordinate": "androidx.media3:media3-extractor:1.11.0-alpha01-fongmi",
-        "aar_sha256": "c1eb0ab5118469c128d153665839fd4ecd3be1c22558e741d1670e1bb2ca2725",
-        "sources_sha256": "bc864243c03f29722dddf1bedf58f24e3d83189d3f90c883ec294350651e4559",
-        "reason": "C-AVS3 MIME/MP4/TS/Matroska support; all other committed class bytes preserved, including ASS and diagnostics"
+        "coordinate": "androidx.media3:media3-database:1.12.0-rc02-fongmi",
+        "aar_sha256": "701a4e4da5b379faab3ea7742b849b978c7320925853c3ff921846b09889d004",
+        "sources_sha256": "33e2f049a85ac54c10091fe7849d533324022f26465b5965476c5db95d45790f",
+        "pom_sha256": "a520342b5f405b6aacc862c569187e0a1a57eefefbc83c59fd7b64cd2b6c5e3f",
+        "module_sha256": "3aff19fd51f5a3f21bd2698e63da70e0fc823103882f22adc65715cbb118bde2"
       },
       {
-        "coordinate": "androidx.media3:media3-exoplayer:1.11.0-alpha01-fongmi",
-        "aar_sha256": "e1ff563c9d14269aad2b1131bba18f701159a78fb6131a4558fc02fd560be080",
-        "sources_sha256": "f1d44a0ee7e38dbb7351a9beae3bf6ef796875e9b1b9c8f07ddd73fb0bd03def",
-        "reason": "Committed local baseline including ASS and AV-DIAG-01; E-SP8 finite cross-window VOD native-transition fallback-clock resync; all unrelated classes preserved; E-SP8 video tail advancement preserves 60s watchdog and waits for real sample progress"
+        "coordinate": "androidx.media3:media3-datasource:1.12.0-rc02-fongmi",
+        "aar_sha256": "3b3d620c76fea258f3edae975abbd313206d2721b6c23ed19eaef5756e3397de",
+        "sources_sha256": "f24937ae684fb123968fd06c736a8fb08a38b247961ae384ce8cb0d262e70b93",
+        "pom_sha256": "ff0c70de622bd37506aa0c2605531b25309fab6718c0aaa51044cb48d05b63e1",
+        "module_sha256": "7bca6a338d21cb5857b9287bbcc06ff3e164b6c49268b8fa9c31b02ee220363b"
       },
       {
-        "coordinate": "androidx.media3:media3-exoplayer-dash:1.11.0-alpha01-fongmi",
-        "aar_sha256": "de557f0b91512a1e0726155bd0cbb23879279ce05a819ab27a49bea069225546",
-        "sources_sha256": "5462494d6ed12e64b5597070b86206727775c760ebe040ef6d3a3a51244431d4",
-        "reason": "E12 AVS3A P7 DASH AudioChannelConfiguration mapping"
+        "coordinate": "androidx.media3:media3-datasource-okhttp:1.12.0-rc02-fongmi",
+        "aar_sha256": "30fd854ae0d07085e5157ebb814718417e92c2ebdb6e7b70c47e6564fd0d7e11",
+        "sources_sha256": "61d80130b5fc2090ebc0bbf7deeef0f159499465e1bf2bec1d39468aa23cdf2a",
+        "pom_sha256": "c3f092dac536bba0250fcfce9375426720d01b5b187cac55e48c7877480a37a4",
+        "module_sha256": "9c4b7bd6b5a591dcf97066782b3d1e97e9bccd679ab24c7839505f2de0e4c564"
       },
       {
-        "coordinate": "androidx.media3:media3-datasource:1.11.0-alpha01-fongmi",
-        "aar_sha256": "1b6b51e921577cb955db2ce05106a44001ad126b8f4cc67f997d1f3404ec3598",
-        "sources_sha256": "26306314752ff1b4297aea2f25e6ff0213497404564f23af95ec4bb5c25ada62",
-        "reason": "E6-1/E7-1 baseline plus E7-2 multi-extent ISO/UDF virtual data source"
+        "coordinate": "androidx.media3:media3-datasource-rtmp:1.12.0-rc02-fongmi",
+        "aar_sha256": "5e25581a47e7d241ed32d79d779181ff797673f6d93e01796537ae61717e4b29",
+        "sources_sha256": "6b8b789a6ed35d513ce58b48a866f5028e9d68b01d266dd400c80ef7d9949b15",
+        "pom_sha256": "74f62f32decdfb55a6ef027b2af350b170935f72880d9e419edbc9011de13396",
+        "module_sha256": "52e73c5b8ef0479e6513e352d5cae1e8230257930f66a9ad03764bfe97889eba"
       },
       {
-        "coordinate": "androidx.media3:media3-ui-danmaku:1.11.0-alpha01-fongmi",
-        "aar_sha256": "6eb84a7260ea0d4bfb82826b064fadca312e5ae3791830c4bfd52e2399c6469c",
-        "sources_sha256": "9baa097b6e372aeabeed200a43b1af8dadff071b8d4a65d6d914bdcf4cae36a4",
-        "reason": "C-DANMAKU-LAYER-TYPE + C-DANMAKU-RICH-STYLES-IMPL + C-DANMAKU-MODE7 + C-DANMAKU-PRISM + C-DANMAKU-MIX: retain live/snapshot baseline; draw non-shadow text without offscreen layer; styled scrolls with optional prism tier and selectable effect mix; special mode 7 motion"
+        "coordinate": "androidx.media3:media3-decoder:1.12.0-rc02-fongmi",
+        "aar_sha256": "552445025608db4b419fcc6a1cd1709ebb8515f34183f6a6513b30e7149cc618",
+        "sources_sha256": "9fd1a7492583e5b56dbd01632649335f76fee878a5d6ff4cfef7095228d85ae3",
+        "pom_sha256": "d94a9d935460d16215a409b51644c50869260733fc55d5966a323182824890a7",
+        "module_sha256": "dc114c961fe06149dcabc9a2298ca2d2cb8b3c3ff47df9e5c7a7e7ef763b8086"
+      },
+      {
+        "coordinate": "androidx.media3:media3-effect:1.12.0-rc02-fongmi",
+        "aar_sha256": "f742e66601b88ec0b6be9327fb45ade0123cd0bc32cc4ed2376f3faf02ceffc7",
+        "sources_sha256": "245aa0d5b3bb8792ef65f8c669e00671e0a85da8e1943949f203ced719db6cd8",
+        "pom_sha256": "eb00a3a44235bec9ca50e63aaf6ff9117e4a601b29391ad4641052e824e7f1a3",
+        "module_sha256": "0b35deaa51a11347e54119380a3cca2f2e94daae35c4931a311a773859cd562c"
+      },
+      {
+        "coordinate": "androidx.media3:media3-exoplayer:1.12.0-rc02-fongmi",
+        "aar_sha256": "c7ff124fce13f7aee5e7cb3b50aae8f5a4daafcaa4b7526030d32dc070dea480",
+        "sources_sha256": "54742a78437d7084f868a0a8fc1a20a368b82432aded4a59561e89ca1ce73e10",
+        "pom_sha256": "3ae7c58bd04d75deabc2bb1bf5826d287d24640609a9c465f491f107be845803",
+        "module_sha256": "4d799751f9b5a9f326cbdf9bc4a8ac67e557277c497b0e714093825c5a276db0"
+      },
+      {
+        "coordinate": "androidx.media3:media3-exoplayer-dash:1.12.0-rc02-fongmi",
+        "aar_sha256": "eefa21babe14045afb0aa10eb67b444279e595dfdc7c034dfd75fc14e6cfb655",
+        "sources_sha256": "49b5eb5fa9f5cf4e4cc87e6166b65071c701402b182cbf689a37a2ad0c228f74",
+        "pom_sha256": "03dd6bbe5dcc88ed75d76f5b61062517107df15151ee7f74e7cc10d4f41e46f4",
+        "module_sha256": "e095975e3442ed3ae0a79aaace9a201c8d725919636622948a58129ac92e6a04"
+      },
+      {
+        "coordinate": "androidx.media3:media3-exoplayer-hls:1.12.0-rc02-fongmi",
+        "aar_sha256": "691449fa19209f2fd18888d82ce39f2d05066b5394cff8db3bc3eea5f6e3063a",
+        "sources_sha256": "de0699bd680aa72901472041c6653b2a455fff598c1609f698c4316069830dd2",
+        "pom_sha256": "9101f1fdbec71eb25e6b1392b40d17d5e6cbfd3eda7906891e2b0e4c67c3e2cb",
+        "module_sha256": "cd430019c34ed16a55aa8de7dcf49b74b95c9f9f9e2c0b3f0b9da72a7037751e"
+      },
+      {
+        "coordinate": "androidx.media3:media3-exoplayer-rtsp:1.12.0-rc02-fongmi",
+        "aar_sha256": "3a1aa44625e2fe9ad39b843f2afd01ac935d30914d971ff6541565a6d9f1bb17",
+        "sources_sha256": "a2916e226442120a6b6fdb248333c89f2a052f9f0045788d857e296b6b8c8d53",
+        "pom_sha256": "1b52cd67600e73dd3110e86c5c4073766d543e302963b3b3d4fb7582aa5cf2cf",
+        "module_sha256": "c38830e4781512b4f2ef71a187ee17cf82c5a04d179b429bd15ed71403b68a00"
+      },
+      {
+        "coordinate": "androidx.media3:media3-exoplayer-smoothstreaming:1.12.0-rc02-fongmi",
+        "aar_sha256": "5893895aa3e8a7537270876fd05d2dcb4fdaf818b0469acd235ddaba98e3086b",
+        "sources_sha256": "ad6f88ab65d4ff9f3a9d3ea4395b9a5c986f988a536e818559f1d30d7b13b636",
+        "pom_sha256": "2c69d221189041932fb25c2336361e1b26257bdc32258a31f0da0d0c88022090",
+        "module_sha256": "4527d2e7b5e3c259c6d9f155b01786925f37b517d214193c417968efb44614fa"
+      },
+      {
+        "coordinate": "androidx.media3:media3-extractor:1.12.0-rc02-fongmi",
+        "aar_sha256": "836ea39354b3d2aeb7d9d8f4e350e18dfa69bd0509bcc677179c590f9dad2667",
+        "sources_sha256": "00716510970e420a225125672e685aa4831de9f97c34b0e55659563e3833088a",
+        "pom_sha256": "edb513c97c8baf2fe9f070df0704dfb28ad98cac911fbd50b1138519045c77fa",
+        "module_sha256": "0eef73c2e98163ee7ebd50700df4cd12f4134dbc18685844faafddd19c95d37f"
+      },
+      {
+        "coordinate": "androidx.media3:media3-session:1.12.0-rc02-fongmi",
+        "aar_sha256": "237a23b4fb5e9b2647f6543b84ba007b9c47f56789b24dec98faa288d374a1ae",
+        "sources_sha256": "81cf4e403d1986bfdc2e2c681742a0e47eb41f3aa5a46b8cb1c02992d3ddbd86",
+        "pom_sha256": "336bc3036ae85c3ed039ebcbc454710f1fbe045cc9853f3f4129d27b33554aae",
+        "module_sha256": "12e1235184fbf0d761337c0371f78737f86601ed774211ac1520a43f92d9efd6"
+      },
+      {
+        "coordinate": "androidx.media3:media3-ui:1.12.0-rc02-fongmi",
+        "aar_sha256": "db95c450408a4ae1bcece2c95b3fd83fa0776d3068bd6843375a9429f73e118e",
+        "sources_sha256": "3ecd014053d7c48b3b842cf42e88431fa35dfd6f2a78928ca46f7bc031bbc232",
+        "pom_sha256": "ae04668571ef46f7e0aa2aa804c07dc1ccb150093d791115c4ee1a124a3f6600",
+        "module_sha256": "12f0f646bed28add02d17a2513608a9b8958594bff5d3a6bf458ed95e3eba9c8"
+      },
+      {
+        "coordinate": "androidx.media3:media3-ui-danmaku:1.12.0-rc02-fongmi",
+        "aar_sha256": "610a84ed6979ec943aff7f2b7044b9a5f63ab8d86be3aa357f252f84193c213e",
+        "sources_sha256": "1eb0447e2d99139530da87916cea291b2275dd2b1da4e5523647e80d493e68cd",
+        "pom_sha256": "91d49a834d52e71b80a4b2e0ff4810a8309f92117ea72c765227b51d1d13ba83",
+        "module_sha256": "1c3772004eadd40d5a9f5a6e3d613d527568b28b3f1ca000eb5ce0dde8608b19"
       }
     ],
-    "upstream_repo": "https://github.com/FongMi/media.git",
-    "upstream_cherry_picks": [
-      "d1bf079238ae4a36d64f0f3b2129b1944a824317",
-      "8103b046bcc0d7e7b8972e709a8ec1002700c96c",
-      "8465e107ece2bb26d5fb45d8d302559fc8783fd8",
-      "6f542f2fa4ac8bd76b376da79dc84f0f98fff2e3",
-      "7745e47713505609a594d5355426b84d0f679c69",
-      "dad705254f16b5b276bf56929736f461359ca1ee",
-      "b33316303d3ef5ad0ede57cbc9dab6d8ab1e63a6",
-      "bb3d9921f14d900a2e76528f2d97cf82e925a499",
-      "fc38c2cda8789db646ae6a01e06494de059a2495"
-    ],
-    "upstream_partial_dependencies": [
-      {
-        "commit": "2fcf67cc83b295f389c0c9c4c5b5c40615781dcf",
-        "scope": "libraries/common Util.getSystemProperty public API hunk only",
-        "reason": "Required by bb3d9921; the unrelated HE-AAC offload behavior is intentionally excluded"
-      },
-      {
-        "commit": "dd00f94b58b7324ab29febb0b50f3a190d544a3b",
-        "scope": "libraries/datasource CacheWriter bounded read/count/end-position hunks and focused test only",
-        "reason": "E6-1 fixes bounded cache writes; progressive parallel download, DiskPreloadManager, priority setter, and factory/cancel changes are intentionally excluded"
-      },
-      {
-        "commit": "990abc2368fd74779f525ee345734470659f3d53",
-        "scope": "libraries/datasource IsoDataReader zero-length, prefetch bound, open/close, and EOF hunks plus focused tests only",
-        "reason": "E7-1 hardens the existing single-extent ISO reader; multi-extent UDF, virtual data source, and App resolver changes remain isolated to E7-2"
-      }
-    ]
+    "port_base": {
+      "repo": "https://github.com/fish2018/webhtv",
+      "branch": "media/release-1.11.0-alpha01-fongmi",
+      "commit": "e3e922d5c01bc0b564849940fe589daf37360d15",
+      "version": "1.11.0-alpha01-fongmi",
+      "upstream_repo": "https://github.com/FongMi/media.git",
+      "upstream_cherry_picks": [
+        "d1bf079238ae4a36d64f0f3b2129b1944a824317",
+        "8103b046bcc0d7e7b8972e709a8ec1002700c96c",
+        "8465e107ece2bb26d5fb45d8d302559fc8783fd8",
+        "6f542f2fa4ac8bd76b376da79dc84f0f98fff2e3",
+        "7745e47713505609a594d5355426b84d0f679c69",
+        "dad705254f16b5b276bf56929736f461359ca1ee",
+        "b33316303d3ef5ad0ede57cbc9dab6d8ab1e63a6",
+        "bb3d9921f14d900a2e76528f2d97cf82e925a499",
+        "fc38c2cda8789db646ae6a01e06494de059a2495"
+      ],
+      "upstream_partial_dependencies": [
+        {
+          "commit": "2fcf67cc83b295f389c0c9c4c5b5c40615781dcf",
+          "scope": "libraries/common Util.getSystemProperty public API hunk only",
+          "reason": "Required by bb3d9921; the unrelated HE-AAC offload behavior is intentionally excluded"
+        },
+        {
+          "commit": "dd00f94b58b7324ab29febb0b50f3a190d544a3b",
+          "scope": "libraries/datasource CacheWriter bounded read/count/end-position hunks and focused test only",
+          "reason": "E6-1 fixes bounded cache writes; progressive parallel download, DiskPreloadManager, priority setter, and factory/cancel changes are intentionally excluded"
+        },
+        {
+          "commit": "990abc2368fd74779f525ee345734470659f3d53",
+          "scope": "libraries/datasource IsoDataReader zero-length, prefetch bound, open/close, and EOF hunks plus focused tests only",
+          "reason": "E7-1 hardens the existing single-extent ISO reader; multi-extent UDF, virtual data source, and App resolver changes remain isolated to E7-2"
+        }
+      ]
+    },
+    "repo": "https://github.com/androidx/media.git",
+    "branch": "1.12.0-rc02",
+    "commit": "73b646cf545b31a92bfd90ec697906f319fe5410",
+    "version": "1.12.0-rc02-fongmi"
   },
   "avs3_video": {
     "high_decoder": {
@@ -232,19 +223,22 @@
   },
   "nextlib": {
     "repo": "https://github.com/anilbeesetti/nextlib.git",
-    "branch": "release/1.10.0-0.12.1",
-    "commit": "6ff6cf9d0820382b3c233d018c52e4163b09d345",
-    "version": "1.10.0-0.12.1-fongmi-softload-av3a-avs3-ffmpeg901-r5",
-    "upstream_version": "1.10.0-0.12.1",
+    "branch": "v1.12.0-rc02-0.21.0",
+    "commit": "d274bea48e3e5f62bde778397084e03d4de1891d",
+    "version": "1.12.0-rc02-0.21.0-fongmi-softload-av3a-avs3-ffmpeg91-r1",
+    "upstream_version": "1.12.0-rc02-0.21.0",
     "patches": [
-      "third_party/patches/nextlib-ffmpeg-soft-load-shedding.patch",
-      "third_party/patches/nextlib-av3a.patch",
-      "third_party/patches/nextlib-ape-support.patch",
-      "third_party/patches/nextlib-avs3.patch",
-      "third_party/patches/nextlib-av3a-diag.patch"
+      {
+        "path": "third_party/patches/nextlib-rc02-webhtv.patch",
+        "sha256": "aeb80feccaf257cc5b97bfcc3080a69d27d765f4bcb7441dc28e5313e2c09b76"
+      },
+      {
+        "path": "third_party/patches/nextlib-rc02-dev1-av3a.patch",
+        "sha256": "bb30951849f3100c29035e78f530aac5831a5acced1742a4ddcf5b1b267a76b5"
+      }
     ],
     "ffmpeg_repo": "https://github.com/FongMi/FFmpeg.git",
-    "ffmpeg_commit": "177f090e0503b7e013922ca903bde14b1c375f18",
+    "ffmpeg_commit": "6ce72d7d1b3fc03850fb07df8ac6443e92825e56",
     "ndk": "28.2.13676358",
     "cmake": "3.22.1",
     "abis": [
@@ -252,8 +246,28 @@
       "armeabi-v7a"
     ],
     "avs3_artifact": {
-      "aar_sha256": "398a266d31ad756b66a05af8be077f77298436994408cf3644a5554ee73f4773",
-      "sources_sha256": "2a08cc5f58718a3da3dc437784891680a0710c376b322a385cd6e5adcde01492"
+      "aar_sha256": "ad93bb8120250a4779c6f8fff78dfff471740906702d9b27126be1a9b7292c70",
+      "sources_sha256": "6dafc4cc139c961b7442a4b1485d241c0fd6ccfce24c5bc3540424f7bbff46e5",
+      "pom_sha256": "67bfc55261337260213000e9b4c0077231283482d12b2dc457cb894ee3189e5f",
+      "module_sha256": "abc5e816a3e512823debd4662dca8a4c92ed949794071c8c8af493e0363de0fc"
+    },
+    "ffmpeg_branch": "release-9.1-fongmi",
+    "port_base": {
+      "repo": "https://github.com/anilbeesetti/nextlib.git",
+      "branch": "release/1.10.0-0.12.1",
+      "commit": "6ff6cf9d0820382b3c233d018c52e4163b09d345",
+      "version": "1.10.0-0.12.1-fongmi-softload-av3a-avs3-ffmpeg901-r5",
+      "patches": [
+        "third_party/patches/nextlib-ffmpeg-soft-load-shedding.patch",
+        "third_party/patches/nextlib-av3a.patch",
+        "third_party/patches/nextlib-ape-support.patch",
+        "third_party/patches/nextlib-avs3.patch"
+      ],
+      "ffmpeg_commit": "177f090e0503b7e013922ca903bde14b1c375f18"
+    },
+    "recipe": {
+      "path": "third_party/nextlib-media3ext-compat/rc02/inputs.lock",
+      "sha256": "bd7de1995d38c8470e6a8316a6d2b5762a4a7f9ee638ffcc7236725332b5b913"
     }
   }
 }

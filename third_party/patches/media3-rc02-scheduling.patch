@@ -1,0 +1,138 @@
+diff --git a/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/DefaultRenderersFactory.java b/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/DefaultRenderersFactory.java
+index d4ac64f116462e82f369f92c749124ae40a7098c..a80915715476096618722199e7460de60284e79d 100644
+--- a/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/DefaultRenderersFactory.java
++++ b/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/DefaultRenderersFactory.java
+@@ -123,6 +123,14 @@ public class DefaultRenderersFactory implements RenderersFactory {
+   private boolean enableMediaCodecVideoRendererPrewarming;
+   private long lateThresholdToDropDecoderInputUs;
+   private long videoRendererEarlySchedulingThresholdUs;
++  private @Nullable Boolean durationToProgressOverride;
++
++  /** Sets the per-renderer scheduling override, including secondary video renderers. */
++  @CanIgnoreReturnValue
++  public DefaultRenderersFactory setEnableMediaCodecVideoRendererDurationToProgressUs(boolean enabled) {
++    durationToProgressOverride = enabled;
++    return this;
++  }
+ 
+   /**
+    * @param context A {@link Context}.
+@@ -428,6 +436,9 @@ public class DefaultRenderersFactory implements RenderersFactory {
+             .setMaxDroppedFramesToNotify(MAX_DROPPED_VIDEO_FRAME_COUNT_TO_NOTIFY)
+             .experimentalSetLateThresholdToDropDecoderInputUs(lateThresholdToDropDecoderInputUs)
+             .setEarlySchedulingThresholdUs(videoRendererEarlySchedulingThresholdUs);
++    if (durationToProgressOverride != null) {
++      builder.setEnableDurationToProgressUs(durationToProgressOverride);
++    }
+     return builder.build();
+   }
+ 
+diff --git a/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/ExoPlayer.java b/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/ExoPlayer.java
+index fe2af29b65bf03692a799caa09cf2dfb4088e91b..048bcd328a78a834668fbcc35cb40b6ee6be275f 100644
+--- a/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/ExoPlayer.java
++++ b/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/ExoPlayer.java
+@@ -289,6 +289,15 @@ public interface ExoPlayer extends Player {
+     /* package */ boolean usePlatformDiagnostics;
+     /* package */ @Nullable PlaybackLooperProvider playbackLooperProvider;
+     /* package */ boolean buildCalled;
++    /* package */ @Nullable Boolean dynamicSchedulingOverride;
++
++    /** Overrides dynamic scheduling only for this player, without changing global flags. */
++    @CanIgnoreReturnValue
++    public Builder experimentalSetDynamicSchedulingEnabled(boolean enabled) {
++      checkState(!buildCalled);
++      dynamicSchedulingOverride = enabled;
++      return this;
++    }
+     /* package */ boolean suppressPlaybackOnUnsuitableOutput;
+     /* package */ String playerName;
+     /* package */ SuitableOutputChecker suitableOutputChecker;
+diff --git a/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/ExoPlayerImpl.java b/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/ExoPlayerImpl.java
+index 5739dbd28d2783bcea54a8c3724c52cb54c8c718..e8771c6df13cbdeb7bbb2e020d48cd993cc47f36 100644
+--- a/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/ExoPlayerImpl.java
++++ b/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/ExoPlayerImpl.java
+@@ -420,7 +420,8 @@ import org.jspecify.annotations.Nullable;
+               builder.playbackLooperProvider,
+               preloadConfiguration,
+               frameMetadataListener,
+-              builder.enforceAdPlaybackOnTimelineRefresh);
++              builder.enforceAdPlaybackOnTimelineRefresh,
++              builder.dynamicSchedulingOverride);
+       Looper playbackLooper = internalPlayer.getPlaybackLooper();
+ 
+       volume = 1;
+diff --git a/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/ExoPlayerImplInternal.java b/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/ExoPlayerImplInternal.java
+index 8679a36acc7986388c15ae35d22aab6657b1ebdc..86ed5b1af876389629ee26f538fbaa9c28db530a 100644
+--- a/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/ExoPlayerImplInternal.java
++++ b/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/ExoPlayerImplInternal.java
+@@ -306,7 +306,8 @@ import org.jspecify.annotations.Nullable;
+       @Nullable PlaybackLooperProvider playbackLooperProvider,
+       PreloadConfiguration preloadConfiguration,
+       VideoFrameMetadataListener videoFrameMetadataListener,
+-      boolean enforceAdPlaybackOnTimelineRefresh) {
++      boolean enforceAdPlaybackOnTimelineRefresh,
++      @Nullable Boolean dynamicSchedulingOverride) {
+     this.playbackInfoUpdateListener = playbackInfoUpdateListener;
+     this.trackSelector = trackSelector;
+     this.emptyTrackSelectorResult = emptyTrackSelectorResult;
+@@ -318,7 +319,10 @@ import org.jspecify.annotations.Nullable;
+     this.releaseTimeoutMs = releaseTimeoutMs;
+     this.setForegroundModeTimeoutMs = releaseTimeoutMs;
+     this.pauseAtEndOfWindow = pauseAtEndOfWindow;
+-    this.dynamicSchedulingEnabled = Flags.isEnabled(Flags.FLAG_DYNAMIC_SCHEDULING);
++    this.dynamicSchedulingEnabled =
++        dynamicSchedulingOverride != null
++            ? dynamicSchedulingOverride
++            : Flags.isEnabled(Flags.FLAG_DYNAMIC_SCHEDULING);
+     this.perStreamMediaProgressionEnabled =
+         Flags.isEnabled(Flags.FLAG_PER_STREAM_MEDIA_PROGRESSION);
+     this.clock = clock;
+diff --git a/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/video/MediaCodecVideoRenderer.java b/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/video/MediaCodecVideoRenderer.java
+index 915edee08349821c5c5a944e2dba10bf963bf3b5..df28c1a1aad823a04da139109c5a77d6d3090b25 100644
+--- a/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/video/MediaCodecVideoRenderer.java
++++ b/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/video/MediaCodecVideoRenderer.java
+@@ -221,6 +221,7 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer
+   private final int maxDroppedFramesToNotify;
+   private final boolean deviceNeedsNoPostProcessWorkaround;
+   private final VideoFrameReleaseControl videoFrameReleaseControl;
++  private final @Nullable Boolean durationToProgressOverride;
+   private final VideoFrameReleaseControl.FrameReleaseInfo videoFrameReleaseInfo;
+   private final FixedFrameRateEstimator frameRateEstimator;
+   private final Av1SampleDependencyParser av1SampleDependencyParser;
+@@ -287,6 +288,14 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer
+     private @Nullable VideoSink videoSink;
+     private long lateThresholdToDropDecoderInputUs;
+     private long earlySchedulingThresholdUs;
++    private @Nullable Boolean durationToProgressOverride;
++
++    /** Overrides progress scheduling for this renderer only. */
++    @CanIgnoreReturnValue
++    public Builder setEnableDurationToProgressUs(boolean enabled) {
++      durationToProgressOverride = enabled;
++      return this;
++    }
+     private boolean skipBuffersWithIdenticalReleaseTime;
+ 
+     /**
+@@ -625,6 +634,7 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer
+         builder.assumedMinimumCodecOperatingRate);
+     this.context = builder.context.getApplicationContext();
+     this.maxDroppedFramesToNotify = builder.maxDroppedFramesToNotify;
++    this.durationToProgressOverride = builder.durationToProgressOverride;
+     this.videoSink = builder.videoSink;
+     eventDispatcher = new EventDispatcher(builder.eventHandler, builder.eventListener);
+     ownsVideoSink = videoSink == null;
+@@ -1516,8 +1526,11 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer
+   @Override
+   protected long getDurationToProgressUs(
+       long positionUs, long elapsedRealtimeUs, boolean isOnBufferAvailableListenerRegistered) {
+-    if (!Flags.isEnabled(Flags.FLAG_VIDEO_RENDERER_DURATION_TO_PROGRESS)
+-        || !isOnBufferAvailableListenerRegistered) {
++    boolean enabled =
++        durationToProgressOverride != null
++            ? durationToProgressOverride
++            : Flags.isEnabled(Flags.FLAG_VIDEO_RENDERER_DURATION_TO_PROGRESS);
++    if (!enabled || !isOnBufferAvailableListenerRegistered) {
+       return super.getDurationToProgressUs(
+           positionUs, elapsedRealtimeUs, isOnBufferAvailableListenerRegistered);
+     }

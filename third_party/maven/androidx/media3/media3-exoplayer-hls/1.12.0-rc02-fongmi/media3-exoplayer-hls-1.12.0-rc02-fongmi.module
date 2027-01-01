@@ -1,0 +1,103 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "androidx.media3",
+    "module": "media3-exoplayer-hls",
+    "version": "1.12.0-rc02-fongmi",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "9.5.1"
+    }
+  },
+  "variants": [
+    {
+      "name": "releaseVariantReleaseApiPublication",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-api"
+      },
+      "dependencies": [
+        {
+          "group": "androidx.media3",
+          "module": "media3-exoplayer",
+          "version": {
+            "requires": "1.12.0-rc02-fongmi"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "media3-exoplayer-hls-1.12.0-rc02-fongmi.aar",
+          "url": "media3-exoplayer-hls-1.12.0-rc02-fongmi.aar",
+          "size": 281010,
+          "sha512": "797d9ce297c13a123097366972d6a2c102ab40a5e34ce3cb15727660d9f67971cb20d59f096addd78cde7693f03af0e15308aa4facf821d52ae251423f86802d",
+          "sha256": "691449fa19209f2fd18888d82ce39f2d05066b5394cff8db3bc3eea5f6e3063a",
+          "sha1": "9ff69fe215648e27ce0531dd8e982664a8b9e1b0",
+          "md5": "127f6ae351e1b2e5ed40cc5f7b8871db"
+        }
+      ]
+    },
+    {
+      "name": "releaseVariantReleaseRuntimePublication",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-runtime"
+      },
+      "dependencies": [
+        {
+          "group": "androidx.annotation",
+          "module": "annotation",
+          "version": {
+            "requires": "1.6.0"
+          }
+        },
+        {
+          "group": "androidx.media3",
+          "module": "media3-exoplayer",
+          "version": {
+            "requires": "1.12.0-rc02-fongmi"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "media3-exoplayer-hls-1.12.0-rc02-fongmi.aar",
+          "url": "media3-exoplayer-hls-1.12.0-rc02-fongmi.aar",
+          "size": 281010,
+          "sha512": "797d9ce297c13a123097366972d6a2c102ab40a5e34ce3cb15727660d9f67971cb20d59f096addd78cde7693f03af0e15308aa4facf821d52ae251423f86802d",
+          "sha256": "691449fa19209f2fd18888d82ce39f2d05066b5394cff8db3bc3eea5f6e3063a",
+          "sha1": "9ff69fe215648e27ce0531dd8e982664a8b9e1b0",
+          "md5": "127f6ae351e1b2e5ed40cc5f7b8871db"
+        }
+      ]
+    },
+    {
+      "name": "releaseVariantReleaseSourcePublication",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "media3-exoplayer-hls-1.12.0-rc02-fongmi-sources.jar",
+          "url": "media3-exoplayer-hls-1.12.0-rc02-fongmi-sources.jar",
+          "size": 182895,
+          "sha512": "e7a68bb2b65f0c04d9f01fc368914c68d104d06312c265400f64a250300a3a0eed713a8ec33c1d7d5069fa7392ba954bf19afc32a4ccdca47c4643ac50f1b41e",
+          "sha256": "de0699bd680aa72901472041c6653b2a455fff598c1609f698c4316069830dd2",
+          "sha1": "5bfdb119edec827d4af347e5a1559fff72da9e1d",
+          "md5": "9829bba62d66df50abe911403bb18207"
+        }
+      ]
+    }
+  ]
+}

@@ -113,7 +113,7 @@ class MediaPublicationTest(unittest.TestCase):
                      if item["coordinate"] == "androidx.media3:media3-exoplayer:" + verifier.VERSION)
         self.assertEqual(entry["aar_sha256"], result["aar_sha256"])
         self.assertEqual(entry["sources_sha256"], result["sources_sha256"])
-        self.assertGreater(result["preserved_class_entries"], 0)
+        self.assertGreater(result["verified_class_entries"], 0)
 
 
 class MediaPublicationTamperTest(unittest.TestCase):
@@ -126,11 +126,12 @@ class MediaPublicationTamperTest(unittest.TestCase):
         shutil.copytree(self.repo / verifier.MAVEN, self.maven)
         self.lock = self.root / "third_party/media-lock.json"
         shutil.copyfile(self.repo / "third_party/media-lock.json", self.lock)
-        self.patch = self.root / "third_party/patches/media3-exo-ass-observer.patch"
+        self.patch = self.root / "third_party/patches/media3-rc02-webhtv.patch"
         self.patch.parent.mkdir(parents=True)
-        shutil.copyfile(self.repo / self.patch.relative_to(self.root), self.patch)
+        for entry in json.loads(self.lock.read_text())["fongmi_media"]["patches"]:
+            path = Path(entry["path"])
+            shutil.copyfile(self.repo / path, self.root / path)
         self.enterContext(mock.patch.object(verifier, "ROOT", self.root))
-        self.enterContext(mock.patch.object(verifier, "original", side_effect=lambda path: (self.repo / path).read_bytes()))
 
     def artifact(self, suffix):
         return self.maven / (verifier.NAME + suffix)
@@ -149,7 +150,7 @@ class MediaPublicationTamperTest(unittest.TestCase):
         classes["androidx/media3/exoplayer/DefaultMediaClock.class"] += b"tampered"
         aar["classes.jar"] = self.repack(classes)
         path.write_bytes(self.repack(aar))
-        with self.assertRaisesRegex(ValueError, "Unrelated class changed:.*DefaultMediaClock"):
+        with self.assertRaisesRegex(ValueError, "Maven checksum mismatch"):
             verifier.verify_media()
 
     def test_unexpected_class_rejected(self):
@@ -159,7 +160,7 @@ class MediaPublicationTamperTest(unittest.TestCase):
         classes["androidx/media3/exoplayer/Unexpected.class"] = b"unexpected"
         aar["classes.jar"] = self.repack(classes)
         path.write_bytes(self.repack(aar))
-        with self.assertRaisesRegex(ValueError, "Unexpected new class"):
+        with self.assertRaisesRegex(ValueError, "Maven checksum mismatch"):
             verifier.verify_media()
 
     def test_missing_observer_api_rejected(self):
@@ -178,7 +179,7 @@ class MediaPublicationTamperTest(unittest.TestCase):
         name = "androidx/media3/exoplayer/DefaultMediaClock.java"
         sources[name] += b"\n// tampered\n"
         path.write_bytes(self.repack(sources))
-        with self.assertRaisesRegex(ValueError, "Unrelated source changed:.*DefaultMediaClock"):
+        with self.assertRaisesRegex(ValueError, "Maven checksum mismatch"):
             verifier.verify_media()
 
     def test_checksum_change_rejected(self):
@@ -199,7 +200,7 @@ class MediaPublicationTamperTest(unittest.TestCase):
 
     def test_patch_identity_change_rejected(self):
         self.patch.write_bytes(self.patch.read_bytes() + b"\n")
-        with self.assertRaisesRegex(ValueError, "Observer patch identity mismatch"):
+        with self.assertRaisesRegex(ValueError, "Patch identity mismatch"):
             verifier.verify_media()
 
     def test_lock_identity_change_rejected(self):

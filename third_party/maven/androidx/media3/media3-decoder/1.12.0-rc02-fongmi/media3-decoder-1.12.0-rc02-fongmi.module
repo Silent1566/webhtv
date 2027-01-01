@@ -1,0 +1,103 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "androidx.media3",
+    "module": "media3-decoder",
+    "version": "1.12.0-rc02-fongmi",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "9.5.1"
+    }
+  },
+  "variants": [
+    {
+      "name": "releaseVariantReleaseApiPublication",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-api"
+      },
+      "dependencies": [
+        {
+          "group": "androidx.media3",
+          "module": "media3-common",
+          "version": {
+            "requires": "1.12.0-rc02-fongmi"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "media3-decoder-1.12.0-rc02-fongmi.aar",
+          "url": "media3-decoder-1.12.0-rc02-fongmi.aar",
+          "size": 18483,
+          "sha512": "243fe598f8fb89665b0d59bee94ff454f7dcae480fce5cfc096e3fdaf31b9fd80744e221cd4e1c16a751990d98c3153e7f60f13800cc1ff337c6008d6a1a43be",
+          "sha256": "552445025608db4b419fcc6a1cd1709ebb8515f34183f6a6513b30e7149cc618",
+          "sha1": "90f93bd87f3b84423bdc5b02493766a6a230f1a1",
+          "md5": "08447cdc202107d1ef9609e38982ea9d"
+        }
+      ]
+    },
+    {
+      "name": "releaseVariantReleaseRuntimePublication",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-runtime"
+      },
+      "dependencies": [
+        {
+          "group": "androidx.annotation",
+          "module": "annotation",
+          "version": {
+            "requires": "1.6.0"
+          }
+        },
+        {
+          "group": "androidx.media3",
+          "module": "media3-common",
+          "version": {
+            "requires": "1.12.0-rc02-fongmi"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "media3-decoder-1.12.0-rc02-fongmi.aar",
+          "url": "media3-decoder-1.12.0-rc02-fongmi.aar",
+          "size": 18483,
+          "sha512": "243fe598f8fb89665b0d59bee94ff454f7dcae480fce5cfc096e3fdaf31b9fd80744e221cd4e1c16a751990d98c3153e7f60f13800cc1ff337c6008d6a1a43be",
+          "sha256": "552445025608db4b419fcc6a1cd1709ebb8515f34183f6a6513b30e7149cc618",
+          "sha1": "90f93bd87f3b84423bdc5b02493766a6a230f1a1",
+          "md5": "08447cdc202107d1ef9609e38982ea9d"
+        }
+      ]
+    },
+    {
+      "name": "releaseVariantReleaseSourcePublication",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "media3-decoder-1.12.0-rc02-fongmi-sources.jar",
+          "url": "media3-decoder-1.12.0-rc02-fongmi-sources.jar",
+          "size": 19352,
+          "sha512": "6ad6608b35c27d1a6fe7a030b33b73d60d9223926bb7a7ac057ce36b357a18f91b5608ebab0a87f6808b573e004791fc9efec1dc77fce53a64618343089946fc",
+          "sha256": "9fd1a7492583e5b56dbd01632649335f76fee878a5d6ff4cfef7095228d85ae3",
+          "sha1": "cc452db020acdfb03396ee848aa8c16875674482",
+          "md5": "c54f756982713c39ea797e7bde3ba426"
+        }
+      ]
+    }
+  ]
+}

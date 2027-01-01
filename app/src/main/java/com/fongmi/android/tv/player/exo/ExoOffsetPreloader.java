@@ -288,7 +288,7 @@ public final class ExoOffsetPreloader {
                     normalizedStartMs, normalizedTargetMs, fromLoopback);
             new android.os.Handler(playbackLooper).post(() -> {
                 if (slot.released) return;
-                trackSelector.init(() -> { }, bandwidthMeter);
+                trackSelector.init(parameters -> { }, bandwidthMeter);
                 preloadSource.preload(normalizedStartMs * 1_000L);
             });
             return true;

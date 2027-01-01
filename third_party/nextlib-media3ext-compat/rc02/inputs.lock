@@ -1,0 +1,37 @@
+# sha256  source directory  URL [fallback URL] (parent before submodule)
+99ecf4f574267cbdbadf4b0b8f9933f1e544cc5001d789f4b84f2aa81e20818e  ffmpeg-9.1  https://api.github.com/repos/FongMi/FFmpeg/tarball/6ce72d7d1b3fc03850fb07df8ac6443e92825e56
+ca6bd316bbec49ef20088f39b8755fcaec0b7e45781506de55b17cd191ae6937  mbedtls-3.6.7  https://codeload.github.com/Mbed-TLS/mbedtls/tar.gz/068ff080b369adfac81509f9b57b2afabaf82dc5
+3b0d4864fa877dc9165b90ff3d5b68505c6176c0b22d317d99fe8c89a993e9fd  mbedtls-3.6.7/framework  https://codeload.github.com/Mbed-TLS/mbedtls-framework/tar.gz/dde0c4a0e448a0552f18817dcea633bb851fd288
+60da7f28a343266ef83312807d9cee0f2fabd057d1ca2129d339d43999882f9b  ear  https://codeload.github.com/ebu/libear/tar.gz/2db69f8fcea0bc5db8a78e14a9c2ae6ed4283c15
+0c8c490764f9c2a793133491adca0cd073b73e0bde965c68cbe58d91b5ed4261  ear/submodules/eigen  https://gitlab.com/libeigen/eigen/-/archive/3147391d946bb4b6c68edd901f2add6ac1f31f8c/eigen-3147391d946bb4b6c68edd901f2add6ac1f31f8c.tar.gz
+a837a12f520a207290c2ceb6255f7ab7ae7733e171ece04106c774a974ec7479  ear/submodules/xsimd  https://api.github.com/repos/xtensor-stack/xsimd/tarball/c1247bffa8fc36de7380a5cd42673a3b32f74c97
+af57be25cb4c4f4b413ed692fe378affb4352ea50fbe294a11ef548f4d527d89  boost  https://archives.boost.io/release/1.87.0/source/boost_1_87_0.tar.bz2 https://sourceforge.net/projects/boost/files/boost/1.87.0/boost_1_87_0.tar.bz2/download
+bf57f0050a74d91af927ad04ec5dfe043ae08fd8c5d4a131b14f01991760524f  dav1d-1.5.4  https://api.github.com/repos/videolan/dav1d/tarball/1.5.4
+5f6e86c0bae0638de877ea4ea527c8def2b4a5a7237091836305fa183ed1ecaf  libvpx-1.13.0  https://api.github.com/repos/webmproject/libvpx/tarball/v1.13.0
+2dca25c0e0c837ddf00b52011b3f82cac1e4ddd3ad018227806b0c2288864acc  libass-0.17.5  https://github.com/libass/libass/releases/download/0.17.5/libass-0.17.5.tar.xz
+44bd69d1f0750603410cfd4f26f1c5523c5a3a087a2dfa8639b757dc7c6677be  freetype-2.14.1  https://codeload.github.com/freetype/freetype/tar.gz/refs/tags/VER-2-14-1
+5a1d187a33daa58fcee2ad77f0eb9d136dd6fa4096239199ba31e850d397e8a8  fribidi-1.0.16  https://codeload.github.com/fribidi/fribidi/tar.gz/refs/tags/v1.0.16
+46dc4f3b6aefc4d8256b10017186f5ebe50ea086714ab8948cdac4695a7a80a8  harfbuzz-14.4.0  https://codeload.github.com/harfbuzz/harfbuzz/tar.gz/refs/tags/14.4.0
+e4cb1a0d9aebb129c9856ec75e3d98e675997e385cce4e0106ef8f68e09afaa3  libunibreak-7.0  https://codeload.github.com/adah1972/libunibreak/tar.gz/refs/tags/libunibreak_7_0
+6a33dc555cc9ba8b10caf7695878ef134eeb36d0af366041f639b1da9b6ed220  fontconfig-2.16.0  https://www.freedesktop.org/software/fontconfig/release/fontconfig-2.16.0.tar.xz
+656ae1cc8da3b4ea513bb4e254f33e6243938084c0ec6239da873376b09985a7  expat-2.8.4  https://github.com/libexpat/libexpat/releases/download/R_2_8_4/expat-2.8.4.tar.xz
+
+# sha256  maven  group:artifact:version:extension (AndroidX via Google; rest via Central)
+e4aa210620f81cf0448e5e5aa72f9fec24bbe293b2d1419aafef584dfc656e4c  maven  androidx.media3:media3-common:1.12.0-rc02:aar
+7951f0ea2eac8862a2a6eff0c4bf41f7c5f6a256057df19594bec7897feccb69  maven  androidx.media3:media3-container:1.12.0-rc02:aar
+701a4e4da5b379faab3ea7742b849b978c7320925853c3ff921846b09889d004  maven  androidx.media3:media3-database:1.12.0-rc02:aar
+1982215303544fde0e8b0ff333a14ea7ed1e2a610c6ebab7194325e1b12908e2  maven  androidx.media3:media3-datasource:1.12.0-rc02:aar
+552445025608db4b419fcc6a1cd1709ebb8515f34183f6a6513b30e7149cc618  maven  androidx.media3:media3-decoder:1.12.0-rc02:aar
+fbd0aa8a5352d68a49d3f6e5b2b17c9e913d28f1b5938bb63c0449af81183af5  maven  androidx.media3:media3-exoplayer:1.12.0-rc02:aar
+03fa85df3f1dd75afbad049c98fb0b7f7215cfe8d432ffc2e87099bb3c514476  maven  androidx.media3:media3-extractor:1.12.0-rc02:aar
+a83b827cc17fd6b41c7bf5e7a2a2b40a0895b00b3e30fdfdb820b49dc7b667f3  maven  androidx.annotation:annotation-jvm:1.11.0:jar
+ace2a10dc8e2d5fd34925ecac03e4988b2c0f851650c94b8cef49ba1bd111478  maven  org.jetbrains:annotations:13.0:jar
+3fbc2e98f05854c3df16df9abaa955b91b15b3ecac33623208ed6424640ef0f6  maven  org.checkerframework:checker-qual:3.43.0:jar
+b49c5c958316ed67a09c699dda9aa749caf434d51d863dea599ef36a49b9c855  maven  com.google.errorprone:error_prone_annotations:2.48.0:jar
+9532ca9ba8aceb4cd2067171f981c799988b7f5844e3e274811a3bb757034bc4  maven  com.google.guava:guava:33.6.0-android:jar
+1fad6e6be7557781e4d33729d49ae1cdc8fdda6fe477bb0cc68ce351eafdfbab  maven  org.jspecify:jspecify:1.0.0:jar
+976f989d0b5f5d80e8e8a8ad4b73da0bfc27fdd965b9fa38362b2be79ecc1337  maven  org.jetbrains.kotlin:kotlin-compiler-embeddable:2.3.20:jar
+e346fa3c3ff4451f5f707a312887fd4c8555da48cc15fa9db2ba93c33f89f813  maven  org.jetbrains.kotlin:kotlin-reflect:2.3.20:jar
+6fcdb7da6e65cf8cc43e5aabab94bdcc48825e7933686f8a1bf694eb88f8e00e  maven  org.jetbrains.kotlin:kotlin-script-runtime:2.3.20:jar
+0ae12504a5040ebaf37703908483420d1a5624dd1d93f357665f8c77c848a01e  maven  org.jetbrains.kotlin:kotlin-stdlib:2.3.20:jar
+ad89c2892235e670f222d819cb3d81188143cb19a05b59df9889ae4269f5c70a  maven  org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.9.0:jar

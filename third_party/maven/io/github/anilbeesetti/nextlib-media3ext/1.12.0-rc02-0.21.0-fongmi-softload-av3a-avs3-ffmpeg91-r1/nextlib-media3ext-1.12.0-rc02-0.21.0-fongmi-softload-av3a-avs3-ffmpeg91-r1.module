@@ -1,0 +1,119 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "io.github.anilbeesetti",
+    "module": "nextlib-media3ext",
+    "version": "1.12.0-rc02-0.21.0-fongmi-softload-av3a-avs3-ffmpeg91-r1",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "variants": [
+    {
+      "name": "releaseVariantReleaseApiPublication",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.usage": "java-api",
+        "org.gradle.libraryelements": "aar"
+      },
+      "files": [
+        {
+          "name": "nextlib-media3ext-1.12.0-rc02-0.21.0-fongmi-softload-av3a-avs3-ffmpeg91-r1.aar",
+          "url": "nextlib-media3ext-1.12.0-rc02-0.21.0-fongmi-softload-av3a-avs3-ffmpeg91-r1.aar",
+          "size": 15572593,
+          "sha512": "4ac966fcebdf6a64725017c521b23e5a466f4d146f3eb7a79af502fec2b15a37f28d109cade0dd932b77d9a1b94b93714dc5dda96e4cfbf0cd6dd2883c6619df",
+          "sha256": "ad93bb8120250a4779c6f8fff78dfff471740906702d9b27126be1a9b7292c70",
+          "sha1": "2d3db56aed8933e7387d14407b56c6a54b0db2f6",
+          "md5": "0b82b5a48a4ca7d3884728633ffbd259"
+        }
+      ],
+      "dependencies": [
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.3.20"
+          }
+        }
+      ]
+    },
+    {
+      "name": "releaseVariantReleaseRuntimePublication",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.usage": "java-runtime",
+        "org.gradle.libraryelements": "aar"
+      },
+      "files": [
+        {
+          "name": "nextlib-media3ext-1.12.0-rc02-0.21.0-fongmi-softload-av3a-avs3-ffmpeg91-r1.aar",
+          "url": "nextlib-media3ext-1.12.0-rc02-0.21.0-fongmi-softload-av3a-avs3-ffmpeg91-r1.aar",
+          "size": 15572593,
+          "sha512": "4ac966fcebdf6a64725017c521b23e5a466f4d146f3eb7a79af502fec2b15a37f28d109cade0dd932b77d9a1b94b93714dc5dda96e4cfbf0cd6dd2883c6619df",
+          "sha256": "ad93bb8120250a4779c6f8fff78dfff471740906702d9b27126be1a9b7292c70",
+          "sha1": "2d3db56aed8933e7387d14407b56c6a54b0db2f6",
+          "md5": "0b82b5a48a4ca7d3884728633ffbd259"
+        }
+      ],
+      "dependencies": [
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.3.20"
+          }
+        },
+        {
+          "group": "androidx.media3",
+          "module": "media3-exoplayer",
+          "version": {
+            "requires": "1.12.0-rc02-fongmi"
+          }
+        },
+        {
+          "group": "androidx.media3",
+          "module": "media3-datasource",
+          "version": {
+            "requires": "1.12.0-rc02-fongmi"
+          }
+        },
+        {
+          "group": "androidx.annotation",
+          "module": "annotation",
+          "version": {
+            "requires": "1.11.0"
+          }
+        },
+        {
+          "group": "com.google.errorprone",
+          "module": "error_prone_annotations",
+          "version": {
+            "requires": "2.48.0"
+          }
+        }
+      ]
+    },
+    {
+      "name": "releaseVariantReleaseSourcePublication",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.usage": "java-runtime",
+        "org.gradle.docstype": "sources"
+      },
+      "files": [
+        {
+          "name": "nextlib-media3ext-1.12.0-rc02-0.21.0-fongmi-softload-av3a-avs3-ffmpeg91-r1-sources.jar",
+          "url": "nextlib-media3ext-1.12.0-rc02-0.21.0-fongmi-softload-av3a-avs3-ffmpeg91-r1-sources.jar",
+          "size": 106213,
+          "sha512": "c272b3c1ec9f079edee785ba6177891d194e4841f0d649e1ef71c77a13c7e3a1df8b849cb9c37027bb459d3ea66ce2bd0af6b9799a8d8572f951e86de23fc6b4",
+          "sha256": "6dafc4cc139c961b7442a4b1485d241c0fd6ccfce24c5bc3540424f7bbff46e5",
+          "sha1": "7024c58e31412131be77deaa19e8de0304f9ac5e",
+          "md5": "ce4c08d7eeef40c81cc52aab113db4ed"
+        }
+      ]
+    }
+  ]
+}

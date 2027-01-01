@@ -1,0 +1,1367 @@
+diff --git a/ffmpeg/setup.sh b/ffmpeg/setup.sh
+index 87e58f3..0ab9e44 100755
+--- a/ffmpeg/setup.sh
++++ b/ffmpeg/setup.sh
+@@ -4,7 +4,7 @@ set -euo pipefail
+ # Versions
+ DAV1D_VERSION=1.5.4
+ MBEDTLS_VERSION=3.6.7
+-FFMPEG_VERSION=9.0.1
++FFMPEG_VERSION=9.1
+ LIBASS_VERSION=0.17.5
+ FREETYPE_VERSION=2.14.1
+ FRIBIDI_VERSION=1.0.16
+@@ -23,10 +23,10 @@ DAV1D_DIR=$SOURCES_DIR/dav1d-$DAV1D_VERSION
+ MBEDTLS_DIR=$SOURCES_DIR/mbedtls-$MBEDTLS_VERSION
+ 
+ # Configuration
+-ANDROID_ABIS="x86 x86_64 armeabi-v7a arm64-v8a"
++ANDROID_ABIS="arm64-v8a armeabi-v7a"
+ ANDROID_PLATFORM=21
+-ENABLED_DECODERS="vorbis opus flac alac pcm_mulaw pcm_alaw pcm_dvd wmav2 mp2 mp3 amrnb amrwb aac ac3 eac3 dca mlp truehd h264 hevc mpeg1video mpeg2video mpeg4 wmv2 vp8 vp9 libdav1d pgssub dvdsub dvbsub"
+-JOBS=$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || sysctl -n hw.physicalcpu 2>/dev/null || echo 4)
++ENABLED_DECODERS="vorbis opus flac alac pcm_mulaw pcm_alaw pcm_dvd wmav2 mp2 mp3 amrnb amrwb aac ac3 eac3 dca mlp truehd h264 hevc mpeg1video mpeg2video mpeg4 wmv2 vp8 vp9 libdav1d pgssub dvdsub dvbsub ape libarcdav3a libuavs3d mpegvideo libvpx_vp8 libvpx_vp9"
++JOBS=1 # $(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || sysctl -n hw.physicalcpu 2>/dev/null || echo 4)
+ 
+ # Gradle supplies these; standalone callers use the same pinned versions.
+ CATALOG="$BASE_DIR/../gradle/libs.versions.toml"
+@@ -121,13 +121,13 @@ cpu = '$NATIVE_CPU'
+ endian = 'little'
+ EOF
+     # Reconfigure after interrupted builds and source/toolchain changes.
+-    rm -rf "$build"
++    [[ "$(realpath -m "$build")" == "$BUILD_DIR/"* ]] || exit 2
+     PKG_CONFIG_PATH= PKG_CONFIG_LIBDIR="$prefix/lib/pkgconfig" meson setup "$build" "$source" \
+       --cross-file="$cross" --prefix="$prefix" --libdir=lib \
+       --buildtype=release --default-library=static --wrap-mode=nodownload \
+       -Db_staticpic=true -Dprefer_static=true -Dauto_features=disabled "$@"
+     ninja -C "$build" -j"$JOBS"
+-    ninja -C "$build" install
++    ninja -j1 -C "$build" install
+   done
+ }
+ 
+@@ -136,7 +136,7 @@ function buildCmake() {
+   shift 2
+   for ABI in $ANDROID_ABIS; do
+     local build="$BUILD_DIR/$name/$ABI"
+-    rm -rf "$build"
++    [[ "$(realpath -m "$build")" == "$BUILD_DIR/"* ]] || exit 2
+     "$CMAKE_EXECUTABLE" -S "$source" -B "$build" \
+       -DANDROID_PLATFORM="$ANDROID_PLATFORM" -DANDROID_ABI="$ABI" \
+       -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
+@@ -153,7 +153,7 @@ function buildAutotools() (
+   for ABI in $ANDROID_ABIS; do
+     setAbiToolchain
+     build="$BUILD_DIR/$name/$ABI"
+-    rm -rf "$build"
++    [[ "$(realpath -m "$build")" == "$BUILD_DIR/"* ]] || exit 2
+     mkdir -p "$build"
+     cd "$build"
+     CC="$TOOLCHAIN_PREFIX/bin/$NATIVE_TARGET$ANDROID_PLATFORM-clang" \
+@@ -228,7 +228,7 @@ function buildFfmpeg() {
+       --ranlib="${TOOLCHAIN_PREFIX}/bin/llvm-ranlib" \
+       --strip="${TOOLCHAIN_PREFIX}/bin/llvm-strip" \
+       --extra-cflags="-O3 -fPIC $DEP_CFLAGS" \
+-      --extra-ldflags="$DEP_LD_FLAGS -Wl,-z,max-page-size=16384" \
++      --extra-ldflags="$DEP_LD_FLAGS -Wl,-z,max-page-size=16384 -Wl,--exclude-libs,ALL" \
+       --pkg-config="$(command -v pkg-config)" \
+       --pkg-config-flags=--static \
+       --target-os=android \
+@@ -246,7 +246,7 @@ function buildFfmpeg() {
+       --enable-demuxers \
+       --enable-swresample \
+       --enable-avformat \
+-      --enable-libdav1d \
++      --enable-libdav1d --enable-libarcdav3a --enable-libuavs3d --enable-libvpx \
+       --enable-protocol=file,http,https,mmsh,mmst,pipe,rtmp,rtmps,rtmpt,rtmpts,rtp,tls \
+       --enable-version3 \
+       --enable-mbedtls \
+@@ -260,6 +260,8 @@ function buildFfmpeg() {
+     make clean
+     make -j$JOBS
+     make install
++    cp config_components.h "$BUILD_DIR/$ABI/"
++    cp config.h "$BUILD_DIR/$ABI/"
+ 
+     OUTPUT_LIB=${OUTPUT_DIR}/lib/${ABI}
+     mkdir -p "${OUTPUT_LIB}"
+@@ -274,39 +276,86 @@ function buildFfmpeg() {
+ }
+ 
+ # Gradle owns up-to-date checks. Existing directories can be left by failed builds.
+-if [[ ! -d "$MBEDTLS_DIR" ]]; then
+-  # GitHub's generated source archives omit required submodules/generated files.
+-  downloadSource "https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-${MBEDTLS_VERSION}/mbedtls-${MBEDTLS_VERSION}.tar.bz2" "$MBEDTLS_DIR"
+-fi
+-if [[ ! -d "$FFMPEG_DIR" ]]; then
+-  downloadSource "https://ffmpeg.org/releases/ffmpeg-${FFMPEG_VERSION}.tar.gz" "$FFMPEG_DIR"
+-fi
+-if [[ ! -d "$DAV1D_DIR" ]]; then
+-  downloadSource "https://github.com/videolan/dav1d/archive/refs/tags/${DAV1D_VERSION}.tar.gz" "$DAV1D_DIR"
+-fi
++VPX_DIR=$SOURCES_DIR/libvpx-1.13.0
++function buildLibVpx() {
++  pushd $VPX_DIR
+ 
+-downloadSource "https://github.com/libass/libass/releases/download/$LIBASS_VERSION/libass-$LIBASS_VERSION.tar.xz" "$SOURCES_DIR/libass-$LIBASS_VERSION"
+-downloadSource \
+-  "https://downloads.sourceforge.net/project/freetype/freetype2/$FREETYPE_VERSION/freetype-$FREETYPE_VERSION.tar.xz" \
+-  "$SOURCES_DIR/freetype-$FREETYPE_VERSION" \
+-  "https://download.savannah.gnu.org/releases/freetype/freetype-$FREETYPE_VERSION.tar.xz"
+-downloadSource "https://github.com/fribidi/fribidi/releases/download/v$FRIBIDI_VERSION/fribidi-$FRIBIDI_VERSION.tar.xz" "$SOURCES_DIR/fribidi-$FRIBIDI_VERSION"
+-downloadSource "https://github.com/harfbuzz/harfbuzz/releases/download/$HARFBUZZ_VERSION/harfbuzz-$HARFBUZZ_VERSION.tar.xz" "$SOURCES_DIR/harfbuzz-$HARFBUZZ_VERSION"
+-downloadSource "https://www.freedesktop.org/software/fontconfig/release/fontconfig-$FONTCONFIG_VERSION.tar.xz" "$SOURCES_DIR/fontconfig-$FONTCONFIG_VERSION"
+-downloadSource "https://github.com/libexpat/libexpat/releases/download/R_${EXPAT_VERSION//./_}/expat-$EXPAT_VERSION.tar.xz" "$SOURCES_DIR/expat-$EXPAT_VERSION"
+-downloadSource "https://github.com/adah1972/libunibreak/releases/download/libunibreak_${UNIBREAK_VERSION//./_}/libunibreak-$UNIBREAK_VERSION.tar.gz" "$SOURCES_DIR/libunibreak-$UNIBREAK_VERSION"
++  VPX_AS=${TOOLCHAIN_PREFIX}/bin/llvm-as
++  for ABI in $ANDROID_ABIS; do
++    # Set up environment variables
++    case $ABI in
++    armeabi-v7a)
++      EXTRA_BUILD_FLAGS="--force-target=armv7-android-gcc --disable-neon"
++      TOOLCHAIN=armv7a-linux-androideabi21-
++      ;;
++    arm64-v8a)
++      EXTRA_BUILD_FLAGS="--force-target=armv8-android-gcc"
++      TOOLCHAIN=aarch64-linux-android21-
++      ;;
++    x86)
++      EXTRA_BUILD_FLAGS="--force-target=x86-android-gcc --disable-sse2 --disable-sse3 --disable-ssse3 --disable-sse4_1 --disable-avx --disable-avx2 --enable-pic"
++      VPX_AS=${TOOLCHAIN_PREFIX}/bin/yasm
++      TOOLCHAIN=i686-linux-android21-
++      ;;
++    x86_64)
++      EXTRA_BUILD_FLAGS="--force-target=x86_64-android-gcc --disable-sse2 --disable-sse3 --disable-ssse3 --disable-sse4_1 --disable-avx --disable-avx2 --enable-pic --disable-neon --disable-neon-asm"
++      VPX_AS=${TOOLCHAIN_PREFIX}/bin/yasm
++      TOOLCHAIN=x86_64-linux-android21-
++      ;;
++    *)
++      echo "Unsupported architecture: $ABI"
++      exit 1
++      ;;
++    esac
++
++    CC_BIN=${TOOLCHAIN_PREFIX}/bin/${TOOLCHAIN}clang
++    CC=${CC_BIN} \
++      CXX=${CC_BIN}++ \
++      LD=${CC_BIN} \
++      AR=${TOOLCHAIN_PREFIX}/bin/llvm-ar \
++      AS=${VPX_AS} \
++      STRIP=${TOOLCHAIN_PREFIX}/bin/llvm-strip \
++      NM=${TOOLCHAIN_PREFIX}/bin/llvm-nm \
++      LDFLAGS="-Wl,-z,max-page-size=16384 -Wl,--exclude-libs,ALL" \
++      ./configure \
++      --prefix=$BUILD_DIR/external/$ABI \
++      --libc="${TOOLCHAIN_PREFIX}/sysroot" \
++      --enable-vp8 \
++      --enable-vp9 \
++      --enable-static \
++      --disable-shared \
++      --disable-examples \
++      --disable-docs \
++      --disable-unit-tests \
++      --enable-realtime-only \
++      --enable-install-libs \
++      --enable-multithread \
++      --disable-webm-io \
++      --disable-libyuv \
++      --enable-better-hw-compatibility \
++      --disable-runtime-cpu-detect \
++      ${EXTRA_BUILD_FLAGS}
++
++    make clean
++    make -j$JOBS
++    make install
++  done
++  popd
++}
+ 
+-buildCmake mbedtls "$MBEDTLS_DIR" -DUSE_STATIC_MBEDTLS_LIBRARY=ON -DUSE_SHARED_MBEDTLS_LIBRARY=OFF -DENABLE_PROGRAMS=OFF -DENABLE_TESTING=OFF
+-buildMeson dav1d "$DAV1D_DIR" -Denable_tools=false -Denable_tests=false
+-buildMeson freetype "$SOURCES_DIR/freetype-$FREETYPE_VERSION" -Dharfbuzz=disabled -Dzlib=system -Dmmap=enabled
+-buildMeson fribidi "$SOURCES_DIR/fribidi-$FRIBIDI_VERSION" -Ddocs=false -Dbin=false -Dtests=false
+-buildMeson harfbuzz "$SOURCES_DIR/harfbuzz-$HARFBUZZ_VERSION" -Dtests=disabled -Dutilities=disabled -Dsubset=disabled -Draster=disabled -Dvector=disabled -Dgpu=disabled
+-buildCmake expat "$SOURCES_DIR/expat-$EXPAT_VERSION" -DEXPAT_SHARED_LIBS=OFF -DEXPAT_BUILD_TOOLS=OFF -DEXPAT_BUILD_EXAMPLES=OFF -DEXPAT_BUILD_TESTS=OFF -DEXPAT_BUILD_DOCS=OFF
+-buildMeson fontconfig "$SOURCES_DIR/fontconfig-$FONTCONFIG_VERSION" -Dxml-backend=expat -Dcache-build=disabled -Ddefault-fonts-dirs=/system/fonts -Dadditional-fonts-dirs=/product/fonts,/system_ext/fonts
+-buildAutotools unibreak "$SOURCES_DIR/libunibreak-$UNIBREAK_VERSION" --disable-shared --enable-static
++stage(){ local tag="$BUILD_DIR/.$1.done"; shift; if [[ ! -f "$tag" ]]; then "$@"; touch "$tag"; fi; }
++stage mbedtls buildCmake mbedtls "$MBEDTLS_DIR" -DUSE_STATIC_MBEDTLS_LIBRARY=ON -DUSE_SHARED_MBEDTLS_LIBRARY=OFF -DENABLE_PROGRAMS=OFF -DENABLE_TESTING=OFF
++stage vpx buildLibVpx
++stage dav1d buildMeson dav1d "$DAV1D_DIR" -Denable_tools=false -Denable_tests=false
++stage freetype buildMeson freetype "$SOURCES_DIR/freetype-$FREETYPE_VERSION" -Dharfbuzz=disabled -Dzlib=system -Dmmap=enabled
++stage fribidi buildMeson fribidi "$SOURCES_DIR/fribidi-$FRIBIDI_VERSION" -Ddocs=false -Dbin=false -Dtests=false
++stage harfbuzz buildMeson harfbuzz "$SOURCES_DIR/harfbuzz-$HARFBUZZ_VERSION" -Dtests=disabled -Dutilities=disabled -Dsubset=disabled -Draster=disabled -Dvector=disabled -Dgpu=disabled
++stage expat buildCmake expat "$SOURCES_DIR/expat-$EXPAT_VERSION" -DEXPAT_SHARED_LIBS=OFF -DEXPAT_BUILD_TOOLS=OFF -DEXPAT_BUILD_EXAMPLES=OFF -DEXPAT_BUILD_TESTS=OFF -DEXPAT_BUILD_DOCS=OFF
++stage fontconfig buildMeson fontconfig "$SOURCES_DIR/fontconfig-$FONTCONFIG_VERSION" -Dxml-backend=expat -Dcache-build=disabled -Ddefault-fonts-dirs=/system/fonts -Dadditional-fonts-dirs=/product/fonts,/system_ext/fonts
++stage unibreak buildAutotools unibreak "$SOURCES_DIR/libunibreak-$UNIBREAK_VERSION" --disable-shared --enable-static
+ # Upstream Autotools supplies the public symbol export list for the shared library.
+ # Its font dependencies are static, so consumers only need libass.so.
+-buildAutotools libass "$SOURCES_DIR/libass-$LIBASS_VERSION" --enable-shared --disable-static --enable-fontconfig --enable-libunibreak --disable-test --disable-profile
++stage ass_exports buildAutotools ass_exports "$SOURCES_DIR/libass-$LIBASS_VERSION" --enable-shared --disable-static --enable-fontconfig --enable-libunibreak --disable-test --disable-profile
+ for ABI in $ANDROID_ABIS; do
+   mkdir -p "$OUTPUT_DIR/lib/$ABI" "$OUTPUT_DIR/include/$ABI"
+   cp "$BUILD_DIR/external/$ABI/lib/libass.so" "$OUTPUT_DIR/lib/$ABI/"
+@@ -316,4 +365,9 @@ for entry in "libass-$LIBASS_VERSION/COPYING" "freetype-$FREETYPE_VERSION/docs/F
+   mkdir -p "$OUTPUT_DIR/licenses/native-dependencies/$(dirname "$entry")"
+   cp "$SOURCES_DIR/$entry" "$OUTPUT_DIR/licenses/native-dependencies/$entry"
+ done
+-buildFfmpeg
++stage av3a buildCmake arcdav3a "$FFMPEG_DIR/dependency/avs3a" -DBUILD_SHARED_LIBS=OFF -DANDROID_STL=c++_static -DFETCHCONTENT_SOURCE_DIR_ARCDAV3A_BOOST="$SOURCES_DIR/boost" -DFETCHCONTENT_SOURCE_DIR_ARCDAV3A_EAR="$SOURCES_DIR/ear"
++for ABI in $ANDROID_ABIS; do sed -i "s/-lc++_shared/-lc++_static -lc++abi -lunwind/" "$BUILD_DIR/external/$ABI/lib/pkgconfig/arcdav3a.pc"; done
++# Disallow Git discovery in the outer staging repository.
++test "$(cat "$FFMPEG_DIR/RELEASE")" = 9.1
++echo 9.1-fongmi-6ce72d7d1b3fc03850fb07df8ac6443e92825e56 > "$FFMPEG_DIR/FF_VERSION"
++stage ffmpeg91 buildFfmpeg
+diff --git a/media3ext/src/main/cpp/ffaudio.cpp b/media3ext/src/main/cpp/ffaudio.cpp
+index 97764c5..baad67c 100644
+--- a/media3ext/src/main/cpp/ffaudio.cpp
++++ b/media3ext/src/main/cpp/ffaudio.cpp
+@@ -2,6 +2,10 @@
+ #include <android/log.h>
+ #include <jni.h>
+ #include <cstdlib>
++#include <cerrno>
++#include <cmath>
++#include <cstring>
++#include <vector>
+ #include <android/native_window_jni.h>
+ #include <algorithm>
+ #include "ffcommon.h"
+@@ -33,6 +37,7 @@ static const int AUDIO_DECODER_ERROR_OTHER = -2;
+ 
+ static jmethodID growOutputBufferMethod;
+ 
++struct GrowOutputBufferCallback;
+ 
+ /**
+  * Allocates and opens a new AVCodecContext for the specified codec, passing the
+@@ -49,7 +54,9 @@ AVCodecContext *createContext(JNIEnv *env, AVCodec *codec, jbyteArray extraData,
+  * error.
+  */
+ int decodePacket(AVCodecContext *context, AVPacket *packet,
+-                 uint8_t *outputBuffer, int outputSize);
++                 uint8_t *outputBuffer, int outputSize,
++                 int requestedOutputChannelCount,
++                 GrowOutputBufferCallback growBuffer);
+ 
+ /**
+  * Transforms ffmpeg AVERROR into a negative AUDIO_DECODER_ERROR constant value.
+@@ -103,6 +110,24 @@ AVCodecContext *createContext(JNIEnv *env, AVCodec *codec, jbyteArray extraData,
+     }
+     if (bitRate > 0) context->bit_rate = bitRate;
+     if (blockAlign > 0) context->block_align = blockAlign;
++    if (context->codec_id == AV_CODEC_ID_APE) {
++        if (rawSampleRate <= 0 || rawChannelCount <= 0 || rawChannelCount > 2) {
++            LOGE("Invalid APE stream parameters: sampleRate=%d channels=%d.",
++                 rawSampleRate, rawChannelCount);
++            releaseContext(context);
++            return nullptr;
++        }
++        if (!extraData || env->GetArrayLength(extraData) < 6) {
++            LOGE("APE decoder requires six-byte extradata.");
++            releaseContext(context);
++            return nullptr;
++        }
++        jbyte flags[2];
++        env->GetByteArrayRegion(extraData, 4, 2, flags);
++        const int formatFlags = (flags[0] & 0xff) | ((flags[1] & 0xff) << 8);
++        context->bits_per_coded_sample = (formatFlags & 1) != 0
++                ? 8 : ((formatFlags & 8) != 0 ? 24 : 16);
++    }
+     context->err_recognition = AV_EF_IGNORE_ERR;
+     int result = avcodec_open2(context, codec, nullptr);
+     if (result < 0) {
+@@ -114,7 +139,9 @@ AVCodecContext *createContext(JNIEnv *env, AVCodec *codec, jbyteArray extraData,
+ }
+ 
+ int decodePacket(AVCodecContext *context, AVPacket *packet,
+-                 uint8_t *outputBuffer, int outputSize, GrowOutputBufferCallback growBuffer) {
++                 uint8_t *outputBuffer, int outputSize,
++                 int requestedOutputChannelCount,
++                 GrowOutputBufferCallback growBuffer) {
+     int result = 0;
+     // Queue input data.
+     result = avcodec_send_packet(context, packet);
+@@ -141,45 +168,138 @@ int decodePacket(AVCodecContext *context, AVPacket *packet,
+             return transformError(result);
+         }
+ 
+-        // Resample output.
+-        AVSampleFormat sampleFormat = context->sample_fmt;
+-        int channelCount = context->ch_layout.nb_channels;
+-        AVChannelLayout channelLayout = context->ch_layout;
+-        int sampleRate = context->sample_rate;
++        // Resample output. AV3A commonly outputs more than eight planar channels, so use
++        // AVFrame.extended_data rather than the fixed-size AVFrame.data array.
++        AVSampleFormat sampleFormat = static_cast<AVSampleFormat>(frame->format);
++        int inputChannelCount = frame->ch_layout.nb_channels;
++        int sampleRate = frame->sample_rate > 0 ? frame->sample_rate : context->sample_rate;
+         int sampleCount = frame->nb_samples;
+-        int dataSize = av_samples_get_buffer_size(nullptr, channelCount, sampleCount,
+-                                                  sampleFormat, 1);
+-        SwrContext *resampleContext;
++        if (inputChannelCount <= 0 || sampleRate <= 0) {
++            LOGE("Invalid decoded audio format: channels=%d sampleRate=%d.",
++                 inputChannelCount, sampleRate);
++            av_frame_free(&frame);
++            return AUDIO_DECODER_ERROR_INVALID_DATA;
++        }
++        int outputChannelCount = requestedOutputChannelCount > 0
++                                 ? requestedOutputChannelCount : inputChannelCount;
++        SwrContext *resampleContext = nullptr;
+         if (context->opaque) {
+             resampleContext = (SwrContext *) context->opaque;
+         } else {
+-            resampleContext = swr_alloc();
+-            av_opt_set_chlayout(resampleContext, "in_chlayout", &channelLayout, 0);
+-            av_opt_set_chlayout(resampleContext, "out_chlayout", &channelLayout, 0);
+-            av_opt_set_int(resampleContext, "in_sample_rate", sampleRate, 0);
+-            av_opt_set_int(resampleContext, "out_sample_rate", sampleRate, 0);
+-            av_opt_set_int(resampleContext, "in_sample_fmt", sampleFormat, 0);
+-            // The output format is always the requested format.
+-            av_opt_set_int(resampleContext, "out_sample_fmt",
+-                           context->request_sample_fmt, 0);
+-            result = swr_init(resampleContext);
++            AVChannelLayout inputLayout{};
++            AVChannelLayout outputLayout{};
++            bool inputLayoutUnknown = false;
++            result = av_channel_layout_copy(&inputLayout, &frame->ch_layout);
++            if (result < 0) {
++                logError("av_channel_layout_copy", result);
++                av_frame_free(&frame);
++                return transformError(result);
++            }
++            if (outputChannelCount == inputChannelCount) {
++                result = av_channel_layout_copy(&outputLayout, &inputLayout);
++            } else {
++                av_channel_layout_default(&outputLayout, outputChannelCount);
++                result = av_channel_layout_check(&outputLayout) ? 0 : AVERROR(EINVAL);
++                LOGD("Downmixing FFmpeg audio from %d to %d channels.",
++                     inputChannelCount, outputChannelCount);
++            }
++            inputLayoutUnknown = inputLayout.order == AV_CHANNEL_ORDER_UNSPEC;
++            if (result >= 0) {
++                result = swr_alloc_set_opts2(
++                        &resampleContext,
++                        &outputLayout,
++                        context->request_sample_fmt,
++                        sampleRate,
++                        &inputLayout,
++                        sampleFormat,
++                        sampleRate,
++                        0,
++                        nullptr);
++            }
++            if (result >= 0 && inputLayoutUnknown &&
++                outputChannelCount != inputChannelCount) {
++                const size_t matrixSize = static_cast<size_t>(outputChannelCount) *
++                                           static_cast<size_t>(inputChannelCount);
++                std::vector<double> matrix(matrixSize, 0.0);
++                if (context->codec != nullptr && context->codec->name != nullptr &&
++                    std::strcmp(context->codec->name, "libarcdav3a") == 0 &&
++                    inputChannelCount == 9 && outputChannelCount == 6) {
++                    // AV3A mixed content is six sound-bed channels followed by
++                    // three object channels. Keep the bed order and spread the
++                    // objects uniformly because their speaker positions are not
++                    // available in this decoder contract.
++                    for (int channel = 0; channel < 6; ++channel) {
++                        matrix[static_cast<size_t>(channel) * inputChannelCount + channel] = 1.0;
++                    }
++                    const double objectGain = 1.0 / outputChannelCount;
++                    for (int channel = 6; channel < 9; ++channel) {
++                        for (int output = 0; output < outputChannelCount; ++output) {
++                            matrix[static_cast<size_t>(output) * inputChannelCount + channel] =
++                                    objectGain;
++                        }
++                    }
++                    LOGD("Using AV3A mixed-content 9-to-6 channel matrix.");
++                } else {
++                    // Unknown layouts carry channel count and order only. Fold
++                    // every input index into each output instead of assigning
++                    // unknown channels fake speaker positions.
++                    const double gain = 1.0 / inputChannelCount;
++                    for (int output = 0; output < outputChannelCount; ++output) {
++                        for (int channel = 0; channel < inputChannelCount; ++channel) {
++                            matrix[static_cast<size_t>(output) * inputChannelCount + channel] =
++                                    gain;
++                        }
++                    }
++                    LOGD("Using equal-gain unknown-layout matrix from %d to %d channels.",
++                         inputChannelCount, outputChannelCount);
++                }
++                for (int output = 0; output < outputChannelCount; ++output) {
++                    double rowSum = 0.0;
++                    for (int channel = 0; channel < inputChannelCount; ++channel) {
++                        rowSum += std::abs(matrix[static_cast<size_t>(output) * inputChannelCount + channel]);
++                    }
++                    if (rowSum > 1.0) {
++                        for (int channel = 0; channel < inputChannelCount; ++channel) {
++                            matrix[static_cast<size_t>(output) * inputChannelCount + channel] /= rowSum;
++                        }
++                    }
++                }
++                result = swr_set_matrix(resampleContext, matrix.data(), inputChannelCount);
++                if (result < 0) {
++                    logError("swr_set_matrix", result);
++                }
++            }
++            av_channel_layout_uninit(&inputLayout);
++            av_channel_layout_uninit(&outputLayout);
++            if (result >= 0) {
++                result = swr_init(resampleContext);
++            }
+             if (result < 0) {
+-                logError("swr_init", result);
++                logError("swr initialization", result);
++                swr_free(&resampleContext);
+                 av_frame_free(&frame);
+                 return transformError(result);
+             }
+             context->opaque = resampleContext;
+         }
+-        int inSampleSize = av_get_bytes_per_sample(sampleFormat);
+-        int outSampleSize = av_get_bytes_per_sample(context->request_sample_fmt);
+         int outSamples = swr_get_out_samples(resampleContext, sampleCount);
+-        int bufferOutSize = outSampleSize * channelCount * outSamples;
+-        if (outSize + bufferOutSize > outputSize) {
++        int requiredFrameSize = av_samples_get_buffer_size(
++                nullptr,
++                outputChannelCount,
++                outSamples,
++                context->request_sample_fmt,
++                1);
++        if (requiredFrameSize < 0) {
++            logError("av_samples_get_buffer_size", requiredFrameSize);
++            av_frame_free(&frame);
++            return transformError(requiredFrameSize);
++        }
++        if (outSize + requiredFrameSize > outputSize) {
+             LOGD(
+                     "Output buffer size (%d) too small for output data (%d), "
+                     "reallocating buffer.",
+-                    outputSize, outSize + bufferOutSize);
+-            outputSize = outSize + bufferOutSize;
++                    outputSize, outSize + requiredFrameSize);
++            outputSize = outSize + requiredFrameSize;
+             outputBuffer = growBuffer(outputSize);
+             if (!outputBuffer) {
+                 LOGE("Failed to reallocate output buffer.");
+@@ -187,21 +307,29 @@ int decodePacket(AVCodecContext *context, AVPacket *packet,
+                 return AUDIO_DECODER_ERROR_OTHER;
+             }
+         }
+-        result = swr_convert(resampleContext, &outputBuffer, bufferOutSize,
+-                             (const uint8_t **) frame->data, frame->nb_samples);
++        uint8_t *outputPlanes[] = {outputBuffer + outSize};
++        result = swr_convert(
++                resampleContext,
++                outputPlanes,
++                outSamples,
++                (const uint8_t **) frame->extended_data,
++                sampleCount);
+         av_frame_free(&frame);
+         if (result < 0) {
+             logError("swr_convert", result);
+             return AUDIO_DECODER_ERROR_INVALID_DATA;
+         }
+-        int available = swr_get_out_samples(resampleContext, 0);
+-        if (available != 0) {
+-            LOGE("Expected no samples remaining after resampling, but found %d.",
+-                 available);
+-            return AUDIO_DECODER_ERROR_INVALID_DATA;
++        int convertedSize = av_samples_get_buffer_size(
++                nullptr,
++                outputChannelCount,
++                result,
++                context->request_sample_fmt,
++                1);
++        if (convertedSize < 0) {
++            logError("av_samples_get_buffer_size", convertedSize);
++            return transformError(convertedSize);
+         }
+-        outputBuffer += bufferOutSize;
+-        outSize += bufferOutSize;
++        outSize += convertedSize;
+     }
+     return outSize;
+ }
+@@ -240,7 +368,8 @@ Java_io_github_anilbeesetti_nextlib_media3ext_ffdecoder_FfmpegAudioDecoder_ffmpe
+                                                                     jint input_size,
+                                                                     jobject decoderOutputBuffer,
+                                                                     jobject output_data,
+-                                                                    jint output_size) {
++                                                                    jint output_size,
++                                                                    jint output_channel_count) {
+     if (!context) {
+         LOGE("Context must be non-NULL.");
+         return -1;
+@@ -270,7 +399,8 @@ Java_io_github_anilbeesetti_nextlib_media3ext_ffdecoder_FfmpegAudioDecoder_ffmpe
+     packet->data = inputBuffer;
+     packet->size = input_size;
+     int decodedPacket = decodePacket((AVCodecContext *) context, packet, outputBuffer,
+-                                     output_size, GrowOutputBufferCallback{env, thiz, decoderOutputBuffer});
++                                     output_size, output_channel_count,
++                                     GrowOutputBufferCallback{env, thiz, decoderOutputBuffer});
+     av_packet_free(&packet);
+     return decodedPacket;
+ }
+@@ -339,4 +469,4 @@ Java_io_github_anilbeesetti_nextlib_media3ext_ffdecoder_FfmpegAudioDecoder_ffmpe
+     if (context) {
+         releaseContext((AVCodecContext *) context);
+     }
+-}
+\ No newline at end of file
++}
+diff --git a/media3ext/src/main/cpp/ffvideo.cpp b/media3ext/src/main/cpp/ffvideo.cpp
+index 680829a..ed03364 100644
+--- a/media3ext/src/main/cpp/ffvideo.cpp
++++ b/media3ext/src/main/cpp/ffvideo.cpp
+@@ -1,6 +1,10 @@
+
+ #include <android/log.h>
+ #include <jni.h>
++#include <sys/system_properties.h>
++#include <dlfcn.h>
++#include <EGL/egl.h>
++#include <GLES2/gl2.h>
+ #include <cstdlib>
+ #include <android/native_window_jni.h>
+ #include <algorithm>
+@@ -9,6 +13,7 @@
+ #include <cstring>
+ #include <deque>
+ #include <memory>
++#include <mutex>
+ #include "ffcommon.h"
+
+ extern "C" {
+@@ -257,7 +262,324 @@ static int DiscardLockedBuffer(ANativeWindow *window) {
+     return result;
+ }
+
++namespace {
++// Only an ARM binary mapped by the runtime to an x86 ISA needs this path.
++// Do not rely on emulator identity or on an installed (but inactive) bridge.
++static bool UsesTranslatedArmWindow() {
++#if defined(__aarch64__) || defined(__arm__)
++    char isa[PROP_VALUE_MAX] = {};
++#if defined(__aarch64__)
++    __system_property_get("ro.dalvik.vm.isa.arm64", isa);
++    return !strcmp(isa, "x86_64");
++#else
++    __system_property_get("ro.dalvik.vm.isa.arm", isa);
++    return !strcmp(isa, "x86");
++#endif
++#else
++    return false;
++#endif
++}
++
++// A parcel round trip creates a distinct Surface producer for the same queue.
++// Keep just its NDK reference: releasing the last owner releases the producer without
++// calling the host window's private perform pointer from translated code.
++static ANativeWindow *AcquireIsolatedWindow(JNIEnv *env, jobject source) {
++    jclass cls = env->FindClass("android/os/Parcel");
++    if (!cls) return nullptr;
++    jmethodID obtain = env->GetStaticMethodID(cls, "obtain", "()Landroid/os/Parcel;");
++    if (!obtain) return nullptr;
++    jmethodID recycle = env->GetMethodID(cls, "recycle", "()V");
++    if (!recycle) return nullptr;
++    jmethodID write = env->GetMethodID(cls, "writeParcelable", "(Landroid/os/Parcelable;I)V");
++    if (!write) return nullptr;
++    jmethodID rewind = env->GetMethodID(cls, "setDataPosition", "(I)V");
++    if (!rewind) return nullptr;
++    jmethodID read = env->GetMethodID(cls, "readParcelable",
++            "(Ljava/lang/ClassLoader;)Landroid/os/Parcelable;");
++    if (!read) return nullptr;
++    jclass surfaceClass = env->FindClass("android/view/Surface");
++    if (!surfaceClass) return nullptr;
++    jmethodID release = env->GetMethodID(surfaceClass, "release", "()V");
++    if (!release) return nullptr;
++    jobject parcel = env->CallStaticObjectMethod(cls, obtain);
++    if (env->ExceptionCheck() || !parcel) return nullptr;
++    env->CallVoidMethod(parcel, write, source, 0); // flags=0: source is borrowed
++    if (!env->ExceptionCheck()) env->CallVoidMethod(parcel, rewind, 0);
++    jobject copy = env->ExceptionCheck() ? nullptr : env->CallObjectMethod(parcel, read, nullptr);
++    if (env->ExceptionCheck()) {
++        env->ExceptionClear(); // fail rendering rather than falling back to the borrowed window
++        copy = nullptr;
++    }
++    env->CallVoidMethod(parcel, recycle);
++    if (env->ExceptionCheck() || !copy || env->IsSameObject(copy, source)) return nullptr;
++    ANativeWindow *window = ANativeWindow_fromSurface(env, copy);
++    if (env->ExceptionCheck()) env->ExceptionClear();
++    env->CallVoidMethod(copy, release);
++    if (env->ExceptionCheck()) {
++        if (window) ANativeWindow_release(window);
++        return nullptr;
++    }
++    return window;
++}
++
++// Resolve only on the first translated frame: ordinary ARM has no graphics
++// preload or new ELF dependencies. The libraries outlive all their handles.
++struct GraphicsApi {
++    void *egl = nullptr;
++    void *gles = nullptr;
++#define SLOT(name) decltype(&::name) name = nullptr;
++    SLOT(eglGetDisplay)
++    SLOT(eglInitialize)
++    SLOT(eglChooseConfig)
++    SLOT(eglGetConfigAttrib)
++    SLOT(eglQuerySurface)
++    SLOT(eglGetCurrentContext)
++    SLOT(eglMakeCurrent)
++    SLOT(eglCreateContext)
++    SLOT(eglCreateWindowSurface)
++    SLOT(eglDestroyContext)
++    SLOT(eglDestroySurface)
++    SLOT(eglSwapBuffers)
++    SLOT(eglTerminate)
++    SLOT(glGetError)
++    SLOT(glCreateShader)
++    SLOT(glShaderSource)
++    SLOT(glCompileShader)
++    SLOT(glGetShaderiv)
++    SLOT(glDeleteShader)
++    SLOT(glCreateProgram)
++    SLOT(glAttachShader)
++    SLOT(glBindAttribLocation)
++    SLOT(glLinkProgram)
++    SLOT(glGetProgramiv)
++    SLOT(glUseProgram)
++    SLOT(glGenTextures)
++    SLOT(glBindTexture)
++    SLOT(glTexParameteri)
++    SLOT(glTexImage2D)
++    SLOT(glTexSubImage2D)
++    SLOT(glEnableVertexAttribArray)
++    SLOT(glVertexAttribPointer)
++    SLOT(glDrawArrays)
++    SLOT(glViewport)
++    SLOT(glGetIntegerv)
++#undef SLOT
++
++    bool Open() {
++        egl = dlopen("libEGL.so", RTLD_NOW | RTLD_LOCAL);
++        if (!egl) return false;
++        gles = dlopen("libGLESv2.so", RTLD_NOW | RTLD_LOCAL);
++        if (!gles) return false;
++#define BIND(lib, name) if (!(name = reinterpret_cast<decltype(name)>(dlsym(lib, #name)))) return false;
++        BIND(egl, eglGetDisplay)
++        BIND(egl, eglInitialize)
++        BIND(egl, eglChooseConfig)
++        BIND(egl, eglGetConfigAttrib)
++        BIND(egl, eglQuerySurface)
++        BIND(egl, eglGetCurrentContext)
++        BIND(egl, eglMakeCurrent)
++        BIND(egl, eglCreateContext)
++        BIND(egl, eglCreateWindowSurface)
++        BIND(egl, eglDestroyContext)
++        BIND(egl, eglDestroySurface)
++        BIND(egl, eglSwapBuffers)
++        BIND(egl, eglTerminate)
++        BIND(gles, glGetError)
++        BIND(gles, glCreateShader)
++        BIND(gles, glShaderSource)
++        BIND(gles, glCompileShader)
++        BIND(gles, glGetShaderiv)
++        BIND(gles, glDeleteShader)
++        BIND(gles, glCreateProgram)
++        BIND(gles, glAttachShader)
++        BIND(gles, glBindAttribLocation)
++        BIND(gles, glLinkProgram)
++        BIND(gles, glGetProgramiv)
++        BIND(gles, glUseProgram)
++        BIND(gles, glGenTextures)
++        BIND(gles, glBindTexture)
++        BIND(gles, glTexParameteri)
++        BIND(gles, glTexImage2D)
++        BIND(gles, glTexSubImage2D)
++        BIND(gles, glEnableVertexAttribArray)
++        BIND(gles, glVertexAttribPointer)
++        BIND(gles, glDrawArrays)
++        BIND(gles, glViewport)
++        BIND(gles, glGetIntegerv)
++#undef BIND
++        return true;
++    }
++
++    void Close() {
++        if (gles) dlclose(gles);
++        if (egl) dlclose(egl);
++        gles = egl = nullptr;
++    }
++};
++
++struct TranslatedOutput {
++    GraphicsApi api;
++    EGLDisplay display = EGL_NO_DISPLAY;
++    EGLSurface surface = EGL_NO_SURFACE;
++    EGLContext context = EGL_NO_CONTEXT;
++    int width = 0, height = 0;
++    uint8_t *pixels = nullptr;
++
++    // Clear ownership only on success. A retry must not destroy a handle twice.
++    bool Close() {
++        av_freep(&pixels);
++        width = height = 0;
++        if (context != EGL_NO_CONTEXT && api.eglGetCurrentContext() == context &&
++            !api.eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT)) {
++            LOGE("EGL output: unbind failed");
++            return false;
++        }
++        if (surface != EGL_NO_SURFACE) {
++            if (!api.eglDestroySurface(display, surface)) {
++                LOGE("EGL output: surface cleanup failed");
++                return false;
++            }
++            surface = EGL_NO_SURFACE;
++        }
++        // The unshared context owns the program, texture, and vertex state.
++        if (context != EGL_NO_CONTEXT) {
++            if (!api.eglDestroyContext(display, context)) {
++                LOGE("EGL output: context cleanup failed");
++                return false;
++            }
++            context = EGL_NO_CONTEXT;
++        }
++        if (display != EGL_NO_DISPLAY) {
++            if (!api.eglTerminate(display)) {
++                LOGE("EGL output: display cleanup failed");
++                return false;
++            }
++            display = EGL_NO_DISPLAY;
++        }
++        api.Close();
++        return true;
++    }
++
++    bool Attach(GLuint program, GLenum type, const char *source) {
++        GLuint shader = api.glCreateShader(type);
++        if (!shader) return false;
++        api.glShaderSource(shader, 1, &source, nullptr);
++        api.glCompileShader(shader);
++        GLint compiled = 0;
++        api.glGetShaderiv(shader, GL_COMPILE_STATUS, &compiled);
++        if (compiled) api.glAttachShader(program, shader);
++        api.glDeleteShader(shader);
++        return compiled != 0;
++    }
++
++    bool Configure() {
++        GLint limit = 0;
++        api.glGetIntegerv(GL_MAX_TEXTURE_SIZE, &limit);
++        if (width > limit || height > limit) return false;
++        // FFmpeg writes the top row first. Rotation already happened in Convert.
++        static const GLfloat vertices[] = {-1,-1, 1,-1, -1,1, 1,1};
++        const GLuint program = api.glCreateProgram();
++        if (!program || !Attach(program, GL_VERTEX_SHADER,
++                "attribute vec2 p; varying highp vec2 uv; void main(){"
++                "gl_Position=vec4(p,0.,1.);uv=vec2(.5)+p*vec2(.5,-.5);}") ||
++            !Attach(program, GL_FRAGMENT_SHADER,
++                "precision highp float; varying highp vec2 uv; uniform sampler2D tex;"
++                "void main(){gl_FragColor=vec4(texture2D(tex,uv).rgb,1.);}")) return false;
++        api.glBindAttribLocation(program, 0, "p");
++        api.glLinkProgram(program);
++        GLint linked = 0;
++        api.glGetProgramiv(program, GL_LINK_STATUS, &linked);
++        if (!linked) return false;
++        api.glUseProgram(program);
++        api.glViewport(0, 0, width, height);
++        api.glEnableVertexAttribArray(0);
++        api.glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, vertices);
++        GLuint texture = 0;
++        api.glGenTextures(1, &texture);
++        if (!texture) return false;
++        api.glBindTexture(GL_TEXTURE_2D, texture);
++        api.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
++        api.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
++        api.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
++        api.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
++        api.glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
++        return api.glGetError() == GL_NO_ERROR;
++    }
++
++    // A decoder may be deleted even if the driver failed a teardown call. Keep
++    // its EGL handles and dlopen references, never a Java Surface or video frame.
++    // Retry before opening another producer; do not accumulate failed sessions.
++    static bool PendingCleanup(TranslatedOutput *failed = nullptr) {
++        static std::mutex lock;
++        static std::deque<TranslatedOutput> pending;
++        std::lock_guard<std::mutex> guard(lock);
++        if (failed) {
++            pending.emplace_back();
++            std::swap(pending.back(), *failed);
++            return false;
++        }
++        while (!pending.empty()) {
++            if (!pending.front().Close()) return false;
++            pending.pop_front();
++        }
++        return true;
++    }
++
++    bool Init(ANativeWindow *window, int w, int h) {
++        if (!PendingCleanup()) return false;
++        if (!api.Open() || api.eglGetCurrentContext() != EGL_NO_CONTEXT) return false;
++        EGLDisplay d = api.eglGetDisplay(EGL_DEFAULT_DISPLAY);
++        if (d == EGL_NO_DISPLAY || !api.eglInitialize(d, nullptr, nullptr)) return false;
++        display = d;
++        const EGLint attrs[] = {EGL_SURFACE_TYPE, EGL_WINDOW_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
++                EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8, EGL_NONE};
++        EGLConfig config = nullptr;
++        EGLint count = 0, format = 0;
++        if (!api.eglChooseConfig(d, attrs, &config, 1, &count) || count != 1 ||
++            !api.eglGetConfigAttrib(d, config, EGL_NATIVE_VISUAL_ID, &format) ||
++            ANativeWindow_setBuffersGeometry(window, w, h, format)) return false;
++        const EGLint version[] = {EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE};
++        context = api.eglCreateContext(d, config, EGL_NO_CONTEXT, version);
++        if (context == EGL_NO_CONTEXT) return false;
++        surface = api.eglCreateWindowSurface(d, config, window, nullptr);
++        if (surface == EGL_NO_SURFACE) return false;
++        width = w;
++        height = h;
++        pixels = static_cast<uint8_t *>(av_malloc(static_cast<size_t>(w) * h * 4 + AV_INPUT_BUFFER_PADDING_SIZE));
++        return pixels != nullptr;
++    }
++
++    bool Render(ANativeWindow *window, ScaleContext &scale, const AVFrame *frame,
++                int w, int h, int rotation) {
++        const bool swap = rotation == 90 || rotation == 270;
++        if (rotation != 0 && rotation != 90 && rotation != 180 && rotation != 270) return false;
++        if (w != (swap ? frame->height : frame->width) || h != (swap ? frame->width : frame->height) ||
++            w <= 0 || h <= 0 || w > (INT_MAX - AV_INPUT_BUFFER_PADDING_SIZE) / 4 / h) return false;
++        const bool first = width != w || height != h;
++        if (first && (!Close() || !Init(window, w, h))) return false;
++        uint8_t *dest[] = {pixels, nullptr, nullptr, nullptr};
++        int strides[] = {w * 4, 0, 0, 0};
++        if (!scale.Convert(frame, AV_PIX_FMT_RGBA, dest, strides, rotation)) return false;
++        // Never replace a context owned by another renderer on the playback thread.
++        if (api.eglGetCurrentContext() != EGL_NO_CONTEXT ||
++            !api.eglMakeCurrent(display, surface, surface, context)) return false;
++        EGLint actualWidth = 0, actualHeight = 0;
++        if (!api.eglQuerySurface(display, surface, EGL_WIDTH, &actualWidth) || actualWidth != w ||
++            !api.eglQuerySurface(display, surface, EGL_HEIGHT, &actualHeight) || actualHeight != h ||
++            (first && !Configure())) return false;
++        api.glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
++        if (api.glGetError() != GL_NO_ERROR) return false;
++        api.glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
++        // On failure the caller tears down the private queue producer without posting.
++        if (api.glGetError() != GL_NO_ERROR || !api.eglSwapBuffers(display, surface)) return false;
++        return api.eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
++    }
++};
++} // namespace
++
+ struct JniContext {
++    const bool isolated_window = UsesTranslatedArmWindow();
++    TranslatedOutput translated;
+     bool hdr10{};
+     ~JniContext() {
+         ClearPendingFrames();
+@@ -311,9 +633,10 @@ struct JniContext {
+         return *frame ? avcodec_receive_frame(codecContext, *frame) : AVERROR(ENOMEM);
+     }
+
+-    void ReleaseSurface(JNIEnv *env) {
++    __attribute__((visibility("hidden"))) bool ReleaseSurface(JNIEnv *env) {
++        const bool released = !isolated_window || translated.Close();
+         if (native_window) {
+-            if (connected_as_cpu) {
++            if (!isolated_window && connected_as_cpu) {
+                 native_window_api_disconnect(native_window, NATIVE_WINDOW_API_CPU);
+             }
+             ANativeWindow_release(native_window);
+@@ -324,12 +647,19 @@ struct JniContext {
+         connected_as_cpu = false;
+         native_window_width = 0;
+         native_window_height = 0;
++        return released;
+     }
+
+     bool MaybeAcquireNativeWindow(JNIEnv *env, jobject new_surface) {
+         if (surface && env->IsSameObject(surface, new_surface)) return true;
+-        ReleaseSurface(env);
+-        native_window = ANativeWindow_fromSurface(env, new_surface);
++        if (!ReleaseSurface(env)) return false;
++        native_window = isolated_window ? AcquireIsolatedWindow(env, new_surface)
++                                        : ANativeWindow_fromSurface(env, new_surface);
++        if (isolated_window && env->ExceptionCheck()) {
++            env->ExceptionClear();
++            ReleaseSurface(env);
++            return false;
++        }
+         if (!native_window) return false;
+         surface = env->NewGlobalRef(new_surface);
+         if (!surface) {
+@@ -361,7 +691,8 @@ struct JniContext {
+ JniContext *createVideoContext(JNIEnv *env,
+                                AVCodec *codec,
+                                jbyteArray extraData,
+-                               jint threads, jint width = 0, jint height = 0) {
++                               jint threads, jint width, jint height,
++                               jint skipFrame, jint skipLoopFilter, jint lowres) {
+     auto jniContext = std::make_unique<JniContext>();
+
+     AVCodecContext *codecContext = avcodec_alloc_context3(codec);
+@@ -388,6 +719,14 @@ JniContext *createVideoContext(JNIEnv *env,
+         codecContext->height = height;
+     }
+     codecContext->thread_count = threads;
++    codecContext->skip_frame = static_cast<AVDiscard>(skipFrame);
++    codecContext->skip_loop_filter = static_cast<AVDiscard>(skipLoopFilter);
++    if (lowres > 0) {
++        codecContext->lowres = std::min(static_cast<int>(lowres), static_cast<int>(codec->max_lowres));
++        if (codecContext->lowres <= 0) {
++            LOGE("Lowres decode requested but not supported by codec.");
++        }
++    }
+     // Keep dav1d's frame threading enabled. DrainingDecoder handles delayed output
+     // and drains every frame at EOS instead of forcing one frame per input.
+     codecContext->err_recognition = AV_EF_IGNORE_ERR;
+@@ -419,14 +758,16 @@ Java_io_github_anilbeesetti_nextlib_media3ext_ffdecoder_FfmpegVideoDecoder_ffmpe
+                                                                                  jstring codec_name,
+                                                                                  jbyteArray extra_data,
+                                                                                  jint threads, jint width, jint height,
+-                                                                                 jboolean hdr10) {
++                                                                                 jboolean hdr10, jint skip_frame,
++                                                                                 jint skip_loop_filter, jint lowres) {
+     AVCodec *codec = getCodecByName(env, codec_name);
+     if (!codec) {
+         LOGE("Codec not found.");
+         return 0L;
+     }
+
+-    auto *context = createVideoContext(env, codec, extra_data, threads, width, height);
++    auto *context = createVideoContext(env, codec, extra_data, threads, width, height,
++                                       skip_frame, skip_loop_filter, lowres);
+     if (context) context->hdr10 = hdr10;
+     return reinterpret_cast<jlong>(context);
+ }
+@@ -453,7 +794,9 @@ Java_io_github_anilbeesetti_nextlib_media3ext_ffdecoder_FfmpegVideoDecoder_ffmpe
+                                                                               jlong jContext) {
+     auto *const jniContext = reinterpret_cast<JniContext *>(jContext);
+     if (jniContext) {
+-        jniContext->ReleaseSurface(env);
++        if (!jniContext->ReleaseSurface(env) && !jniContext->translated.Close()) {
++            TranslatedOutput::PendingCleanup(&jniContext->translated);
++        }
+         delete jniContext;
+     }
+ }
+@@ -491,6 +834,13 @@ Java_io_github_anilbeesetti_nextlib_media3ext_ffdecoder_FfmpegVideoDecoder_ffmpe
+         displayed_height = quarter_turn ? reduced.width : reduced.height;
+     }
+
++    if (jniContext->isolated_window) {
++        if (jniContext->translated.Render(jniContext->native_window, jniContext->renderContext,
++                frame, displayed_width, displayed_height, rotation_degrees)) return VIDEO_DECODER_SUCCESS;
++        jniContext->ReleaseSurface(env);
++        return VIDEO_DECODER_ERROR_OTHER;
++    }
++
+     if (jniContext->native_window_width != displayed_width ||
+         jniContext->native_window_height != displayed_height) {
+         // RGBA is a public NDK window format; YV12 CPU buffers are not portable
+diff --git a/media3ext/src/main/java/io/github/anilbeesetti/nextlib/media3ext/ffdecoder/FfmpegAudioDecoder.java b/media3ext/src/main/java/io/github/anilbeesetti/nextlib/media3ext/ffdecoder/FfmpegAudioDecoder.java
+index 1b8e051..f96282b 100644
+--- a/media3ext/src/main/java/io/github/anilbeesetti/nextlib/media3ext/ffdecoder/FfmpegAudioDecoder.java
++++ b/media3ext/src/main/java/io/github/anilbeesetti/nextlib/media3ext/ffdecoder/FfmpegAudioDecoder.java
+@@ -33,6 +33,7 @@ final class FfmpegAudioDecoder
+   private final String codecName;
+   @Nullable private final byte[] extraData;
+   private final @C.PcmEncoding int encoding;
++  private final int outputChannelCount;
+   private int outputBufferSize;
+ 
+   private long nativeContext; // May be reassigned on resetting the codec.
+@@ -47,6 +48,23 @@ final class FfmpegAudioDecoder
+       int initialInputBufferSize,
+       boolean outputFloat)
+       throws FfmpegDecoderException {
++    this(
++        format,
++        numInputBuffers,
++        numOutputBuffers,
++        initialInputBufferSize,
++        outputFloat,
++        Format.NO_VALUE);
++  }
++
++  public FfmpegAudioDecoder(
++      Format format,
++      int numInputBuffers,
++      int numOutputBuffers,
++      int initialInputBufferSize,
++      boolean outputFloat,
++      int outputChannelCount)
++      throws FfmpegDecoderException {
+     super(new DecoderInputBuffer[numInputBuffers], new SimpleDecoderOutputBuffer[numOutputBuffers]);
+     if (!FfmpegLibrary.isAvailable()) {
+       throw new FfmpegDecoderException("Failed to load decoder native libraries.");
+@@ -55,6 +73,7 @@ final class FfmpegAudioDecoder
+     codecName = checkNotNull(FfmpegLibrary.getCodecName(format.sampleMimeType));
+     extraData = getExtraData(format.sampleMimeType, format.initializationData);
+     encoding = outputFloat ? C.ENCODING_PCM_FLOAT : C.ENCODING_PCM_16BIT;
++    this.outputChannelCount = outputChannelCount;
+     outputBufferSize = outputFloat ? INITIAL_OUTPUT_BUFFER_SIZE_32BIT : INITIAL_OUTPUT_BUFFER_SIZE_16BIT;
+     nativeContext =
+         ffmpegInitialize(codecName, extraData, outputFloat, format.sampleRate, format.channelCount,
+@@ -102,7 +121,15 @@ final class FfmpegAudioDecoder
+     ByteBuffer inputData = Util.castNonNull(inputBuffer.data);
+     int inputSize = inputData.limit();
+     ByteBuffer outputData = outputBuffer.init(inputBuffer.timeUs, outputBufferSize);
+-    int result = ffmpegDecode(nativeContext, inputData, inputSize, outputBuffer, outputData, outputBufferSize);
++    int result =
++        ffmpegDecode(
++            nativeContext,
++            inputData,
++            inputSize,
++            outputBuffer,
++            outputData,
++            outputBufferSize,
++            outputChannelCount);
+     if (result == AUDIO_DECODER_ERROR_OTHER) {
+       return new FfmpegDecoderException("Error decoding (see logcat).");
+     } else if (result == AUDIO_DECODER_ERROR_INVALID_DATA) {
+@@ -117,7 +144,8 @@ final class FfmpegAudioDecoder
+       return null;
+     }
+     if (!hasOutputFormat) {
+-      channelCount = ffmpegGetChannelCount(nativeContext);
++      channelCount =
++          outputChannelCount > 0 ? outputChannelCount : ffmpegGetChannelCount(nativeContext);
+       sampleRate = ffmpegGetSampleRate(nativeContext);
+       if (sampleRate == 0 && "alac".equals(codecName)) {
+         checkNotNull(extraData);
+@@ -177,6 +205,7 @@ final class FfmpegAudioDecoder
+     return switch (mimeType) {
+       case MimeTypes.AUDIO_AAC, MimeTypes.AUDIO_OPUS, "audio/x-ms-wmav2" -> initializationData.get(0);
+       case MimeTypes.AUDIO_ALAC -> getAlacExtraData(initializationData);
++      case "audio/ape" -> initializationData.get(0);
+       case MimeTypes.AUDIO_VORBIS -> getVorbisExtraData(initializationData);
+       // Other codecs do not require extra data.
+       default -> null;
+@@ -224,7 +253,13 @@ final class FfmpegAudioDecoder
+       int blockAlign);
+ 
+   private native int ffmpegDecode(
+-      long context, ByteBuffer inputData, int inputSize, SimpleDecoderOutputBuffer decoderOutputBuffer, ByteBuffer outputData, int outputSize);
++      long context,
++      ByteBuffer inputData,
++      int inputSize,
++      SimpleDecoderOutputBuffer decoderOutputBuffer,
++      ByteBuffer outputData,
++      int outputSize,
++      int outputChannelCount);
+ 
+   private native int ffmpegGetChannelCount(long context);
+ 
+diff --git a/media3ext/src/main/java/io/github/anilbeesetti/nextlib/media3ext/ffdecoder/FfmpegAudioRenderer.java b/media3ext/src/main/java/io/github/anilbeesetti/nextlib/media3ext/ffdecoder/FfmpegAudioRenderer.java
+index f6ce6c1..90a910d 100644
+--- a/media3ext/src/main/java/io/github/anilbeesetti/nextlib/media3ext/ffdecoder/FfmpegAudioRenderer.java
++++ b/media3ext/src/main/java/io/github/anilbeesetti/nextlib/media3ext/ffdecoder/FfmpegAudioRenderer.java
+@@ -31,6 +31,8 @@ public final class FfmpegAudioRenderer extends DecoderAudioRenderer<FfmpegAudioD
+   private static final int NUM_BUFFERS = 16;
+   /** The default input buffer size. */
+   private static final int DEFAULT_INPUT_BUFFER_SIZE = 960 * 6;
++  private static final int STEREO_CHANNEL_COUNT = 2;
++  private static final String AUDIO_AV3A = "audio/av3a";
+ 
+   public FfmpegAudioRenderer() {
+     this(/* eventHandler= */ null, /* eventListener= */ null);
+@@ -80,8 +82,7 @@ public final class FfmpegAudioRenderer extends DecoderAudioRenderer<FfmpegAudioD
+     if (!FfmpegLibrary.isAvailable() || !MimeTypes.isAudio(mimeType)) {
+       return C.FORMAT_UNSUPPORTED_TYPE;
+     } else if (!FfmpegLibrary.supportsFormat(mimeType)
+-        || (!sinkSupportsFormat(format, C.ENCODING_PCM_16BIT)
+-            && !sinkSupportsFormat(format, C.ENCODING_PCM_FLOAT))) {
++        || getOutputChannelCount(format) == Format.NO_VALUE) {
+       return C.FORMAT_UNSUPPORTED_SUBTYPE;
+     } else if (format.cryptoType != C.CRYPTO_TYPE_NONE) {
+       return C.FORMAT_UNSUPPORTED_DRM;
+@@ -106,9 +107,15 @@ public final class FfmpegAudioRenderer extends DecoderAudioRenderer<FfmpegAudioD
+     TraceUtil.beginSection("createFfmpegAudioDecoder");
+     int initialInputBufferSize =
+         format.maxInputSize != Format.NO_VALUE ? format.maxInputSize : DEFAULT_INPUT_BUFFER_SIZE;
++    int outputChannelCount = getOutputChannelCount(format);
+     FfmpegAudioDecoder decoder =
+         new FfmpegAudioDecoder(
+-            format, NUM_BUFFERS, NUM_BUFFERS, initialInputBufferSize, shouldOutputFloat(format));
++            format,
++            NUM_BUFFERS,
++            NUM_BUFFERS,
++            initialInputBufferSize,
++            shouldOutputFloat(format, outputChannelCount),
++            outputChannelCount);
+     TraceUtil.endSection();
+     return decoder;
+   }
+@@ -133,13 +140,28 @@ public final class FfmpegAudioRenderer extends DecoderAudioRenderer<FfmpegAudioD
+    * Returns whether the renderer's {@link AudioSink} supports the PCM format that will be output
+    * from the decoder for the given input format and requested output encoding.
+    */
+-  private boolean sinkSupportsFormat(Format inputFormat, @C.PcmEncoding int pcmEncoding) {
++  private boolean sinkSupportsFormat(
++      Format inputFormat, @C.PcmEncoding int pcmEncoding, int channelCount) {
+     return sinkSupportsFormat(
+-        Util.getPcmFormat(pcmEncoding, inputFormat.channelCount, inputFormat.sampleRate));
++        Util.getPcmFormat(pcmEncoding, channelCount, inputFormat.sampleRate));
+   }
+ 
+-  private boolean shouldOutputFloat(Format inputFormat) {
+-    if (!sinkSupportsFormat(inputFormat, C.ENCODING_PCM_16BIT)) {
++  private int getOutputChannelCount(Format inputFormat) {
++    if (sinkSupportsFormat(inputFormat, C.ENCODING_PCM_16BIT, inputFormat.channelCount)
++        || sinkSupportsFormat(inputFormat, C.ENCODING_PCM_FLOAT, inputFormat.channelCount)) {
++      return inputFormat.channelCount;
++    }
++    if (AUDIO_AV3A.equals(inputFormat.sampleMimeType)
++        && inputFormat.channelCount > STEREO_CHANNEL_COUNT
++        && (sinkSupportsFormat(inputFormat, C.ENCODING_PCM_16BIT, STEREO_CHANNEL_COUNT)
++            || sinkSupportsFormat(inputFormat, C.ENCODING_PCM_FLOAT, STEREO_CHANNEL_COUNT))) {
++      return STEREO_CHANNEL_COUNT;
++    }
++    return Format.NO_VALUE;
++  }
++
++  private boolean shouldOutputFloat(Format inputFormat, int outputChannelCount) {
++    if (!sinkSupportsFormat(inputFormat, C.ENCODING_PCM_16BIT, outputChannelCount)) {
+       // We have no choice because the sink doesn't support 16-bit integer PCM.
+       return true;
+     }
+@@ -148,7 +170,7 @@ public final class FfmpegAudioRenderer extends DecoderAudioRenderer<FfmpegAudioD
+     int formatSupport =
+         getSinkFormatSupport(
+             Util.getPcmFormat(
+-                C.ENCODING_PCM_FLOAT, inputFormat.channelCount, inputFormat.sampleRate));
++                C.ENCODING_PCM_FLOAT, outputChannelCount, inputFormat.sampleRate));
+     switch (formatSupport) {
+       case SINK_FORMAT_SUPPORTED_DIRECTLY:
+         // AC-3 is always 16-bit, so there's no point using floating point. Assume that it's worth
+diff --git a/media3ext/src/main/java/io/github/anilbeesetti/nextlib/media3ext/ffdecoder/FfmpegLibrary.java b/media3ext/src/main/java/io/github/anilbeesetti/nextlib/media3ext/ffdecoder/FfmpegLibrary.java
+index f6d2ee4..15c622a 100644
+--- a/media3ext/src/main/java/io/github/anilbeesetti/nextlib/media3ext/ffdecoder/FfmpegLibrary.java
++++ b/media3ext/src/main/java/io/github/anilbeesetti/nextlib/media3ext/ffdecoder/FfmpegLibrary.java
+@@ -13,6 +13,8 @@ import org.checkerframework.checker.nullness.qual.MonotonicNonNull;
+ @UnstableApi
+ public final class FfmpegLibrary {
+ 
++  private static final String AUDIO_AV3A = "audio/av3a";
++
+   static {
+     MediaLibraryInfo.registerModule("media3.decoder.ffmpeg");
+   }
+@@ -116,10 +118,13 @@ public final class FfmpegLibrary {
+       case MimeTypes.AUDIO_AMR_WB -> "amrwb";
+       case MimeTypes.AUDIO_FLAC -> "flac";
+       case MimeTypes.AUDIO_ALAC -> "alac";
++      case "audio/ape" -> "ape";
+       case MimeTypes.AUDIO_MLAW -> "pcm_mulaw";
+       case MimeTypes.AUDIO_ALAW -> "pcm_alaw";
++      case AUDIO_AV3A -> "libarcdav3a";
+ 
+       // Video codecs
++      case "video/avs3" -> "libuavs3d";
+       case MimeTypes.VIDEO_H264 -> "h264";
+       case MimeTypes.VIDEO_H265 -> "hevc";
+       case MimeTypes.VIDEO_AV1 -> "libdav1d";
+diff --git a/media3ext/src/main/java/io/github/anilbeesetti/nextlib/media3ext/ffdecoder/FfmpegVideoDecoder.java b/media3ext/src/main/java/io/github/anilbeesetti/nextlib/media3ext/ffdecoder/FfmpegVideoDecoder.java
+index e23ccca..5d2ff5d 100644
+--- a/media3ext/src/main/java/io/github/anilbeesetti/nextlib/media3ext/ffdecoder/FfmpegVideoDecoder.java
++++ b/media3ext/src/main/java/io/github/anilbeesetti/nextlib/media3ext/ffdecoder/FfmpegVideoDecoder.java
+@@ -59,6 +59,23 @@ final class FfmpegVideoDecoder extends
+      *                                decoder.
+      */
+     public FfmpegVideoDecoder(int numInputBuffers, int numOutputBuffers, int initialInputBufferSize, int threads, Format format) throws FfmpegDecoderException {
++        this(numInputBuffers, numOutputBuffers, initialInputBufferSize, threads, format, /* skipFrame= */ 0, /* skipLoopFilter= */ 0, /* lowres= */ 0);
++    }
++
++    /**
++     * Creates a Ffmpeg video Decoder with load-shedding options.
++     *
++     * @param numInputBuffers        Number of input buffers.
++     * @param numOutputBuffers       Number of output buffers.
++     * @param initialInputBufferSize The initial size of each input buffer, in bytes.
++     * @param threads                Number of threads FFmpeg will use to decode.
++     * @param skipFrame              FFmpeg AVDiscard value for frame skipping.
++     * @param skipLoopFilter         FFmpeg AVDiscard value for loop-filter skipping.
++     * @param lowres                 FFmpeg lowres decode level.
++     * @throws FfmpegDecoderException Thrown if an exception occurs when initializing the
++     *                                decoder.
++     */
++    public FfmpegVideoDecoder(int numInputBuffers, int numOutputBuffers, int initialInputBufferSize, int threads, Format format, int skipFrame, int skipLoopFilter, int lowres) throws FfmpegDecoderException {
+         super(new DecoderInputBuffer[numInputBuffers], new VideoDecoderOutputBuffer[numOutputBuffers]);
+ 
+         if (!FfmpegLibrary.isAvailable()) {
+@@ -71,7 +88,15 @@ final class FfmpegVideoDecoder extends
+         // Format uses clockwise degrees. Ignore unsupported non-right-angle rotations.
+         int rotation = format.rotationDegrees % 360;
+         rotationDegrees = rotation % 90 == 0 ? (rotation + 360) % 360 : 0;
+-        nativeContext = ffmpegInitialize(codecName, extraData, threads, format.width, format.height, hasHdr10ColorInfo(format.colorInfo));
++        // AVS3 has no reduced-resolution decode contract. Keep its in-loop
++        // filters and references even when the general soft-video tune is on.
++        if ("video/avs3".equals(format.sampleMimeType)) {
++            skipFrame = 0;
++            skipLoopFilter = 0;
++            lowres = 0;
++        }
++        nativeContext = ffmpegInitialize(codecName, extraData, threads, format.width, format.height, hasHdr10ColorInfo(format.colorInfo),
++                skipFrame, skipLoopFilter, lowres);
+         if (nativeContext == 0) {
+             throw new FfmpegDecoderException("Failed to initialize decoder.");
+         }
+@@ -112,7 +137,7 @@ final class FfmpegVideoDecoder extends
+                 System.arraycopy(pps, 0, extraData, sps.length, pps.length);
+                 return extraData;
+             }
+-            case MimeTypes.VIDEO_H265, MimeTypes.VIDEO_MP4V, "video/x-ms-wmv2" -> {
++            case MimeTypes.VIDEO_H265, MimeTypes.VIDEO_MP4V, "video/x-ms-wmv2", "video/avs3" -> {
+                 return initializationData.get(0);
+             }
+             default -> {
+@@ -252,7 +277,8 @@ final class FfmpegVideoDecoder extends
+     }
+ 
+     private native long ffmpegInitialize(
+-            String codecName, @Nullable byte[] extraData, int threads, int width, int height, boolean hdr10);
++            String codecName, @Nullable byte[] extraData, int threads, int width, int height, boolean hdr10,
++            int skipFrame, int skipLoopFilter, int lowres);
+ 
+     private native long ffmpegReset(long context);
+ 
+diff --git a/media3ext/src/main/java/io/github/anilbeesetti/nextlib/media3ext/ffdecoder/FfmpegVideoRenderer.java b/media3ext/src/main/java/io/github/anilbeesetti/nextlib/media3ext/ffdecoder/FfmpegVideoRenderer.java
+index 6f7a38e..b85a55b 100644
+--- a/media3ext/src/main/java/io/github/anilbeesetti/nextlib/media3ext/ffdecoder/FfmpegVideoRenderer.java
++++ b/media3ext/src/main/java/io/github/anilbeesetti/nextlib/media3ext/ffdecoder/FfmpegVideoRenderer.java
+@@ -22,7 +22,7 @@ import androidx.media3.exoplayer.video.VideoRendererEventListener;
+ 
+ 
+ @UnstableApi
+-public final class FfmpegVideoRenderer extends DecoderVideoRenderer {
++public class FfmpegVideoRenderer extends DecoderVideoRenderer {
+ 
+     private static final String TAG = "FfmpegVideoRenderer";
+ 
+@@ -41,6 +41,9 @@ public final class FfmpegVideoRenderer extends DecoderVideoRenderer {
+     private final int numOutputBuffers;
+ 
+     private final int threads;
++    private final int skipFrame;
++    private final int skipLoopFilter;
++    private final int lowres;
+ 
+     @Nullable private FfmpegVideoDecoder decoder;
+ 
+@@ -67,7 +70,10 @@ public final class FfmpegVideoRenderer extends DecoderVideoRenderer {
+                 maxDroppedFramesToNotify,
+                 /* threads= */ getRuntime().availableProcessors(),
+                 DEFAULT_NUM_OF_INPUT_BUFFERS,
+-                DEFAULT_NUM_OF_OUTPUT_BUFFERS);
++                DEFAULT_NUM_OF_OUTPUT_BUFFERS,
++                /* skipFrame= */ 0,
++                /* skipLoopFilter= */ 0,
++                /* lowres= */ 0);
+     }
+ 
+     /**
+@@ -92,10 +98,44 @@ public final class FfmpegVideoRenderer extends DecoderVideoRenderer {
+             int threads,
+             int numInputBuffers,
+             int numOutputBuffers) {
++        this(allowedJoiningTimeMs, eventHandler, eventListener, maxDroppedFramesToNotify, threads, numInputBuffers, numOutputBuffers, /* skipFrame= */ 0, /* skipLoopFilter= */ 0, /* lowres= */ 0);
++    }
++
++    /**
++     * Creates a new instance with FFmpeg decoder load-shedding options.
++     *
++     * @param allowedJoiningTimeMs The maximum duration in milliseconds for which this video renderer
++     *     can attempt to seamlessly join an ongoing playback.
++     * @param eventHandler A handler to use when delivering events to {@code eventListener}. May be
++     *     null if delivery of events is not required.
++     * @param eventListener A listener of events. May be null if delivery of events is not required.
++     * @param maxDroppedFramesToNotify The maximum number of frames that can be dropped between
++     *     invocations of {@link VideoRendererEventListener#onDroppedFrames(int, long)}.
++     * @param threads Number of threads FFmpeg will use to decode.
++     * @param numInputBuffers Number of input buffers.
++     * @param numOutputBuffers Number of output buffers.
++     * @param skipFrame FFmpeg AVDiscard value for frame skipping.
++     * @param skipLoopFilter FFmpeg AVDiscard value for loop-filter skipping.
++     * @param lowres FFmpeg lowres decode level. Unsupported decoders ignore this natively.
++     */
++    public FfmpegVideoRenderer(
++            long allowedJoiningTimeMs,
++            @Nullable Handler eventHandler,
++            @Nullable VideoRendererEventListener eventListener,
++            int maxDroppedFramesToNotify,
++            int threads,
++            int numInputBuffers,
++            int numOutputBuffers,
++            int skipFrame,
++            int skipLoopFilter,
++            int lowres) {
+         super(allowedJoiningTimeMs, eventHandler, eventListener, maxDroppedFramesToNotify);
+         this.threads = threads;
+         this.numInputBuffers = numInputBuffers;
+         this.numOutputBuffers = numOutputBuffers;
++        this.skipFrame = skipFrame;
++        this.skipLoopFilter = skipLoopFilter;
++        this.lowres = lowres;
+     }
+ 
+     @Override
+@@ -105,7 +145,7 @@ public final class FfmpegVideoRenderer extends DecoderVideoRenderer {
+ 
+     @Override
+     @RendererCapabilities.Capabilities
+-    public final int supportsFormat(Format format) {
++    public int supportsFormat(Format format) {
+         String mimeType = format.sampleMimeType;
+         if (!FfmpegLibrary.isAvailable() || !MimeTypes.isVideo(mimeType)) {
+             return C.FORMAT_UNSUPPORTED_TYPE;
+@@ -140,7 +180,7 @@ public final class FfmpegVideoRenderer extends DecoderVideoRenderer {
+     protected Decoder<DecoderInputBuffer, ? extends VideoDecoderOutputBuffer, ? extends DecoderException> createDecoder(Format format, @Nullable CryptoConfig cryptoConfig) throws DecoderException {
+         TraceUtil.beginSection("createFfmpegVideoDecoder");
+         int initialInputBufferSize = format.maxInputSize != Format.NO_VALUE ? format.maxInputSize : DEFAULT_INPUT_BUFFER_SIZE;
+-        FfmpegVideoDecoder decoder = new FfmpegVideoDecoder(numInputBuffers, numOutputBuffers, initialInputBufferSize, threads, format);
++        FfmpegVideoDecoder decoder = new FfmpegVideoDecoder(numInputBuffers, numOutputBuffers, initialInputBufferSize, threads, format, skipFrame, skipLoopFilter, lowres);
+         this.decoder = decoder;
+         TraceUtil.endSection();
+         return decoder;
+diff --git a/media3ext/src/main/assets/licenses/uavs3d.txt b/media3ext/src/main/assets/licenses/uavs3d.txt
+new file mode 100644
+index 0000000..56dc974
+--- /dev/null
++++ b/media3ext/src/main/assets/licenses/uavs3d.txt
+@@ -0,0 +1,29 @@
++uavs3/uavs3d
++https://github.com/uavs3/uavs3d
++Source: 0e20d2c291853f196c68922a264bcd8471d75b68
++
++Copyright (c) 2018-2022 ["Peking University Shenzhen Graduate School", "Peng Cheng Laboratory", and "Guangdong Bohua UHD Innovation Corporation"]
++
++All rights reserved.
++
++Redistribution and use in source and binary forms, with or without
++modification, are permitted provided that the following conditions are met:
++1. Redistributions of source code must retain the above copyright
++   notice, this list of conditions and the following disclaimer.
++2. Redistributions in binary form must reproduce the above copyright
++   notice, this list of conditions and the following disclaimer in the
++   documentation and/or other materials provided with the distribution.
++3. Neither the name of the organizations (Peking University Shenzhen Graduate School, Peng Cheng Laboratory and Guangdong Bohua UHD Innovation Corporation)
++   nor the names of its contributors may be used to endorse or promote products
++   derived from this software without specific prior written permission.
++
++THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS ''AS IS'' AND ANY
++EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
++WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
++DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDERS BE LIABLE FOR ANY
++DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
++(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
++LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND
++ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
++(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
++SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.

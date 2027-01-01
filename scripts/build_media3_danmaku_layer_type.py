@@ -65,6 +65,8 @@ def main():
     parser.add_argument("--work-dir", required=True, type=Path)
     parser.add_argument("--install", action="store_true")
     args = parser.parse_args()
+    if json.loads((ROOT / "third_party/media-lock.json").read_text())["fongmi_media"]["version"] != VERSION:
+        parser.error(f"Historical {VERSION} builder; use scripts/build_media_deps.sh for the locked release")
     work = args.work_dir.resolve()
     work.mkdir(parents=True, exist_ok=True)
     cache = Path(os.environ.get("GRADLE_USER_HOME", Path.home() / ".gradle")) / "caches/modules-2/files-2.1"
