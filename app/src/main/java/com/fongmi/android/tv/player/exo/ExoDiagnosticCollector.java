@@ -17,6 +17,7 @@ import androidx.media3.exoplayer.analytics.AnalyticsListener;
 import androidx.media3.exoplayer.source.LoadEventInfo;
 import androidx.media3.exoplayer.source.MediaLoadData;
 
+import com.fongmi.android.tv.BuildConfig;
 import com.fongmi.android.tv.player.PlaybackDiagnosticCollector;
 import com.fongmi.android.tv.player.PlaybackDiagnosticCollector.Context;
 import com.fongmi.android.tv.player.SystemAudioDiagnosticCollector;
@@ -35,7 +36,7 @@ import static com.github.catvod.crawler.diagnostics.DiagnosticEvent.Status.*;
 public final class ExoDiagnosticCollector implements AnalyticsListener {
     private static final Map<ExoPlayer, WeakReference<ExoDiagnosticCollector>> PLAYERS = new WeakHashMap<>();
     private static final Map<Context, WeakReference<PlaybackDiagnosticCollector>> MEDIA = new WeakHashMap<>();
-    final PlaybackDiagnosticCollector log = new PlaybackDiagnosticCollector("exo", "1.11.0-alpha01-fongmi");
+    final PlaybackDiagnosticCollector log = new PlaybackDiagnosticCollector("exo", BuildConfig.MEDIA3_VERSION);
     final ExoDiagnosticCodecSnapshotCache codecSnapshots = new ExoDiagnosticCodecSnapshotCache();
     private WeakReference<ExoPlayer> player = new WeakReference<>(null);
     private Handler handler;

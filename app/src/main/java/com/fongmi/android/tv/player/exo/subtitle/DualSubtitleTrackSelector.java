@@ -73,14 +73,14 @@ public final class DualSubtitleTrackSelector extends TrackSelector {
         }
         if (Objects.equals(request.override, override)) return true;
         request = new Request(override, request.mediaGeneration);
-        invalidate();
+        invalidate(null);
         return true;
     }
 
     public synchronized void reset() {
         request = new Request(null, request.mediaGeneration + 1);
         active = SelectionInfo.EMPTY;
-        invalidate();
+        invalidate(null);
     }
 
     public boolean isPrimarySelected(@Nullable Format format) {

@@ -14,9 +14,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 NATIVE = ROOT / "third_party/exo-ass-native"
-# Locked publication includes the subsequent clock and progressing-tail fixes.
-BASE = "1081a80a5478c6a14b84b00cf1a5d0a2716aa942"
-VERSION = "1.11.0-alpha01-fongmi"
+VERSION = "1.12.0-rc02-fongmi"
 MAVEN = Path("third_party/maven/androidx/media3/media3-exoplayer") / VERSION
 NAME = "media3-exoplayer-" + VERSION
 PREFIX = "androidx/media3/exoplayer/text/TextRenderer"
@@ -35,10 +33,6 @@ def digest(data, algorithm="sha256"):
 def archive(data):
     with zipfile.ZipFile(io.BytesIO(data)) as z:
         return {name: z.read(name) for name in z.namelist()}
-
-
-def original(path):
-    return subprocess.check_output(["git", "show", BASE + ":" + str(path)], cwd=ROOT)
 
 
 def sdk_path():
@@ -162,45 +156,23 @@ def verify_native(work):
 
 
 def verify_media():
-    old = archive(original(MAVEN / (NAME + ".aar")))
-    new = archive((ROOT / MAVEN / (NAME + ".aar")).read_bytes())
-    require(old.keys() == new.keys(), "Unrelated AAR entry-set change")
-    for name in old:
-        if name != "classes.jar":
-            require(old[name] == new[name], "Unrelated AAR resource changed: " + name)
-    classes_old, classes_new = archive(old["classes.jar"]), archive(new["classes.jar"])
-    preserved = 0
-    for name, value in classes_old.items():
-        if not name.startswith(PREFIX):
-            require(classes_new.get(name) == value, "Unrelated class changed: " + name)
-            preserved += 1
-    require(all(name in classes_old or name.startswith(PREFIX) for name in classes_new), "Unexpected new class")
-    require(PREFIX + "$Observer.class" in classes_new and PREFIX + "$Stream.class" in classes_new, "Observer API absent")
-    old_src = archive(original(MAVEN / (NAME + "-sources.jar")))
-    new_src = archive((ROOT / MAVEN / (NAME + "-sources.jar")).read_bytes())
-    require(old_src.keys() == new_src.keys(), "Source entry-set change")
-    for name in old_src:
-        if name != PREFIX + ".java":
-            require(old_src[name] == new_src[name], "Unrelated source changed: " + name)
-    for suffix in [".aar", "-sources.jar", ".module"]:
-        path = ROOT / MAVEN / (NAME + suffix)
-        for algorithm in ["md5", "sha1", "sha256", "sha512"]:
-            require(path.with_name(path.name + "." + algorithm).read_text().strip() == digest(path.read_bytes(), algorithm),
-                    "Maven checksum mismatch: " + path.name)
-    module = json.loads((ROOT / MAVEN / (NAME + ".module")).read_text())
-    for variant in module["variants"]:
-        for file in variant.get("files", []):
-            data = (ROOT / MAVEN / file["name"]).read_bytes()
-            require(file["size"] == len(data) and all(file[a] == digest(data, a) for a in ["md5", "sha1", "sha256", "sha512"]),
-                    "Gradle metadata mismatch")
-    lock = json.loads((ROOT / "third_party/media-lock.json").read_text())["fongmi_media"]
-    patch = "third_party/patches/media3-exo-ass-observer.patch"
-    entry = next(p for p in lock["patches"] if p["path"] == patch)
-    require(entry["sha256"] == digest((ROOT / patch).read_bytes()), "Observer patch identity mismatch")
-    entry = next(a for a in lock["artifact_overrides"] if a["coordinate"] == "androidx.media3:media3-exoplayer:" + VERSION)
-    for key, suffix in [("aar_sha256", ".aar"), ("sources_sha256", "-sources.jar")]:
-        require(entry[key] == digest((ROOT / MAVEN / (NAME + suffix)).read_bytes()), "Media lock mismatch")
-    return {"preserved_class_entries": preserved, "aar_sha256": entry["aar_sha256"], "sources_sha256": entry["sources_sha256"]}
+    from verify_stable_media import source_blobs, verify_module
+
+    media = json.loads((ROOT / "third_party/media-lock.json").read_text())["fongmi_media"]
+    coordinate = "androidx.media3:media3-exoplayer:" + VERSION
+    entry, = [item for item in media["artifact_overrides"] if item["coordinate"] == coordinate]
+    sources = source_blobs(ROOT, media)["media3-exoplayer"]
+    require(PREFIX + ".java" in sources, "Observer patch absent")
+    aar = archive((ROOT / MAVEN / (NAME + ".aar")).read_bytes())
+    classes = archive(aar["classes.jar"])
+    observer = classes.get(PREFIX + "$Observer.class", b"")
+    require(PREFIX + "$Stream.class" in classes and b"setObserver" in classes.get(PREFIX + ".class", b"")
+            and all(method in observer for method in (b"onStream", b"onSample", b"onReset", b"onClock", b"onCues")),
+            "Observer API absent")
+    # RC02 is a complete rebuild: pin all classes and resources, not the alpha01 bytecode.
+    verify_module(ROOT / "third_party/maven", entry, media["version"], sources)
+    return {"verified_class_entries": sum(n.endswith(".class") for n in classes),
+            "aar_sha256": entry["aar_sha256"], "sources_sha256": entry["sources_sha256"]}
 
 
 def verify_apk(path, native):

@@ -1,0 +1,145 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "androidx.media3",
+    "module": "media3-datasource-okhttp",
+    "version": "1.12.0-rc02-fongmi",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "9.5.1"
+    }
+  },
+  "variants": [
+    {
+      "name": "releaseVariantReleaseApiPublication",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-api"
+      },
+      "dependencies": [
+        {
+          "group": "androidx.media3",
+          "module": "media3-common",
+          "version": {
+            "requires": "1.12.0-rc02-fongmi"
+          }
+        },
+        {
+          "group": "androidx.media3",
+          "module": "media3-datasource",
+          "version": {
+            "requires": "1.12.0-rc02-fongmi"
+          }
+        },
+        {
+          "group": "com.squareup.okhttp3",
+          "module": "okhttp",
+          "version": {
+            "requires": "4.12.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.2.10"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "media3-datasource-okhttp-1.12.0-rc02-fongmi.aar",
+          "url": "media3-datasource-okhttp-1.12.0-rc02-fongmi.aar",
+          "size": 10036,
+          "sha512": "abfb790f6131b7d903b56f4b1cd9a910090dc7d83a7fadd66bb9fda54190e9fe18d45a96ee3181dcb0d7d6d2d663be0d317c352db12a5c9e9cc875adcfa8ca5e",
+          "sha256": "30fd854ae0d07085e5157ebb814718417e92c2ebdb6e7b70c47e6564fd0d7e11",
+          "sha1": "1bbac5dc15185b432745999f89d32104a7389002",
+          "md5": "da235190a48a0354ac49a86c2e48b86d"
+        }
+      ]
+    },
+    {
+      "name": "releaseVariantReleaseRuntimePublication",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-runtime"
+      },
+      "dependencies": [
+        {
+          "group": "androidx.annotation",
+          "module": "annotation",
+          "version": {
+            "requires": "1.6.0"
+          }
+        },
+        {
+          "group": "androidx.media3",
+          "module": "media3-common",
+          "version": {
+            "requires": "1.12.0-rc02-fongmi"
+          }
+        },
+        {
+          "group": "androidx.media3",
+          "module": "media3-datasource",
+          "version": {
+            "requires": "1.12.0-rc02-fongmi"
+          }
+        },
+        {
+          "group": "com.squareup.okhttp3",
+          "module": "okhttp",
+          "version": {
+            "requires": "4.12.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.2.10"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "media3-datasource-okhttp-1.12.0-rc02-fongmi.aar",
+          "url": "media3-datasource-okhttp-1.12.0-rc02-fongmi.aar",
+          "size": 10036,
+          "sha512": "abfb790f6131b7d903b56f4b1cd9a910090dc7d83a7fadd66bb9fda54190e9fe18d45a96ee3181dcb0d7d6d2d663be0d317c352db12a5c9e9cc875adcfa8ca5e",
+          "sha256": "30fd854ae0d07085e5157ebb814718417e92c2ebdb6e7b70c47e6564fd0d7e11",
+          "sha1": "1bbac5dc15185b432745999f89d32104a7389002",
+          "md5": "da235190a48a0354ac49a86c2e48b86d"
+        }
+      ]
+    },
+    {
+      "name": "releaseVariantReleaseSourcePublication",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "media3-datasource-okhttp-1.12.0-rc02-fongmi-sources.jar",
+          "url": "media3-datasource-okhttp-1.12.0-rc02-fongmi-sources.jar",
+          "size": 6404,
+          "sha512": "157965beea7a73a1919436e992f2f6de00c33075ebc5fa5e65f9c6930b28ad81a96b9de7091ff1f4e0c76c30d804a92047e31968a8deefea018220f1fc522b0a",
+          "sha256": "61d80130b5fc2090ebc0bbf7deeef0f159499465e1bf2bec1d39468aa23cdf2a",
+          "sha1": "735cdbc8de6ad7257da1af7e0b5f94d51b2da7f0",
+          "md5": "7abffad24f04ad80f652d1ce38fa906b"
+        }
+      ]
+    }
+  ]
+}

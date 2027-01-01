@@ -1,5 +1,7 @@
 # FongMi/TV 新提交合入评估（2026-11-08）
 
+- [E-FULL-20261230：预发布版 Media3 与 nextlib 配套升级](E-FULL-20261230-stable-media.md)。
+
 - [P-HEVC-20261230：MPV ARM64 HEVC Main10 边缘滤波优化](P-HEVC-20261230-arm64-sao.md)。
 
 - [C-WAIT-20261228：网络点播起播等待](C-WAIT-20261228-vod-startup.md)。
