@@ -21,9 +21,16 @@
 ## 验证结果
 
 - 5 个冲突文件均已处理；直播实现、设备用例和既有记录逐字节保留第一父版本。双端生产代码仅新增三处清错，不重新记录首帧，不提前收起拖动加载提示。
-- ARM64 Debug 两端共 24/24 项点播恢复及生命周期测试通过；拖动状态机和双端 READY 保护 9/9 通过。初次离线缺少 AndroidX Test Monitor 1.8.0，使用项目配置的仓库补齐后执行。未做设备播放或直播实测。
+- ARM64 Debug 两端共 24/24 项点播恢复及生命周期测试通过；拖动状态机和双端 READY 保护 9/9 通过。初次离线缺少 AndroidX Test Monitor 1.8.0，使用项目配置的仓库补齐后执行。设备补验见下。
 - 额外的电视 `VideoActivitySeekProgressSourceTest` 2/3。`historyKernelRebuildRebindsSeekView` 第 29 行仍要求在 `applyHistoryPlayerKernel` 直接调用 `preparePlayer`；第一父自 `cd9e72c52c20fabe7a35ce084f83c7584196529b` 已转调 `preparePlaybackKernel`。对照第一父确认断言检查的源码不变、直接调用查找返回 -1，实际进度条重绑仍在辅助方法中。该既有失败未修改，Gradle 合计 35/36，未跳过。
 - 仓库不变量、自动验证器 45/45、上游检查点、工作树差异检查通过。检查日志位于 `build/C-SYNC-SILENT1566-20270101/`。
+
+## 5561 设备验收与 beta 同步（2027-01-01）
+
+- `eba9fc063962fb4414a80578c06301d967c2e42d`，Android 9 / API 28，手机和电视 ARM64 Debug 隔离包。设备安装包与本次构建 SHA-256 一致；3 个设备用例均通过，未跳过。
+- 手机直播：全屏单击当前频道打开节目单、返回、无节目收起、多线路双击换线、未来节目不回看、已播节目回看请求起止秒数均通过。使用设备本地 HTTP 服务，不代表外部直播源可用。
+- 点播：本地 H.264/AAC 样本真实播放后注入超时提示，IDLE 和未播放保留提示，READY 清空且不提前关闭拖动保护。真实暂停再播放，两端均未收到新 READY，仍清除错误层及文案；手机 685 → 1431 ms，电视 651 → 1392 ms，拖动至 15 秒后均继续播放且无加载圈。未模拟公网实际超时。
+- `dev1` 合入 [beta PR #719](https://github.com/Silent1566/webhtv/pull/719) 的合并点 `c8f0cfac1f6f1ffb8b9b1cdf9b6bc4b28aca3782`。合入前后代码树一致，仅补记验收；直播功能此前已由 [PR #717](https://github.com/Silent1566/webhtv/pull/717) 进入 beta。
 
 ## Recovery anchor
 
