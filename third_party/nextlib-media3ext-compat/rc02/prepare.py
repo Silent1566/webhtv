@@ -52,7 +52,7 @@ def stage_sources():
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(NEXT / p, target)
         fingerprint.update(f"{digest(target)}  {p}\n".encode())
-    if fingerprint.hexdigest() != "f9709cb9affd9bac0f06a6ffbfae885e6ce93cdca66ce3956e1ded0b508c9eda":
+    if fingerprint.hexdigest() != "414bc13defada323dd2a14b651505542f9e7fa8a195ecaddda7d6ead9576ff1b":
         raise SystemExit("Expected the RC02 checkout with both WebHTV and AV3A patches applied")
     return file
 
