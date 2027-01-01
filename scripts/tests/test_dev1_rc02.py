@@ -26,4 +26,3 @@ class Dev1MediaTest(unittest.TestCase):
                 with self.subTest(abi=abi):
                     lib = package.read(f"jni/{abi}/libmedia3ext.so")
                     self.assertTrue(b"av3a-stats win=" in lib, f"NativeAudioLogTap missing producer: {abi}")
-
