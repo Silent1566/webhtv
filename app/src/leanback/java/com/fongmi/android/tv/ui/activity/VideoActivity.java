@@ -8182,6 +8182,7 @@ private boolean runtimeHasSourceBundle;
                 mPlaybackPlayerStarted = false;
                 mClock.setCallback(this);
                 mKaraokeResultShown = false;
+                hideError();
                 // seek 窗口未关时不能因为一次 READY 读数就收圈：引擎在 seek 真正生效前
                 // 仍可能宣称 READY，那正是「拖拽后先卡画面」的那一帧。圈已由 onSeekStarted
                 // 本轮 seek 由共享控制器屏障确认恢复，网速采样不决定收圈时机。
@@ -8237,6 +8238,7 @@ private boolean runtimeHasSourceBundle;
         syncKaraokePosition();
         checkAudioPlayImg(isPlaying);
         if (isPlaying) {
+            hideError();
             hideCenter();
         } else if (isPaused()) {
             if (isFullscreen()) showInfo();
