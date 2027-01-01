@@ -9427,6 +9427,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
 
     @Override
     protected void onPlayingChanged(boolean isPlaying) {
+        if (isPlaying) hideError();
         updateAudioMiniPlayer();
         syncLyricsPlaybackState(isPlaying);
         syncKaraokePosition();
