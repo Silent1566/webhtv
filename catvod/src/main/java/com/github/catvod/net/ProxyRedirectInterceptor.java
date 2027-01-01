@@ -2,6 +2,7 @@ package com.github.catvod.net;
 
 import androidx.annotation.NonNull;
 
+import com.github.catvod.crawler.SpiderDebug;
 import com.github.catvod.utils.Auth;
 
 import java.io.IOException;
@@ -19,9 +20,19 @@ final class ProxyRedirectInterceptor implements Interceptor {
     private static final int MAX_FOLLOW_UPS = 20;
 
     private final OkProxySelector selector;
+    private final boolean spiderClient;
 
     ProxyRedirectInterceptor(OkProxySelector selector) {
+        this(selector, false);
+    }
+
+    ProxyRedirectInterceptor(OkProxySelector selector, boolean spiderClient) {
         this.selector = selector;
+        this.spiderClient = spiderClient;
+    }
+
+    static boolean isBaiduShare(HttpUrl url) {
+        return url.host().equals("pan.baidu.com") && url.encodedPath().startsWith("/s/");
     }
 
     @NonNull
@@ -29,6 +40,10 @@ final class ProxyRedirectInterceptor implements Interceptor {
     public Response intercept(@NonNull Chain chain) throws IOException {
         if (chain.getFollowRedirects()) return chain.proceed(chain.request());
         Request request = chain.request();
+        // The shared client disables native redirects to route each hop itself. A Baidu
+        // spider disables both flags on its clone to inspect the original share redirect.
+        boolean keepShareRedirect = spiderClient && !chain.getFollowSslRedirects()
+                && request.method().equals("GET") && isBaiduShare(request.url());
         Auth.Context auth = request.tag(Auth.Context.class);
         OkProxySelector.Policy previousPolicy = null;
         Response previousResponse = null;
@@ -51,6 +66,10 @@ final class ProxyRedirectInterceptor implements Interceptor {
             }
             response = withPriorResponse(response, previousResponse);
             checkFollowUps(response, followUpCount);
+            if (keepShareRedirect && previousResponse == null && response.code() == 302) {
+                if (SpiderDebug.isEnabled()) SpiderDebug.log("http-bd", "stage=share redirect=preserved status=%d", response.code());
+                return response;
+            }
             Request followUp = redirect(response, chain.getFollowSslRedirects());
             if (followUp == null) return response;
             RequestBody body = followUp.body();
