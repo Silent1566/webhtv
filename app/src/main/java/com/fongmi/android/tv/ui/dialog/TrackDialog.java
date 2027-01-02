@@ -19,6 +19,8 @@ import androidx.media3.common.C;
 import androidx.media3.common.Format;
 import androidx.media3.common.MimeTypes;
 import androidx.media3.common.Tracks;
+import androidx.media3.mpvplayer.MpvPlayer;
+import androidx.media3.mpvplayer.MpvTsPrograms;
 import androidx.media3.ui.DefaultTrackNameProvider;
 import androidx.media3.ui.TrackNameProvider;
 import androidx.viewbinding.ViewBinding;
@@ -71,6 +73,8 @@ public final class TrackDialog extends BaseBottomSheetDialog implements TrackAda
     private RealtimeSubtitleController.State realtimeState = RealtimeSubtitleController.State.OFF;
     private long aiStartedAt;
     private boolean secondarySubtitle;
+    private boolean showPrograms;
+    private final java.util.Map<Track, MpvTsPrograms.Program> programRows = new java.util.IdentityHashMap<>();
     private int type;
 
     public static TrackDialog create() {
@@ -173,12 +177,19 @@ public final class TrackDialog extends BaseBottomSheetDialog implements TrackAda
         adapter.replaceAll(getTrack());
         binding.title.setText(getTitle());
         binding.secondary.setText(secondarySubtitle ? R.string.play_track_primary_subtitle : R.string.play_track_secondary_subtitle);
+        boolean hasPrograms = (type == C.TRACK_TYPE_VIDEO || type == C.TRACK_TYPE_AUDIO)
+                && player.getPlayer() instanceof MpvPlayer mpv
+                && !mpv.getTsPrograms().isEmpty();
+        if (hasPrograms) {
+            int tracks = type == C.TRACK_TYPE_VIDEO ? R.string.play_track_video : R.string.play_track_audio;
+            binding.secondary.setText(showPrograms ? tracks : R.string.play_ts_programs);
+        }
         binding.secondary.setContentDescription(binding.secondary.getText());
-        binding.secondary.setVisibility(hasSecondarySubtitle() ? View.VISIBLE : View.GONE);
+        binding.secondary.setVisibility(hasPrograms || hasSecondarySubtitle() ? View.VISIBLE : View.GONE);
         binding.recycler.post(() -> binding.recycler.scrollToPosition(adapter.getSelected()));
         binding.recycler.setVisibility(adapter.getItemCount() == 0 ? View.GONE : View.VISIBLE);
         boolean showContent = hasContent();
-        boolean showOffset = hasText() || hasAudio();
+        boolean showOffset = !showPrograms && (hasText() || hasAudio());
         boolean showChoose = hasChoose();
         boolean showSearch = hasSearch();
         boolean showSubtitle = hasText();
@@ -207,12 +218,14 @@ public final class TrackDialog extends BaseBottomSheetDialog implements TrackAda
     }
 
     private String getTitle() {
+        if (showPrograms) return getString(R.string.play_ts_programs);
         if (secondarySubtitle) return getString(R.string.select_secondary_subtitle_track);
         return ResUtil.getStringArray(R.array.select_track)[type - 1];
     }
 
     private void onSecondary(View view) {
-        secondarySubtitle = !secondarySubtitle;
+        if (type == C.TRACK_TYPE_VIDEO || type == C.TRACK_TYPE_AUDIO) showPrograms = !showPrograms;
+        else secondarySubtitle = !secondarySubtitle;
         refreshTrackList();
     }
 
@@ -608,6 +621,18 @@ public final class TrackDialog extends BaseBottomSheetDialog implements TrackAda
 
     private List<Track> getTrack() {
         List<Track> items = new ArrayList<>();
+        programRows.clear();
+        if (showPrograms && player.getPlayer() instanceof MpvPlayer mpv) {
+            for (var program : mpv.getTsPrograms()) {
+                String name = getString(R.string.play_ts_program, program.index() + 1, program.title()).trim();
+                Track row = new Track(type, name, "");
+                row.setSelected(mpv.isCurrentTsProgram(program));
+                programRows.put(row, program);
+                items.add(row);
+            }
+            if (!items.isEmpty()) return items;
+        }
+        showPrograms = false;
         addTrack(items);
         addDisableTrack(items);
         return items;
@@ -839,6 +864,12 @@ public final class TrackDialog extends BaseBottomSheetDialog implements TrackAda
 
     @Override
     public void onItemClick(Track item) {
+        if (showPrograms) {
+            var program = programRows.get(item);
+            if (program != null && player.getPlayer() instanceof MpvPlayer mpv && mpv.selectTsProgram(program)) dismiss();
+            else refreshTrackList();
+            return;
+        }
         if (type == C.TRACK_TYPE_TEXT) stopRealtimeAi();
         if (secondarySubtitle) {
             player.setSecondarySubtitleTrack(item);
