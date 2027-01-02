@@ -48,3 +48,9 @@ python3 scripts/tinydroid_smoke.py --apk /path/to/app-mobile-arm64_v8a-debug.apk
 本机复用 WebHTV 5.6.0 手机版 ARM64 Debug 包，首页、搜索、返回、设置四步通过。H.264 测试片有首帧，进度由 51 ms 增至 1628 ms，截图可见测试画面。已回收临时设备和测试片，未接入远程设备。
 
 脚本测试 10 项、仓库验证测试 45 项和仓库不变量检查通过。构建队列、任务选择和远程参数通过模拟命令验证，本次未重新打包。
+
+## 来源与合并记录
+
+感谢 [zhinea](https://github.com/zhinea) 和 [TinyDroid](https://github.com/zhinea/tinydroid) 的贡献者提供 Android 兼容层及 ADB 测试接口。v0.11.5 指向 [发布准备 PR #68](https://github.com/zhinea/tinydroid/pull/68) 的[合并提交](https://github.com/zhinea/tinydroid/commit/eb23f982ce6aef157e8b3925f749aabb4f24c031)。WebHTV 脚本调用该版本的 Linux 发行包，未移植该 PR 的源码。
+
+`dev1` 已同步 [beta #720](https://github.com/Silent1566/webhtv/pull/720) 的合并点 `f8f583bbc28c49ae1cfcb90c437ecd1e2db012a7`。同步本身没有引入文件差异，保留此前的 TMDB 详情页修复和本地验证工具。
