@@ -325,6 +325,20 @@ adb devices
 adb install -r app/build/outputs/apk/mobileArm64_v8a/debug/app-mobile-arm64_v8a-debug.apk
 ```
 
+### 手机版 APK 本地验证
+
+Linux x86-64 上可用 [TinyDroid v0.11.5 本地验证](docs/TD-20270102-local-smoke.md) 检查首页、搜索、返回和设置。首次运行会下载并校验运行时。运行时与 ADB 均使用隔离网络。
+
+```bash
+# 源码有改动时，排队构建手机版 ARM64 Debug 并在本地验证
+bash scripts/build_arm64_debug_install.sh --tinydroid
+
+# 复用现有 Debug APK，可选 --playback 检查本地 H.264 首帧和进度
+python3 scripts/tinydroid_smoke.py --playback
+```
+
+截图、控件树和日志保存在 `build/tinydroid/`。电视版、联网、投屏、硬解、HDR 和性能仍在分配的设备或真机上验收。
+
 ### GitHub 手动发布
 
 仓库内置 `.github/workflows/android-release.yml`,只支持在 GitHub Actions 页面手动触发,不会在每次 push 代码时自动打包。默认 tag 会从 `app/build.gradle` 读取当前 `versionName`:稳定版生成 `v<versionName>-yyyyMMddHHmm`;在 `fongmi-sync` 分支选择 `auto` 通道时生成测试版 `v<versionName>-beta-yyyyMMddHHmm`,APK/JSON 文件名同步追加 `-beta`。

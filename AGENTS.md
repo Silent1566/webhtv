@@ -13,6 +13,7 @@ Keep work correct, narrow, reversible, and fast. Nested `AGENTS.md` files may ad
 ## 2. Verification & Closure
 
 - Start with the cheapest check that can falsify the change; capture full output once (`python3 scripts/run_logged_check.py`) instead of re-running commands to re-filter output. Do not run full Gradle matrices, all ABIs, or native rebuilds unless the changed contract requires them.
+- For mobile ARM64 Debug APK checks on supported Linux hosts, prefer [local TinyDroid smoke tests](docs/TD-20270102-local-smoke.md) first. Use `bash scripts/build_arm64_debug_install.sh --tinydroid` for a fresh build or `python3 scripts/tinydroid_smoke.py` for a known matching APK. Check the changed behavior separately. Keep TV, networking, casting, hardware decoding, HDR and performance acceptance on the assigned device or real hardware.
 - One task-guard session equals one atomic commit + unique local annotated recovery tag (`bash .codex/scripts/task_guard.sh finish --verified <evidence> --commit-message <message>`). Never hand-stage unrelated dirty work, push, move published tags, or rewrite history without explicit authorization.
 - **Explicit closure fast path:** when the user confirms tested behavior (e.g. "没问题"/"通过") and asks to commit/tag, close immediately without extra builds, logs, or reassurance checks (at most one minimal task-doc update if required, then `task_guard.sh finish`). If the same message authorizes a push, push only the named/current branch and new tag.
 

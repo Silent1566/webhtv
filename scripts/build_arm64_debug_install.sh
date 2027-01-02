@@ -11,6 +11,7 @@
 #   bash scripts/build_arm64_debug_install.sh                      # 手机版 arm64
 #   bash scripts/build_arm64_debug_install.sh --flavor leanback    # TV/电脑版 arm64
 #   bash scripts/build_arm64_debug_install.sh --flavor leanback --serial 192.168.50.3:5559
+#   bash scripts/build_arm64_debug_install.sh --tinydroid          # 本机隔离验证手机版 arm64
 #
 # 流程: 检查 Gradle 守护进程是否空闲 -> gradlew assemble<Flavor><Abi>Debug
 #       -> adb 连接/安装 -> 校验模拟器上包存在。
@@ -23,32 +24,35 @@ ABI="arm64-v8a"
 SERIAL="192.168.50.3:5555"
 ADB=""
 SKIP_IDLE_CHECK=0
+TINYDROID=0
+EXPLICIT_SERIAL=0
 
 usage() {
-  sed -n '3,14p' "$0" | sed 's/^# //; s/^#$//'
-  exit 0
+  sed -n '3,15p' "$0" | sed 's/^# //; s/^#$//'
+  exit "${1:-0}"
 }
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     -f|--flavor) FLAVOR="${2:?missing flavor}"; shift 2 ;;
     -a|--abi) ABI="${2:?missing abi}"; shift 2 ;;
-    -s|--serial) SERIAL="${2:?missing serial}"; shift 2 ;;
+    -s|--serial) SERIAL="${2:?missing serial}"; EXPLICIT_SERIAL=1; shift 2 ;;
+    --tinydroid) TINYDROID=1; shift ;;
     --adb) ADB="${2:?missing adb path}"; shift 2 ;;
     --skip-check) SKIP_IDLE_CHECK=1; shift ;;
     -h|--help) usage ;;
-    *) echo "未知参数: $1" >&2; usage ;;
+    *) echo "未知参数: $1" >&2; usage 2 ;;
   esac
 done
 
 case "$FLAVOR" in
   mobile|leanback) ;;
-  *) echo "❌ --flavor 只能是 mobile 或 leanback" >&2; usage ;;
+  *) echo "❌ --flavor 只能是 mobile 或 leanback" >&2; usage 2 ;;
 esac
 
 case "$ABI" in
   arm64-v8a|armeabi-v7a) ;;
-  *) echo "❌ --abi 只能是 arm64-v8a 或 armeabi-v7a" >&2; usage ;;
+  *) echo "❌ --abi 只能是 arm64-v8a 或 armeabi-v7a" >&2; usage 2 ;;
 esac
 
 # 组装 Gradle flavor/ABI 名
@@ -66,6 +70,28 @@ APK="app/build/outputs/apk/${FLAVOR}${ABI_GRADLE}/debug/app-${FLAVOR}-${ABISUFFI
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 cd "$ROOT_DIR"
+
+if [[ "$TINYDROID" -eq 1 ]]; then
+  if [[ "$FLAVOR" != mobile || "$ABI" != arm64-v8a || "$EXPLICIT_SERIAL" -eq 1 ||
+        -n "$ADB" || "$SKIP_IDLE_CHECK" -eq 1 ]]; then
+    echo "❌ --tinydroid 仅支持手机版 arm64，不能指定远程设备、ADB 或跳过排队" >&2
+    exit 2
+  fi
+  mkdir -p "$HOME/.cache/webhtv-tinydroid"
+  exec 9>"$HOME/.cache/webhtv-tinydroid/build.lock"
+  echo "==> 等待本机 TinyDroid 构建队列..."
+  flock 9
+  while true; do
+    STATUS_OUTPUT="$(bash ./gradlew --status)"
+    if ! grep -Eq '^[[:space:]]*[0-9]+[[:space:]]+BUSY([[:space:]]|$)' <<< "$STATUS_OUTPUT"; then
+      break
+    fi
+    echo "==> Gradle 正忙，10 秒后重试..."
+    sleep 10
+  done
+  bash ./gradlew --no-daemon "$TASK"
+  exec python3 scripts/tinydroid_smoke.py --apk "$APK"
+fi
 
 if [[ -z "$ADB" ]]; then
   for candidate in \
