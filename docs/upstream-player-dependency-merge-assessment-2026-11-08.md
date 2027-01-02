@@ -1,5 +1,7 @@
 # FongMi/TV 新提交合入评估（2026-11-08）
 
+- [P-TS-721：MPV 多节目电视录制文件选台](P-TS-721-mpv-programs.md)。
+
 - [C-SYNC-SILENT1566-20270101：dev1 同步直播全屏节目单和双端点播错误恢复](C-SYNC-SILENT1566-20270101-dev1-merge.md)。
 
 - [E-DEVRC-20270101：dev1 本地 Exo 合入及扩展验证](E-DEVRC-20270101-local.md)。

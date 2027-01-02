@@ -6751,6 +6751,12 @@ public void resetTrack(int type) {
             callback.onReload(RELOAD_PREPARED_REFUSED);
             return true;
         }
+        // Software recovery probes the TS program table again before opening the selected service.
+        boolean retryTsVod = "video-decode-software-once".equals(reason)
+                && player instanceof MpvPlayer previous && previous.hasAutomaticallySelectedTsProgram()
+                && !timeshift.isActive() && switchRefresh == null && PlaybackStartupPolicy.isVodRequest(spec.getKey());
+        long prepareTimeout = retryTsVod ? PlaybackStartupPolicy.prepareTimeoutMs(
+                Constant.TIMEOUT_PLAY, true, Uri.parse(spec.getUrl()).getScheme()) : Constant.TIMEOUT_PLAY;
         long position = MpvSoftwareFallbackPolicy.resumePositionMs(
                 player.getCurrentPosition(), pendingInitialStartPositionMs);
         pendingInitialStartPositionMs = C.TIME_UNSET;
@@ -6774,12 +6780,16 @@ public void resetTrack(int type) {
         applyMpvAutoInitialControl();
         playbackTrace.mark(PlaybackTrace.Stage.PREPARE, "player=" + playerType + " decode=" + engine.getDecode() + " mpv-output=" + reason);
         if (SpiderDebug.isEnabled()) SpiderDebug.log("mpv-output", "rebuild reason=%s directOverride=%s position=%d play=%s speed=%s repeat=%s spec=%s", reason, effectiveSurfaceDirectOverride, position, wasPlayWhenReady, speed, repeat, debugSpec());
+        if (prepareTimeout != Constant.TIMEOUT_PLAY) {
+            vodStartupPending = true;
+            PlaybackTrace.log("mpv-ts", playbackTrace.current(), "action=software-prepare timeoutMs=%d", prepareTimeout);
+        }
         startWithProxy(spec, position, wasPlayWhenReady);
         scheduleMpvAutoOutputEvaluation();
         startNativeAudioSession(wasPlayWhenReady);
         if (speed != 1f) setSpeed(speed);
         setRepeatOne(repeat);
-        App.post(runnable, Constant.TIMEOUT_PLAY);
+        if (prepareTimeout == Constant.TIMEOUT_PLAY || vodStartupPending) App.post(runnable, prepareTimeout);
         return true;
     }
 
